@@ -756,6 +756,16 @@ pub struct TapModifiers {
    pub shift: bool,
 }
 
+/// Keys held down in Discord's window, as a click on a message saw them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[expect(clippy::struct_excessive_bools, reason = "each field is one key")]
+pub struct HeldKeys {
+   pub backspace: bool,
+   pub shift:     bool,
+   pub ctrl:      bool,
+   pub alt:       bool,
+}
+
 /// What a phone draws in place of gg sans.
 #[derive(Clone, Copy, Debug)]
 pub enum Face {
@@ -1075,6 +1085,18 @@ pub trait Platform: Sync {
    /// join reaches [`crate::wasm_voice_join`].
    fn voice_joins(&self, _on: bool) -> Result<(), UiRefusal> {
       Err(UiRefusal::NotOnThisPlatform)
+   }
+
+   /// Turns single clicks on messages on or off. On, each reaches
+   /// [`crate::wasm_message_click`].
+   fn message_clicks(&self, _on: bool) -> Result<(), UiRefusal> {
+      Err(UiRefusal::NotOnThisPlatform)
+   }
+
+   /// The keys held down in Discord's window right now, `None` where the OS
+   /// can't tell.
+   fn keys_held(&self) -> Option<HeldKeys> {
+      None
    }
 
    /// Whether wasm plugins take `picker`'s presses, through
