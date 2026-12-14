@@ -14,7 +14,10 @@ use crate::{
       Value,
       flow,
    },
-   locate::x86_frame,
+   locate::{
+      elements,
+      x86_frame,
+   },
    one,
 };
 
@@ -24,6 +27,9 @@ pub const HOME: &[u8] = b"rail-home";
 pub const FOLDER: &[u8] = b"rail-folder";
 /// The list's element id, which the server list's render names it with.
 pub const LIST: &[u8] = b"rail-list";
+/// The key Discord kept the open folders under before `guilds_bar`'s, which
+/// only the reader that moves them over still names.
+const OPEN_FOLDERS: &[u8] = b"tui.rail.open_folders";
 /// The list state's source, whose `RefCell` borrow panics `remeasure` names.
 const LIST_SOURCE: &str = "virtual_list/state.rs";
 /// The places that draw an entry, all in the server list's own code with its
@@ -50,6 +56,24 @@ pub struct List {
    pub borrow:    isize,
    /// `ListState::remeasure(&self)`, which lays every entry out anew.
    pub remeasure: usize,
+}
+
+/// The server list's open folders, and what opens and closes one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Folders {
+   /// Where `Rail` keeps the ids of its open folders, a
+   /// `HashSet<u64, RandomState>`.
+   pub expanded: isize,
+   /// Where `Rail` keeps the server on screen, an `Option<u64>`.
+   pub selected: isize,
+   /// `fn(cx) -> &Global`, then `fn(&Global) -> &Store`.
+   pub global:   usize,
+   pub store:    usize,
+   /// `fn(&Store, folder: u64, open: bool)`, which saves the setting. Unlike
+   /// the press on a folder it reports nothing to Discord's analytics.
+   pub set:      usize,
+   /// `fn(&mut Rail, cx)`, which fills [`Self::expanded`] from the setting.
+   pub sync:     usize,
 }
 
 /// `fn(out: &mut AnyElement, &Rail, index: usize, u32, bool, window, cx) ->
@@ -142,6 +166,270 @@ pub fn list(ix: &Index<'_>) -> Found<List> {
       borrow,
       remeasure,
    })
+}
+
+/// The server list's open folders.
+///
+/// The loader of [`OPEN_FOLDERS`] reads the setting for three callers: the
+/// toggle a press on a folder runs, the setter, which is the toggle without
+/// its analytics call, and a copy for the one function that fills `Rail`'s set.
+pub fn folders(ix: &Index<'_>) -> Found<Folders> {
+   let reader = loader(ix, OPEN_FOLDERS)?;
+   let callers = ix
+      .func(reader)?
+      .callers()
+      .iter()
+      .map(|func| {
+         let mut calls = func.calls();
+         calls.sort_unstable();
+         calls.dedup();
+         (func.start, calls)
+      })
+      .collect::<Vec<_>>();
+   if callers.len() != 3 {
+      return Err(format!(
+         "the open folders are read by {} functions, not 3",
+         callers.len()
+      ));
+   }
+   let mut pairs = Vec::new();
+   for (set, calls) in &callers {
+      for (toggle, more) in &callers {
+         if more.len() == calls.len() + 1 && calls.iter().all(|call| more.contains(call)) {
+            pairs.push((*set, *toggle));
+         }
+      }
+   }
+   let (set, toggle) = one("the folder setter and toggle", &pairs)?;
+   let copies = callers
+      .iter()
+      .map(|&(func, _)| func)
+      .filter(|&func| func != set && func != toggle)
+      .collect::<Vec<_>>();
+   let copy = one("the open folders' copy", &copies)?;
+   let sync = ix
+      .func(copy)?
+      .callers()
+      .one("what fills the open folders")?
+      .start;
+   let calls = ix
+      .func(sync)?
+      .calls_at()
+      .into_iter()
+      .map(|(_, callee)| callee)
+      .take(3)
+      .collect::<Vec<_>>();
+   let &[global, store, third] = calls.as_slice() else {
+      return Err(format!("{sync:#x} makes only {} calls", calls.len()));
+   };
+   if third != copy {
+      return Err(format!(
+         "{sync:#x} calls {third:#x} before it reads the open folders"
+      ));
+   }
+
+   let filled = self_offsets(ix, sync, ix.isa.arg(0))?;
+   let expanded = one("the open folders' field", &filled)?;
+   let folder = loader(ix, FOLDER)?;
+   // `Rail` is reloaded past a branch there, so any base counts.
+   let first = ix.isa.arg(0);
+   let reads = ix.func(folder)?.flat_steps().iter().any(
+      |step| matches!(step.op, Op::Offset { reg, offset, .. } if Some(reg) == first && offset == expanded),
+   );
+   if !reads {
+      return Err(format!(
+         "{folder:#x} draws folders without self+{expanded:#x}"
+      ));
+   }
+   Ok(Folders {
+      expanded,
+      selected: selected(ix, folder)?,
+      global,
+      store,
+      set,
+      sync,
+   })
+}
+
+/// What draws a server or a folder of the server list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct FolderRow {
+   /// `fn(out: &mut AnyElement, &Rail, index: usize, row: Row, u32, bool,
+   /// window, cx) -> out`, whose `row` starts with `usize::MAX` for a server.
+   pub draw:    usize,
+   /// Where a folder's `row` keeps its id.
+   pub id:      isize,
+   /// `fn(out, id: ElementId, open: bool, window, cx, ..) -> out`, how far the
+   /// folder is open, animated. It keeps that for each `id` in the window, a
+   /// `NamedInteger` whose integer is [`Self::key`] bytes in.
+   pub slide:   usize,
+   pub key:     usize,
+   /// `NamedInteger`'s tag, an `ElementId`'s first byte.
+   pub tag:     u8,
+   /// `fn(out, window, cx, folder: &u64, &progress) -> out`, which tells the
+   /// folder's servers how far it is open.
+   pub publish: usize,
+   /// `fn(window, cx, &[&settled, folder: &u64, &open])`, which tells them
+   /// whether it is done.
+   pub settle:  usize,
+}
+
+/// Finds [`FolderRow`], on builds that draw folders outside [`item`].
+///
+/// The id is what the set of open folders is asked about: its second argument
+/// points at a stack slot, which an earlier load of a whole word filled.
+pub fn folder_row(ix: &Index<'_>) -> Found<FolderRow> {
+   let expanded = folders(ix)?.expanded;
+   let draw = loader(ix, FOLDER)?;
+   if draw == item(ix)? {
+      return Err(format!("{draw:#x} draws folders with the other entries"));
+   }
+   let (set, id) = (ix.isa.arg(0), ix.isa.arg(1));
+   let steps = ix.func(draw)?.flat_steps();
+   let asked = steps
+      .iter()
+      .position(|step| {
+         matches!(step.op, Op::Offset { reg, offset, .. } if Some(reg) == set && offset == expanded)
+      })
+      .ok_or_else(|| format!("{draw:#x} never asks whether a folder is open"))?;
+   let slot = steps[asked..]
+      .iter()
+      .take_while(|step| !matches!(step.op, Op::Call(_)))
+      .find_map(|step| {
+         match step.op {
+            Op::Offset { reg, base, offset } if Some(reg) == id => Some((base, offset)),
+            _ => None,
+         }
+      })
+      .ok_or_else(|| format!("{draw:#x} asks about no folder on its stack"))?;
+   let mut loads = steps[..asked]
+      .windows(2)
+      .filter_map(|pair| {
+         match (&pair[0].op, &pair[1].op) {
+            (
+               &Op::Load {
+                  reg,
+                  offset: from,
+                  size: 8,
+                  ..
+               },
+               &Op::Store {
+                  value: Value::Reg(value),
+                  base,
+                  offset,
+                  size: 8,
+               },
+            ) if value == reg && (base, offset) == slot => Some(from),
+            _ => None,
+         }
+      })
+      .collect::<Vec<_>>();
+   loads.dedup();
+   // The name fills the id from its place to the end, so the integer sits
+   // between it and the tag.
+   let (tag, name) = elements::element_layout(ix)?.names[1];
+   let key = size_of::<u64>();
+   if name != key * 2 {
+      return Err(format!("a NamedInteger keeps its name at {name:#x}"));
+   }
+   let named = steps[asked..]
+      .iter()
+      .position(|step| {
+         matches!(step.op, Op::Store { value: Value::Imm(value), size: 1, .. } if value == u64::from(tag))
+      })
+      .ok_or_else(|| format!("{draw:#x} names nothing after a folder"))?;
+   // The three calls from there, the last two each handed the folder's slot.
+   let mut calls = Vec::new();
+   let mut given = None;
+   for step in &steps[asked + named..] {
+      match step.op {
+         Op::Offset { reg, base, offset } if (base, offset) == slot => given = Some(reg),
+         Op::Call(callee) => {
+            calls.push((callee, given.take()));
+            if calls.len() == 3 {
+               break;
+            }
+         },
+         _ => {},
+      }
+   }
+   let &[(slide, None), (publish, Some(by)), (settle, Some(_))] = calls.as_slice() else {
+      return Err(format!("{draw:#x} publishes no folder: {calls:x?}"));
+   };
+   if Some(by) != ix.isa.arg(3) {
+      return Err(format!("{publish:#x} takes the folder in another argument"));
+   }
+   for func in [slide, publish, settle] {
+      let caller = ix
+         .func(func)?
+         .callers()
+         .one("a step of a folder's drawing")?
+         .start;
+      if caller != draw {
+         return Err(format!("{func:#x} is called by {caller:#x}, not {draw:#x}"));
+      }
+   }
+   for func in [draw, slide, publish, settle] {
+      crate::locate::entry_hookable(ix, func)?;
+   }
+   Ok(FolderRow {
+      draw,
+      id: one("the folder id in a row", &loads)?,
+      slide,
+      key,
+      tag,
+      publish,
+      settle,
+   })
+}
+
+/// The distinct fields `func` takes the address of through `this`.
+fn self_offsets(ix: &Index<'_>, func: usize, this: Option<Reg>) -> Found<Vec<isize>> {
+   let this = this.ok_or("no register for self")?;
+   let mut found = Vec::new();
+   flow::follow(ix.isa, &ix.func(func)?.flat_steps(), this, |step, holds| {
+      if let Op::Offset { base, offset, .. } = step.op
+         && holds(base)
+      {
+         found.push(offset);
+      }
+   });
+   found.sort_unstable();
+   found.dedup();
+   Ok(found)
+}
+
+/// Where `Rail` keeps the server on screen: the tag and the id that `folder`,
+/// which draws a folder, loads from it before its first branch.
+fn selected(ix: &Index<'_>, folder: usize) -> Found<isize> {
+   let this = ix.isa.slot_arg(0).ok_or("no register for self")?;
+   let steps = ix.func(folder)?.flat_steps();
+   let end = steps
+      .iter()
+      .position(|step| matches!(step.op, Op::Branch(_)))
+      .unwrap_or(steps.len());
+   let mut loads = Vec::new();
+   flow::follow(ix.isa, &steps[..end], this, |step, holds| {
+      match step.op {
+         Op::Load {
+            base,
+            offset,
+            size: 8,
+            ..
+         } if holds(base) => loads.push(offset),
+         Op::LoadPair {
+            base,
+            offset,
+            size: 8,
+            ..
+         } if holds(base) => loads.extend([offset, offset + 8]),
+         _ => {},
+      }
+   });
+   match loads.as_slice() {
+      &[tag, id] if id == tag + 8 => Ok(tag),
+      _ => Err(format!("a folder first loads {loads:x?} from self")),
+   }
 }
 
 /// Where a method of a `ListState` keeps its `RefCell`'s borrow count,

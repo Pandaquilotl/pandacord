@@ -56,6 +56,7 @@ use phoenix_sigs::{
       channel::{
          self,
          ChannelSidebar,
+         RailWidths,
       },
       chat::{
          self,
@@ -127,6 +128,8 @@ use phoenix_sigs::{
       },
       rail::{
          self,
+         FolderRow,
+         Folders,
          List,
       },
       rows::{
@@ -400,11 +403,17 @@ pub static SELECTABLE: Locator<Selectable> =
 pub static SELECTION_COPY: Locator<usize> =
    Locator::new("selectable::copy_selection", |ix| selectable::copy_selection(ix));
 pub static RAIL_LIST: Locator<List> = Locator::new("rail::list", |ix| rail::list(ix));
+pub static RAIL_FOLDERS: Locator<Folders> =
+   Locator::new("rail::folders", |ix| rail::folders(ix));
+pub static RAIL_FOLDER_ROW: Locator<FolderRow> =
+   Locator::new("rail::folder_row", |ix| rail::folder_row(ix));
 pub static RAIL_ITEM: Locator<usize> = Locator::new("rail::item", |ix| rail::item(ix));
 pub static DISMISS_STACK: Locator<DismissStack> =
    Locator::new("dismiss_stack::dismiss_stack", |ix| {
       dismiss_stack::dismiss_stack(ix)
    });
+pub static RAIL_WIDTHS: Locator<RailWidths> =
+   Locator::new("channel::rail_widths", |ix| channel::rail_widths(ix));
 pub static CHANNEL_SIDEBAR: Locator<ChannelSidebar> =
    Locator::new("channel::channel_sidebar", |ix| {
       channel::channel_sidebar(ix)
@@ -499,8 +508,11 @@ pub fn prefetch(ix: &LazyIndex<'_>) {
       &SELECTABLE,
       &SELECTION_COPY,
       &RAIL_ITEM,
+      &RAIL_FOLDERS,
+      &RAIL_FOLDER_ROW,
       &DISMISS_STACK,
       &CHANNEL_SIDEBAR,
+      &RAIL_WIDTHS,
       &STREAM_QUALITY,
       &SERVER_TOOLTIP,
       #[cfg(x86_desktop)]

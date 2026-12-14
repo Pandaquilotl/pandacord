@@ -165,6 +165,70 @@ pub fn channel_sidebar(ix: &Index<'_>) -> Found<ChannelSidebar> {
    })
 }
 
+/// The server list's width and the calls that lay out what is beside it.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct RailWidths {
+   /// `f32 rail()`.
+   pub rail:   usize,
+   /// `f32 column(cx..)`, the channel column's width as other views work it
+   /// out: what [`ChannelSidebar::publish`] handed over, less the rail and its
+   /// border.
+   pub column: usize,
+   /// The calls of `rail` in `column`, and in each function that adds the two
+   /// up: `Workspace::render`, the user panel's and the chat's layout.
+   pub sites:  Vec<usize>,
+}
+
+/// Finds [`RailWidths`], on builds that keep [`ChannelSidebar::publish`] a
+/// function of its own.
+///
+/// `column` is the small function that reads the published width, then the
+/// rail's, and calls nothing else. The render calls it and `publish`.
+pub fn rail_widths(ix: &Index<'_>) -> Found<RailWidths> {
+   let sidebar = channel_sidebar(ix)?;
+   let publishers = ix
+      .func(sidebar.publish)?
+      .callers()
+      .iter()
+      .map(|func| func.start)
+      .collect::<Vec<_>>();
+   let readers = ix.func(sidebar.rail)?.callers();
+   let columns = readers
+      .iter()
+      .filter(|func| {
+         func.start != sidebar.column
+            && func.size() <= SMALL
+            && straight(func)
+            && matches!(flat_calls(func)[..], [_, (_, rail)] if rail == sidebar.rail)
+            && publishers
+               .iter()
+               .all(|publisher| func.callers().iter().any(|caller| caller.start == *publisher))
+      })
+      .map(|func| func.start)
+      .collect::<Vec<_>>();
+   let column = one("the channel column's published width", &columns)?;
+   let mut wide = ix
+      .func(column)?
+      .callers()
+      .iter()
+      .map(|func| func.start)
+      .collect::<Vec<_>>();
+   wide.push(column);
+   let sites = ix
+      .call_sites(sidebar.rail)
+      .into_iter()
+      .filter(|&site| {
+         ix.function(site)
+            .is_some_and(|func| wide.contains(&func.start))
+      })
+      .collect();
+   Ok(RailWidths {
+      rail: sidebar.rail,
+      column,
+      sites,
+   })
+}
+
 /// Whether `func` runs to its one `ret` without branching, as the width
 /// getter does. A sibling reading the same state branches on its variant.
 fn straight(func: &Func<'_>) -> bool {

@@ -86,6 +86,9 @@ mod roles;
 mod rows;
 mod safe_mode;
 mod selectable;
+#[cfg(all(windows, x86_desktop))]
+mod folder_sidebar;
+mod server_folders;
 mod server_list;
 mod server_tooltip;
 mod settings;
@@ -514,7 +517,11 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    feature("counts", || counts::install(&image, &ix));
    feature("server_tooltip", || server_tooltip::install(&image, &ix));
    feature("folder_icons", || folder_icons::install(&image, &ix));
+   // Reads the folder's and the list's code, which `server_list` hooks.
+   feature("server_folders", || server_folders::install(&ix));
    feature("server_list", || server_list::install(&image, &ix));
+   #[cfg(all(windows, x86_desktop))]
+   feature("folder_sidebar", || folder_sidebar::install(&image, &ix));
    feature("avatar_viewer", || avatar_viewer::install(&image, &ix));
    #[cfg(x86_desktop)]
    feature("favorite_media", || favorite_media::install(&image, &ix));

@@ -45,6 +45,7 @@ pub enum Hold {
    FavoriteMedia,
    StreamQuality,
    CollapsedChannels,
+   FolderSidebar,
    ExpandRoles,
    StayAfterForward,
    OpenUnloadedUsers,
@@ -79,6 +80,7 @@ impl Hold {
          Self::FavoriteMedia => "favorite media",
          Self::StreamQuality => "stream quality",
          Self::CollapsedChannels => "channel sidebar",
+         Self::FolderSidebar => "folder sidebar",
          Self::ExpandRoles => "profile roles",
          Self::StayAfterForward => "forwarding",
          Self::OpenUnloadedUsers => "user links",
@@ -134,6 +136,10 @@ fn note(owner: &str, hold: Hold, taken: bool) {
 pub fn take(owner: &str, hold: Hold) -> Option<u64> {
    let taken = match hold {
       Hold::CollapsedChannels => sidebar::collapse(true),
+      #[cfg(all(windows, x86_desktop))]
+      Hold::FolderSidebar => crate::folder_sidebar::show(true),
+      #[cfg(not(all(windows, x86_desktop)))]
+      Hold::FolderSidebar => false,
       Hold::ExpandRoles => roles::acquire(),
       Hold::StayAfterForward => forward::acquire(),
       Hold::OpenUnloadedUsers => user_link::acquire(),
@@ -215,6 +221,12 @@ fn drop_where(gone: impl Fn(&Held) -> bool) {
          Hold::CollapsedChannels => {
             sidebar::collapse(false);
          },
+         #[cfg(all(windows, x86_desktop))]
+         Hold::FolderSidebar => {
+            crate::folder_sidebar::show(false);
+         },
+         #[cfg(not(all(windows, x86_desktop)))]
+         Hold::FolderSidebar => {},
          Hold::StayAfterForward => forward::release(),
          Hold::OpenUnloadedUsers => user_link::release(),
          Hold::ExpandRoles => roles::release(),

@@ -1859,6 +1859,48 @@ pub const LOCATORS: &[Locator] = &[
    },
    #[cfg(desktop_locators)]
    Locator {
+      name:     "server list folders",
+      families: DESKTOP,
+      run:      |ix| {
+         let found = rail::folders(ix)?;
+         Ok(format!(
+            "open at self+{:#x}, server at self+{:#x}, store {:#x}({:#x}(cx)), set {:#x}, sync \
+             {:#x}",
+            found.expanded, found.selected, found.store, found.global, found.set, found.sync
+         ))
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "server list folder rows",
+      families: DESKTOP,
+      run:      |ix| {
+         let found = rail::folder_row(ix)?;
+         Ok(format!(
+            "draw {}, id at row+{:#x}, slide {}, publish {}, settle {}",
+            hookable(ix, found.draw)?,
+            found.id,
+            hookable(ix, found.slide)?,
+            hookable(ix, found.publish)?,
+            hookable(ix, found.settle)?
+         ))
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "server list width",
+      families: DESKTOP,
+      run:      |ix| {
+         channel::rail_widths(ix).map(|found| {
+            format!(
+               "{:#x} read @ {:x?}, column {:#x}",
+               found.rail, found.sites, found.column
+            )
+         })
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
       name:     "server tooltip",
       families: DESKTOP,
       run:      |ix| {

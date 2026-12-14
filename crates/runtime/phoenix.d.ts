@@ -1680,6 +1680,19 @@ declare namespace Phoenix {
     /// from before it, and a no-op where the server list could not be hooked. `update` changes the
     /// label (only `label` is read).
     addServerListButton?(options: { label: string; onPress(): void }): ButtonRemover;
+    /// Hears which server folders are open in the server list and which server is on screen
+    /// (`guildId`, null in DMs): once with what it shows now, then whenever either changes, however
+    /// it did. Runs off Discord's UI thread. Desktop only, absent on runtimes from before it, and
+    /// never called where the server list could not be hooked.
+    onServerFolders?(handler: (state: { open: string[]; guildId: string | null }) => void): Remover;
+    /// Opens or closes a server folder by id (`guild_folders` in the account's settings), saved the
+    /// way Discord saves a press on it. Desktop only, absent on runtimes from before it. False
+    /// where the server list could not be hooked.
+    setServerFolder?(folderId: string, open: boolean): boolean;
+    /// Shows the servers of open folders in a second column beside the server list, where those
+    /// folders then look closed, until the returned function runs. Windows only, and absent where
+    /// the folders could not be hooked.
+    showFolderSidebar?(): Remover;
     /// A row in the message long-press menu, above Delete. The menu closes on press.
     addMessageAction(options: {
       label: string;

@@ -62,7 +62,7 @@ pub struct Button {
 /// word before the window from build 2383. The small arguments ride in whole
 /// registers or stack slots, so all pass through as `usize`, and older builds
 /// never read the extra last one.
-type ItemFn = unsafe extern "C" fn(
+pub type ItemFn = unsafe extern "C" fn(
    *mut RawAnyElement,
    *mut u8,
    usize,
@@ -196,6 +196,22 @@ extern "C" fn render(out: *mut u8, rail: *mut u8, window: *mut c_void, cx: *mut 
    // The jump is written just before `HEIGHTS` is set, all before Discord
    // runs.
    let heights = HEIGHTS.wait();
+   if !rail.is_null() {
+      // SAFETY: Discord's own arguments to the list's render.
+      unsafe { crate::server_folders::before_render(rail, cx) };
+   }
+   #[cfg(all(windows, x86_desktop))]
+   let column = match ORIGINAL.get() {
+      Some(&item) if !rail.is_null() => {
+         // SAFETY: Discord's own arguments to the list's render.
+         let (column, changed) = unsafe { crate::folder_sidebar::column(item, rail, window, cx) };
+         if changed {
+            REMEASURE.store(true, Ordering::Release);
+         }
+         column
+      },
+      _ => None,
+   };
    if !rail.is_null() && REMEASURE.swap(false, Ordering::AcqRel) {
       // SAFETY: Discord hands its live `Rail`, whose list field points at the
       // box of its `RefCell`d state, an `Rc` allocation and so 8-aligned.
@@ -219,7 +235,18 @@ extern "C" fn render(out: *mut u8, rail: *mut u8, window: *mut c_void, cx: *mut 
       }
    }
    // SAFETY: the trampoline runs the original with Phoenix's arguments.
-   unsafe { (heights.render)(out, rail, window, cx) }
+   let draw = || unsafe { (heights.render)(out, rail, window, cx) };
+   #[cfg(not(all(windows, x86_desktop)))]
+   return draw();
+   #[cfg(all(windows, x86_desktop))]
+   {
+      let returned = draw();
+      if let Some(column) = column {
+         // SAFETY: the render wrote its `Div` there.
+         unsafe { crate::folder_sidebar::attach(returned, column) };
+      }
+      returned
+   }
 }
 
 extern "C" fn item(
@@ -236,7 +263,11 @@ extern "C" fn item(
    // runs.
    let original = *ORIGINAL.wait();
    // SAFETY: the trampoline runs the original with Phoenix's arguments.
-   let returned = unsafe { original(out, rail, index, a3, a4, a5, a6, a7) };
+   let draw = || unsafe { original(out, rail, index, a3, a4, a5, a6, a7) };
+   #[cfg(not(all(windows, x86_desktop)))]
+   let returned = draw();
+   #[cfg(all(windows, x86_desktop))]
+   let returned = crate::folder_sidebar::entry(index, [a3, a4], draw);
    if index == HOME && !returned.is_null() {
       let _ = panic::catch_unwind(AssertUnwindSafe(|| decorate(returned)));
    }

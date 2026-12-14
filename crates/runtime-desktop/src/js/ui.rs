@@ -96,6 +96,7 @@ use crate::{
       self,
       Notice,
    },
+   server_folders,
    server_list,
    server_tooltip,
    shortcuts,
@@ -2200,6 +2201,90 @@ fn add_server_list_button<'js>(
    Ok(remove)
 }
 
+/// `phoenix.ui.onServerFolders`: hears which server folders are open and which
+/// server is on screen, once at first and then when either changes.
+fn on_server_folders<'js>(
+   ctx: &Ctx<'js>,
+   plugin: &str,
+   handler: Function<'js>,
+) -> rquickjs::Result<Function<'js>> {
+   static NEXT_HANDLER: AtomicU64 = AtomicU64::new(1);
+
+   if !server_folders::ready() {
+      return noop_handle(ctx);
+   }
+   let Some(registry) = ctx.userdata::<Desktop<'js>>() else {
+      return noop_handle(ctx);
+   };
+   let id = NEXT_HANDLER.fetch_add(1, Ordering::Relaxed);
+   let remove = Function::new(ctx.clone(), move |ctx: Ctx<'js>| {
+      if let Some(registry) = ctx.userdata::<Desktop<'js>>() {
+         let mut handlers = registry.server_folders.borrow_mut();
+         handlers.retain(|(known, ..)| *known != id);
+         if handlers.is_empty() {
+            server_folders::watch(false);
+         }
+      }
+   })?;
+   registry
+      .server_folders
+      .borrow_mut()
+      .push((id, plugin.to_owned(), handler));
+   server_folders::watch(true);
+   Ok(remove)
+}
+
+/// `phoenix.ui.setServerFolder`: opens or closes a server folder by id. False
+/// where the server list could not be hooked.
+fn set_server_folder(ctx: &Ctx<'_>, folder: &str, open: bool) -> rquickjs::Result<bool> {
+   let folder = folder
+      .parse::<u64>()
+      .map_err(|_| Exception::throw_type(ctx, "a folder id is a string of digits"))?;
+   if !server_folders::ready() {
+      return Ok(false);
+   }
+   server_folders::set(folder, open);
+   Ok(true)
+}
+
+/// Drops the server folder handlers `plugin` added.
+pub fn unload_server_folders(registry: &Desktop<'_>, plugin: &str) {
+   let mut handlers = registry.server_folders.borrow_mut();
+   let before = handlers.len();
+   handlers.retain(|(_, owner, _)| owner != plugin);
+   if handlers.len() != before && handlers.is_empty() {
+      server_folders::watch(false);
+   }
+}
+
+/// Runs plugins' `onServerFolders` handlers.
+pub fn server_folders_changed(engine: &Engine, state: &server_folders::State) {
+   engine.with(|ctx| {
+      let Some(registry) = ctx.userdata::<Desktop<'_>>() else {
+         return;
+      };
+      let handlers = registry
+         .server_folders
+         .borrow()
+         .iter()
+         .map(|(_, plugin, handler)| (plugin.clone(), handler.clone()))
+         .collect::<Vec<_>>();
+      drop(registry);
+      for (plugin, handler) in handlers {
+         let run = || -> rquickjs::Result<()> {
+            let arg = Object::new(ctx.clone())?;
+            let open = state.open.iter().map(u64::to_string).collect::<Vec<_>>();
+            arg.set("open", open)?;
+            arg.set("guildId", state.guild.map(|guild| guild.to_string()))?;
+            handler.call::<_, Value<'_>>((arg,)).map(|_| ())
+         };
+         if let Err(err) = run().catch(&ctx) {
+            log::error!("[{plugin}] onServerFolders: {err}");
+         }
+      }
+   });
+}
+
 /// Drops the server list buttons `plugin` added.
 pub fn unload_rail_buttons(registry: &Desktop<'_>, plugin: &str) {
    let mut gone = Vec::new();
@@ -2630,6 +2715,19 @@ pub fn desktop_ui_object<'js>(ctx: &Ctx<'js>, plugin: &str) -> rquickjs::Result<
          add_server_list_button(&ctx, &rail_owner, &options)
       })?,
    )?;
+   let folders_owner = plugin.to_owned();
+   ui.set(
+      "onServerFolders",
+      Function::new(ctx.clone(), move |ctx: Ctx<'js>, handler: Function<'js>| {
+         on_server_folders(&ctx, &folders_owner, handler)
+      })?,
+   )?;
+   ui.set(
+      "setServerFolder",
+      Function::new(ctx.clone(), |ctx: Ctx<'js>, folder: String, open: bool| {
+         set_server_folder(&ctx, &folder, open)
+      })?,
+   )?;
 
    let action_owner = plugin.to_owned();
    ui.set(
@@ -2678,6 +2776,16 @@ pub fn desktop_ui_object<'js>(ctx: &Ctx<'js>, plugin: &str) -> rquickjs::Result<
          "collapseChannels",
          Function::new(ctx.clone(), move |ctx: Ctx<'js>| {
             collapse_channels(&ctx, &collapse_owner)
+         })?,
+      )?;
+   }
+   #[cfg(all(windows, x86_desktop))]
+   if crate::folder_sidebar::ready() {
+      let column_owner = plugin.to_owned();
+      ui.set(
+         "showFolderSidebar",
+         Function::new(ctx.clone(), move |ctx: Ctx<'js>| {
+            hold_handle(&ctx, &column_owner, Hold::FolderSidebar)
          })?,
       )?;
    }

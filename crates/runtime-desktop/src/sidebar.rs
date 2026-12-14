@@ -59,6 +59,9 @@ thread_local! {
    /// Inside `column` or `publish`, whose width reads answer the rail while
    /// collapsed. The settings save reads the width outside them.
    static LAYOUT: Cell<bool> = const { Cell::new(false) };
+   /// Inside `publish`.
+   #[cfg(all(windows, x86_desktop))]
+   static PUBLISHING: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Hooks the width getter, its two layout callers and the handle's gate from
@@ -212,7 +215,13 @@ unsafe extern "C" fn width_detour(root: *const c_void, cx: *const c_void) -> f32
    }
    let width = *WIDTH.wait();
    // SAFETY: forwards the getter's own arguments.
-   unsafe { width(root, cx) }
+   let width = unsafe { width(root, cx) };
+   // A second column widens what other views see, not the channel column.
+   #[cfg(all(windows, x86_desktop))]
+   if PUBLISHING.get() {
+      return width + crate::folder_sidebar::extra();
+   }
+   width
 }
 
 unsafe extern "C" fn column_detour(root: *const c_void, cx: *const c_void) -> f32 {
@@ -235,8 +244,12 @@ unsafe extern "C" fn column_width_detour(root: *const c_void, cx: *const c_void)
 unsafe extern "C" fn publish_detour(root: *const c_void, target: *const c_void, cx: *const c_void) {
    let publish = *PUBLISH.wait();
    let outer = LAYOUT.replace(true);
+   #[cfg(all(windows, x86_desktop))]
+   PUBLISHING.set(true);
    // SAFETY: forwards the publish's own arguments.
    unsafe { publish(root, target, cx) };
+   #[cfg(all(windows, x86_desktop))]
+   PUBLISHING.set(false);
    LAYOUT.set(outer);
 }
 
