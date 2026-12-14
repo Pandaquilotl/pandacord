@@ -113,3 +113,7 @@
 !web/plugins/platform-indicators/
 !web/plugins/platform-indicators/*.svg
 !web/plugins/platform-indicators/*.png
+
+!plugins-js/
+!plugins-js/*.js
+!plugins-js/LICENSE-GPL-3.0
