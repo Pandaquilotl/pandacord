@@ -6,6 +6,30 @@
 // @ts-check
 /// <reference path="./phoenix.d.ts" />
 
+/*
+ * Better Folders for Sunbird, a port of Equicord's Better Folders
+ * https://github.com/Equicord/Equicord/tree/main/src/plugins/betterFolders
+ *
+ * Original: Vencord, a modification for Discord's desktop app
+ * Copyright (c) 2023 Vendicated and contributors
+ * Better Folders by juby, AutumnVN and Nuckyz, with changes by Equicord
+ *
+ * Changed in December 2026 by xBandaku: rewritten for Sunbird's plugin API.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 // The sidebar and opening and closing folders need a Sunbird with
 // phoenix.ui.showFolderSidebar, onServerFolders and setServerFolder. On an
 // older one those settings do nothing and the rest still works. Folder names and members come from the account's settings

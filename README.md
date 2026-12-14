@@ -19,6 +19,15 @@ Sunbird runs on Android, iOS, Windows, Linux, and macOS. No root or Xposed is ne
 
 Phoenix is in early access, so today's installers also deal with its access gate and fast-changing builds. That is pre-release plumbing around the mod, not the point of Sunbird. Early access bugs and missing Phoenix features are not Sunbird bugs, and they are not worth reporting to Discord.
 
+## About this copy
+
+This is an unofficial copy of [Sunbird](https://github.com/sunbird-tools/sunbird) that adds Better Folders, which shows open folders' servers in a second sidebar. The sidebar works on Windows only. It needs this copy built from source, since the official Sunbird does not have the functions it uses. The plugin is [`plugins-js/better-folders.js`](plugins-js/better-folders.js).
+
+Licenses:
+
+- Sunbird and the changes to it here: [EUPL-1.2](LICENSE).
+- `plugins-js/better-folders.js`, a port of [Equicord's Better Folders](https://github.com/Equicord/Equicord/tree/main/src/plugins/betterFolders): [GPL-3.0-or-later](plugins-js/LICENSE-GPL-3.0).
+
 ## Install
 
 Open [sunbird.tools](https://sunbird.tools/) and pick your platform. The install method differs because Phoenix is packaged differently on each one:
@@ -403,4 +412,4 @@ If you are changing code, read [CONTRIBUTING.md](CONTRIBUTING.md) for how change
   <img src="https://contrib.rocks/image?repo=sunbird-tools/sunbird" alt="Contributors" />
 </a>
 
-<sub>Licensed under [EUPL-1.2](LICENSE). Not affiliated with Discord.</sub>
+<sub>Licensed under [EUPL-1.2](LICENSE), except `plugins-js` ([GPL-3.0-or-later](plugins-js/LICENSE-GPL-3.0)). Not affiliated with Discord.</sub>
