@@ -1447,6 +1447,12 @@ impl App {
       RECORDER.copied()
    }
 
+   /// What the plugin typed into the message box, oldest first.
+   #[must_use]
+   pub fn composed(&self) -> Vec<String> {
+      RECORDER.composed()
+   }
+
    /// The plugin's setting `key`, as its settings page changes it.
    #[must_use]
    pub const fn setting(&self, key: &'static str) -> Setting<'_> {
