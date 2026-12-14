@@ -212,11 +212,10 @@ impl Api {
       if method == Method::Get && path.starts_with("/users/@me/guilds?with_counts=true") {
          return Some(Self::ServerCounts);
       }
-      if (method, &parts[..]) == (Method::Get, &["auth", "sessions"]) {
-         return Some(Self::Sessions);
-      }
-      if (method, &parts[..]) == (Method::Get, &["users", "@me", "settings-proto", "2"]) {
-         return Some(Self::FavoriteGifs);
+      match (method, &parts[..]) {
+         (Method::Get, ["auth", "sessions"]) => return Some(Self::Sessions),
+         (Method::Get, ["users", "@me", "settings-proto", "2"]) => return Some(Self::FavoriteGifs),
+         _ => {},
       }
       if let (Method::Get, ["users", user, rest]) = (method, &parts[..])
          && rest.split('?').next() == Some("profile")

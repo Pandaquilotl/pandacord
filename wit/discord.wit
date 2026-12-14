@@ -110,6 +110,9 @@ interface discord-write {
    /// Marks each server in `guilds` read through the server menu's own Mark As Read. Desktop
    /// only.
    mark-read: async func(guilds: list<snowflake>) -> result<_, string>;
+   /// Changes whether Discord shares the games the account plays, through Discord's own user
+   /// settings update. Desktop only.
+   set-game-activity: async func(shown: bool) -> result<_, string>;
    /// Opens Discord's own authorize screen for OAuth2 application `client-id` and returns the
    /// redirect URL (`redirect-uri?code=...`) once the user approves, within 10 minutes. The URL
    /// holds a credential.

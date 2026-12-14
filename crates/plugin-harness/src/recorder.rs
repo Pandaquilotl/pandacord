@@ -449,6 +449,17 @@ impl Platform for Recorder {
       Ok(())
    }
 
+   fn set_game_activity(&self, shown: bool) -> Result<(), DiscordError> {
+      if !self.asked(
+         "set_game_activity",
+         format!("set_game_activity {shown}"),
+      ) {
+         return Err(DiscordError::NotOnThisPlatform);
+      }
+      self.with(|state| state.discord.set_shows_game(shown));
+      Ok(())
+   }
+
    fn front_account(&self) -> FrontAccount {
       FrontAccount::User(ACCOUNT)
    }
