@@ -144,27 +144,32 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
       return;
    };
    let _ = SLIDE.set(original);
-   // SAFETY: as above, with each function's own ABI.
-   let (Some(publishing), Some(settling)) = (unsafe {
-      (
-         crate::hook_sret::<PublishFn>(
-            image,
-            row.publish,
-            publish as *const () as usize,
-            "folder sidebar progress",
-         ),
-         crate::hook::<SettleFn>(
-            image,
-            row.settle,
-            settle as *const () as usize,
-            "folder sidebar state",
-         ),
+   // Each original is kept before the next hook, which may fail: a detour whose
+   // original is missing would wait for it forever.
+   // SAFETY: as above, with the function's own ABI.
+   let Some(original) = (unsafe {
+      crate::hook_sret::<PublishFn>(
+         image,
+         row.publish,
+         publish as *const () as usize,
+         "folder sidebar progress",
       )
    }) else {
       return;
    };
-   let _ = PUBLISH.set(publishing);
-   let _ = SETTLE.set(settling);
+   let _ = PUBLISH.set(original);
+   // SAFETY: as above.
+   let Some(original) = (unsafe {
+      crate::hook::<SettleFn>(
+         image,
+         row.settle,
+         settle as *const () as usize,
+         "folder sidebar state",
+      )
+   }) else {
+      return;
+   };
+   let _ = SETTLE.set(original);
    for site in widths.sites {
       // SAFETY: runs before Discord's threads; the detour has the width's
       // signature.
