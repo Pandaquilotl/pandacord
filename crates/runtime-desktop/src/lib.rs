@@ -12,7 +12,6 @@ mod builtins;
 mod cache;
 mod call_buttons;
 mod call_idle;
-mod channel_gate;
 mod channels;
 mod clients;
 mod commands;

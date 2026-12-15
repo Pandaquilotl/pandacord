@@ -42,7 +42,6 @@ use std::{
 
 use phoenix_runtime::{
    fetch,
-   update::Channel,
 };
 use sha2::{
    Digest as _,
@@ -111,15 +110,12 @@ pub struct Distro {
    sha256:      Option<String>,
    pub size:    u64,
    manual:      bool,
-   /// The update channel this build is staged for, which is switched to only
-   /// once it is ready (`channel_gate`).
-   switch:      Option<Channel>,
 }
 
 impl Distro {
-   /// `pin` as a download, staged for switching to `switch` when given.
+   /// `pin` as a download.
    #[must_use]
-   pub fn pinned(pin: discord_pins::Pin, switch: Option<Channel>) -> Self {
+   pub fn pinned(pin: discord_pins::Pin) -> Self {
       Self {
          label: format!("Discord {}", pin.version),
          version: pin.version,
@@ -127,7 +123,6 @@ impl Distro {
          sha256: Some(pin.sha256),
          size: pin.size,
          manual: false,
-         switch,
       }
    }
 
@@ -137,7 +132,7 @@ impl Distro {
    pub fn replacing(pin: discord_pins::Pin) -> Self {
       Self {
          manual: true,
-         ..Self::pinned(pin, None)
+         ..Self::pinned(pin)
       }
    }
 }
@@ -401,7 +396,7 @@ fn pinned() -> Result<State, String> {
    if dir.join(&pinned_distro.version).is_dir() {
       return Ok(State::Ready(format!("Discord {}", pinned_distro.version)));
    }
-   Ok(State::Available(Distro::pinned(pinned_distro, None)))
+   Ok(State::Available(Distro::pinned(pinned_distro)))
 }
 
 /// Whether Pandacord can download Discord here: on Linux only into a folder
@@ -409,36 +404,6 @@ fn pinned() -> Result<State, String> {
 #[must_use]
 pub fn can_download() -> bool {
    staging().is_ok()
-}
-
-/// Whether `version` is unpacked and waiting for the launcher.
-#[must_use]
-pub fn is_staged(version: &str) -> bool {
-   parts(version).is_some() && staging().is_ok_and(|dir| dir.join(version).is_dir())
-}
-
-/// Removes the pinned builds waiting for the launcher, leaving a developer's
-/// `manual` one, so a channel switched away from doesn't install the build
-/// it needed. Rechecks the row afterwards.
-pub fn discard_staged() {
-   let Ok(dir) = staging() else {
-      return;
-   };
-   for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
-      let path = entry.path();
-      if path
-         .file_name()
-         .and_then(|name| name.to_str())
-         .is_some_and(|name| parts(name).is_some())
-      {
-         log::info!("discord update: discarding {}", path.display());
-         let _ = fs::remove_dir_all(&path);
-      }
-   }
-   if !busy() {
-      *lock() = State::Unchecked;
-      phoenix_runtime::refresh_settings();
-   }
 }
 
 /// Downloads and unpacks the build the last check found.
@@ -511,16 +476,8 @@ fn claim(distro: &Distro) -> bool {
 fn run(distro: Distro) -> Result<(), String> {
    let result = stage(&distro);
    let canceled = CANCEL.load(Ordering::Relaxed);
-   if let Some(channel) = distro.switch {
-      crate::channel_gate::staged(channel, &distro.version, &result, canceled);
-   }
    set(match result.clone() {
-      // A switch that couldn't be saved discarded the build.
-      Ok(()) if distro.switch.is_some() && !is_staged(&distro.version) => {
-         pinned().unwrap_or_else(State::Failed)
-      },
       Ok(()) => State::Ready(distro.label),
-      Err(_) if canceled && distro.switch.is_some() => pinned().unwrap_or_else(State::Failed),
       Err(_) if canceled => State::Available(distro),
       Err(err) => {
          log::warn!("discord update: {err}");
@@ -720,7 +677,6 @@ pub fn install_manifest(entry: ManifestEntry) {
             sha256:  entry.sha256,
             size,
             manual:  true,
-            switch:  None,
          };
          set(State::Downloading {
             distro:  distro.clone(),

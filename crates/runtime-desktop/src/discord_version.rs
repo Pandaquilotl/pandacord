@@ -8,8 +8,6 @@ use std::{
    time::Duration,
 };
 
-use phoenix_runtime::update::Channel;
-
 use crate::{
    discord_pins,
    notices::{
@@ -28,11 +26,6 @@ const WARNING: u32 = 0xFFF0_B232;
 pub fn check() {
    #[cfg(target_os = "linux")]
    record_appimage();
-   // Prerelease asks for its own pin, whatever stable offered before.
-   if crate::channel_gate::on_prerelease() {
-      crate::channel_gate::check_on_start();
-      return;
-   }
    #[cfg(any(windows, target_os = "linux"))]
    if crate::discord_update::offer_on_start() {
       return;
@@ -60,16 +53,13 @@ pub fn check() {
    #[cfg(not(any(windows, target_os = "linux")))]
    let installable: Option<discord_pins::Pin> = None;
    let order = compare(&installed, &supported);
-   // A build stable isn't tested with yet may be prerelease's.
-   let prerelease = order == Some(Ordering::Greater)
-      && discord_pins::fetch_for(Channel::Prerelease).is_ok_and(|pins| pins.is_tested(&installed));
-   let (title, advice) = wording(order, prerelease, installable.is_some(), &supported);
+   let (title, advice) = wording(order, installable.is_some(), &supported);
    log::warn!("discord version: running {installed}, supported {supported}");
    if dismissed(&supported) {
       return;
    }
    let body = format!("Running {installed}, Pandacord is tested with {supported}. {advice}");
-   let actions = actions(prerelease, installable.as_ref(), supported);
+   let actions = actions(installable.as_ref(), supported);
    // Stays until closed, and comes back each start until it is dismissed.
    let notice = Notice {
       source: "Pandacord".to_owned(),
@@ -91,26 +81,10 @@ pub fn check() {
 /// build `supported`.
 fn wording(
    order: Option<Ordering>,
-   prerelease: bool,
    installable: bool,
    supported: &str,
 ) -> (&'static str, String) {
    match order {
-      Some(Ordering::Greater) if prerelease => {
-         (
-            "Discord is newer than Pandacord Stable supports",
-            if installable {
-               format!(
-                  "Pandacord Prerelease is tested with this build. Switch to it, or install \
-                   Discord {supported} to stay on Stable."
-               )
-            } else {
-               "Pandacord Prerelease is tested with this build. Switch to it to keep every \
-                feature on."
-                  .to_owned()
-            },
-         )
-      },
       Some(Ordering::Less) => {
          (
             "Discord is older than Pandacord supports",
@@ -143,25 +117,17 @@ fn wording(
    }
 }
 
-/// Switch to Prerelease when it is tested with this build, Install where
-/// Pandacord can put the tested build in place, and Don't show again.
+/// Install where Pandacord can put the tested build in place, and Don't show
+/// again.
 fn actions(
-   prerelease: bool,
    installable: Option<&discord_pins::Pin>,
    supported: String,
 ) -> Vec<NoticeAction> {
    let mut actions = Vec::new();
-   if prerelease {
-      actions.push(NoticeAction::new(
-         "Switch to Prerelease",
-         true,
-         crate::channel_gate::switch_to_prerelease,
-      ));
-   }
    #[cfg(any(windows, target_os = "linux"))]
    if let Some(pin) = installable.cloned() {
       let label = format!("Install {}", pin.version);
-      actions.push(NoticeAction::new(&label, !prerelease, move || install(pin.clone())));
+      actions.push(NoticeAction::new(&label, true, move || install(pin.clone())));
    }
    #[cfg(not(any(windows, target_os = "linux")))]
    let _ = installable;
