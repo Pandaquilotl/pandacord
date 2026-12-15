@@ -5,15 +5,6 @@ use std::{
       PathBuf,
    },
    ptr,
-   sync::{
-      Mutex,
-      MutexGuard,
-      PoisonError,
-      atomic::{
-         AtomicU32,
-         Ordering,
-      },
-   },
    thread,
 };
 
@@ -22,141 +13,11 @@ use crate::{
    DesktopHost,
    Error,
    Pick,
-   TrayAction,
 };
 
 const CF_UNICODETEXT: u32 = 13;
 const GMEM_MOVEABLE: u32 = 0x0002;
 const SW_SHOWNORMAL: i32 = 1;
-
-const WM_NULL: u32 = 0x0000;
-const WM_DESTROY: u32 = 0x0002;
-const WM_COMMAND: u32 = 0x0111;
-const WM_USER: u32 = 0x0400;
-const WM_TRAY: u32 = WM_USER + 1;
-const WM_LBUTTONUP: usize = 0x0202;
-const WM_LBUTTONDBLCLK: usize = 0x0203;
-const WM_RBUTTONUP: usize = 0x0205;
-const NIN_BALLOONUSERCLICK: usize = 0x0405;
-
-const NIM_ADD: u32 = 0x0000_0000;
-const NIM_MODIFY: u32 = 0x0000_0001;
-const NIM_DELETE: u32 = 0x0000_0002;
-const NIF_MESSAGE: u32 = 0x0000_0001;
-const NIF_ICON: u32 = 0x0000_0002;
-const NIF_TIP: u32 = 0x0000_0004;
-const NIF_INFO: u32 = 0x0000_0010;
-const NIIF_USER: u32 = 0x0000_0004;
-
-const MF_STRING: u32 = 0x0000_0000;
-const MF_SEPARATOR: u32 = 0x0000_0800;
-const TPM_RIGHTBUTTON: u32 = 0x0002;
-const TPM_NONOTIFY: u32 = 0x0080;
-const TPM_RETURNCMD: u32 = 0x0100;
-
-const ID_OPEN_DEVTOOLS: usize = 1006;
-const ID_RELOAD_ALL: usize = 1002;
-const ID_CHECK_UPDATES: usize = 1003;
-const ID_COPY_URL: usize = 1004;
-const ID_OPEN_PLUGINS: usize = 1005;
-const ID_SAFE_RESTART: usize = 1007;
-
-const IDI_APPLICATION: usize = 32512;
-const TRAY_UID: u32 = 0x5342_5244; // "SBRD"
-const BI_RGB: u32 = 0;
-const DIB_RGB_COLORS: u32 = 0;
-
-static TRAY: Mutex<Tray> = Mutex::new(Tray::Idle(Vec::new()));
-static TASKBAR_CREATED_MSG: AtomicU32 = AtomicU32::new(0);
-
-/// Balloons wait in `Idle` and `Starting` until the icon is up. The handles
-/// are kept as addresses so the state is `Send`.
-enum Tray {
-   Idle(Vec<(String, String)>),
-   Starting(Vec<(String, String)>),
-   Ready { hwnd: usize, icon: usize },
-   Gone,
-}
-
-fn tray() -> MutexGuard<'static, Tray> {
-   TRAY.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-#[repr(C)]
-struct WndClassExW {
-   cb_size:    u32,
-   style:      u32,
-   wnd_proc:   unsafe extern "system" fn(*mut c_void, u32, usize, isize) -> isize,
-   cls_extra:  i32,
-   wnd_extra:  i32,
-   instance:   *mut c_void,
-   icon:       *mut c_void,
-   cursor:     *mut c_void,
-   background: *mut c_void,
-   menu_name:  *const u16,
-   class_name: *const u16,
-   icon_sm:    *mut c_void,
-}
-
-#[repr(C)]
-struct Point {
-   x: i32,
-   y: i32,
-}
-
-#[repr(C)]
-struct Msg {
-   hwnd:    *mut c_void,
-   message: u32,
-   wparam:  usize,
-   lparam:  isize,
-   time:    u32,
-   pt:      Point,
-}
-
-#[repr(C)]
-struct NotifyIconDataW {
-   cb_size:              u32,
-   hwnd:                 *mut c_void,
-   u_id:                 u32,
-   u_flags:              u32,
-   u_callback_message:   u32,
-   h_icon:               *mut c_void,
-   sz_tip:               [u16; 128],
-   dw_state:             u32,
-   dw_state_mask:        u32,
-   sz_info:              [u16; 256],
-   u_timeout_or_version: u32,
-   sz_info_title:        [u16; 64],
-   dw_info_flags:        u32,
-   guid_item:            [u8; 16],
-   h_balloon_icon:       *mut c_void,
-}
-
-#[repr(C)]
-#[expect(clippy::struct_field_names, reason = "Win32's BITMAPINFOHEADER names")]
-struct BitmapInfoHeader {
-   bi_size:          u32,
-   bi_width:         i32,
-   bi_height:        i32,
-   bi_planes:        u16,
-   bi_bit_count:     u16,
-   bi_compression:   u32,
-   bi_size_image:    u32,
-   bi_x_pels:        i32,
-   bi_y_pels:        i32,
-   bi_clr_used:      u32,
-   bi_clr_important: u32,
-}
-
-#[repr(C)]
-struct IconInfo {
-   f_icon:    i32,
-   x_hotspot: u32,
-   y_hotspot: u32,
-   hbm_mask:  *mut c_void,
-   hbm_color: *mut c_void,
-}
 
 #[link(name = "user32")]
 unsafe extern "system" {
@@ -164,69 +25,7 @@ unsafe extern "system" {
    fn CloseClipboard() -> i32;
    fn EmptyClipboard() -> i32;
    fn SetClipboardData(format: u32, mem: *mut c_void) -> *mut c_void;
-   fn RegisterClassExW(cls: *const WndClassExW) -> u16;
-   fn RegisterWindowMessageW(name: *const u16) -> u32;
-   fn CreateWindowExW(
-      ex_style: u32,
-      class_name: *const u16,
-      window_name: *const u16,
-      style: u32,
-      x: i32,
-      y: i32,
-      width: i32,
-      height: i32,
-      parent: *mut c_void,
-      menu: *mut c_void,
-      instance: *mut c_void,
-      param: *mut c_void,
-   ) -> *mut c_void;
-   fn DestroyWindow(hwnd: *mut c_void) -> i32;
-   fn DefWindowProcW(hwnd: *mut c_void, msg: u32, wparam: usize, lparam: isize) -> isize;
-   fn GetMessageW(msg: *mut Msg, hwnd: *mut c_void, min: u32, max: u32) -> i32;
-   fn TranslateMessage(msg: *const Msg) -> i32;
-   fn DispatchMessageW(msg: *const Msg) -> isize;
-   fn PostMessageW(hwnd: *mut c_void, msg: u32, wparam: usize, lparam: isize) -> i32;
-   fn LoadIconW(instance: *mut c_void, name: *const u16) -> *mut c_void;
-   fn CreateIconIndirect(info: *mut IconInfo) -> *mut c_void;
-   fn CopyIcon(icon: *mut c_void) -> *mut c_void;
-   fn DestroyIcon(icon: *mut c_void) -> i32;
-   fn CreatePopupMenu() -> *mut c_void;
-   fn AppendMenuW(menu: *mut c_void, flags: u32, id: usize, item: *const u16) -> i32;
-   fn SetMenuDefaultItem(menu: *mut c_void, item: u32, by_pos: u32) -> i32;
-   fn TrackPopupMenu(
-      menu: *mut c_void,
-      flags: u32,
-      x: i32,
-      y: i32,
-      reserved: i32,
-      hwnd: *mut c_void,
-      rect: *const c_void,
-   ) -> i32;
-   fn DestroyMenu(menu: *mut c_void) -> i32;
-   fn GetCursorPos(pt: *mut Point) -> i32;
-   fn SetForegroundWindow(hwnd: *mut c_void) -> i32;
-   fn PostQuitMessage(code: i32);
    fn MessageBoxW(hwnd: *mut c_void, text: *const u16, caption: *const u16, kind: u32) -> i32;
-}
-
-#[link(name = "gdi32")]
-unsafe extern "system" {
-   fn CreateDIBSection(
-      hdc: *mut c_void,
-      bmi: *const BitmapInfoHeader,
-      usage: u32,
-      bits: *mut *mut c_void,
-      section: *mut c_void,
-      offset: u32,
-   ) -> *mut c_void;
-   fn CreateBitmap(
-      width: i32,
-      height: i32,
-      planes: u32,
-      bit_count: u32,
-      bits: *const c_void,
-   ) -> *mut c_void;
-   fn DeleteObject(obj: *mut c_void) -> i32;
 }
 
 #[link(name = "kernel32")]
@@ -235,8 +34,6 @@ unsafe extern "system" {
    fn GlobalLock(mem: *mut c_void) -> *mut c_void;
    fn GlobalUnlock(mem: *mut c_void) -> i32;
    fn GlobalFree(mem: *mut c_void) -> *mut c_void;
-   fn GetModuleHandleW(name: *const u16) -> *mut c_void;
-   fn GetCurrentProcessId() -> u32;
    fn CreateEventW(
       attributes: *const c_void,
       manual_reset: i32,
@@ -256,7 +53,6 @@ unsafe extern "system" {
       directory: *const u16,
       show_cmd: i32,
    ) -> isize;
-   fn Shell_NotifyIconW(message: u32, data: *mut NotifyIconDataW) -> i32;
 }
 
 #[link(name = "ole32")]
@@ -306,396 +102,9 @@ fn wide(text: &str) -> Vec<u16> {
    text.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-fn fill_wide<const N: usize>(dst: &mut [u16; N], text: &str) {
-   dst.fill(0);
-   let room = N.saturating_sub(1);
-   let mut len = 0;
-   for unit in text.encode_utf16() {
-      if len == room {
-         break;
-      }
-      dst[len] = unit;
-      len += 1;
-   }
-   // A cut between the halves of a surrogate pair leaves a lone high
-   // surrogate, which Win32 reads as a broken character. Drop it instead.
-   if len > 0 && (0xD800..0xDC00).contains(&dst[len - 1]) {
-      dst[len - 1] = 0;
-   }
-}
-
 fn os_err(context: &str) -> Error {
    Error::Platform {
       message: format!("{context}: {}", std::io::Error::last_os_error()),
-   }
-}
-
-/// A copy of the shared `IDI_APPLICATION` icon, since the tray passes its
-/// icon to `DestroyIcon` and a shared icon must never reach it.
-unsafe fn fallback_icon() -> *mut c_void {
-   // SAFETY: `IDI_APPLICATION` is a system icon that lives for the process.
-   unsafe { CopyIcon(LoadIconW(ptr::null_mut(), IDI_APPLICATION as *const u16)) }
-}
-
-/// Builds a crisp 32×32 ARGB Pandacord amber emblem icon for the system tray.
-unsafe fn create_pandacord_icon() -> *mut c_void {
-   const SIZE: i32 = 32;
-   #[expect(
-      clippy::cast_possible_truncation,
-      reason = "BITMAPINFOHEADER is 40 bytes"
-   )]
-   let bmi = BitmapInfoHeader {
-      bi_size:          size_of::<BitmapInfoHeader>() as u32,
-      bi_width:         SIZE,
-      bi_height:        -SIZE, // top-down DIB
-      bi_planes:        1,
-      bi_bit_count:     32,
-      bi_compression:   BI_RGB,
-      bi_size_image:    0,
-      bi_x_pels:        0,
-      bi_y_pels:        0,
-      bi_clr_used:      0,
-      bi_clr_important: 0,
-   };
-   let mut bits: *mut c_void = ptr::null_mut();
-   // SAFETY: Win32 GDI DIB creation and icon assembly; temporary bitmaps are
-   // deleted.
-   unsafe {
-      let color = CreateDIBSection(
-         ptr::null_mut(),
-         &raw const bmi,
-         DIB_RGB_COLORS,
-         &raw mut bits,
-         ptr::null_mut(),
-         0,
-      );
-      if color.is_null() || bits.is_null() {
-         return fallback_icon();
-      }
-      let pixels = std::slice::from_raw_parts_mut(bits.cast::<u32>(), (SIZE * SIZE) as usize);
-      for y in 0..SIZE {
-         for x in 0..SIZE {
-            let dx = f32::from(i16::try_from(x).unwrap_or(0)) - 15.5;
-            let dy = f32::from(i16::try_from(y).unwrap_or(0)) - 15.5;
-            let dist = dx.hypot(dy);
-            // Outer dark charcoal ring, rich amber sun body, bright gold core.
-            let pixel = if dist <= 5.5 {
-               0xFFFF_F3B0 // warm bright core (BGRA: 0xAARRGGBB in little-endian u32)
-            } else if dist <= 12.5 {
-               0xFFF5_9E0B // Pandacord amber
-            } else if dist <= 14.5 {
-               0xFF1E_1F22 // dark Discord surface border
-            } else {
-               0x0000_0000 // transparent
-            };
-            #[expect(clippy::cast_sign_loss, reason = "x and y are in 0..SIZE")]
-            let index = (y * SIZE + x) as usize;
-            pixels[index] = pixel;
-         }
-      }
-      let mask_bytes = [0u8; (SIZE * SIZE / 8) as usize];
-      let mask = CreateBitmap(SIZE, SIZE, 1, 1, mask_bytes.as_ptr().cast());
-      let mut info = IconInfo {
-         f_icon:    1,
-         x_hotspot: 0,
-         y_hotspot: 0,
-         hbm_mask:  mask,
-         hbm_color: color,
-      };
-      let icon = CreateIconIndirect(&raw mut info);
-      DeleteObject(color);
-      if !mask.is_null() {
-         DeleteObject(mask);
-      }
-      if icon.is_null() { fallback_icon() } else { icon }
-   }
-}
-
-fn tray_uid() -> u32 {
-   // SAFETY: GetCurrentProcessId has no preconditions.
-   TRAY_UID ^ unsafe { GetCurrentProcessId() }
-}
-
-fn empty_nid(hwnd: *mut c_void) -> NotifyIconDataW {
-   #[expect(
-      clippy::cast_possible_truncation,
-      reason = "NOTIFYICONDATAW is 976 bytes"
-   )]
-   let cb_size = size_of::<NotifyIconDataW>() as u32;
-   NotifyIconDataW {
-      cb_size,
-      hwnd,
-      u_id: tray_uid(),
-      u_flags: 0,
-      u_callback_message: WM_TRAY,
-      h_icon: ptr::null_mut(),
-      sz_tip: [0; 128],
-      dw_state: 0,
-      dw_state_mask: 0,
-      sz_info: [0; 256],
-      u_timeout_or_version: 5000,
-      sz_info_title: [0; 64],
-      dw_info_flags: 0,
-      guid_item: [0; 16],
-      h_balloon_icon: ptr::null_mut(),
-   }
-}
-
-unsafe fn add_tray_icon(hwnd: *mut c_void, icon: *mut c_void) -> bool {
-   let mut nid = empty_nid(hwnd);
-   nid.u_flags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
-   nid.h_icon = icon;
-   fill_wide(&mut nid.sz_tip, "Pandacord — Click for DevTools");
-   // SAFETY: `hwnd` and `icon` are live Win32 handles on the tray thread.
-   unsafe { Shell_NotifyIconW(NIM_ADD, &raw mut nid) != 0 }
-}
-
-fn start_tray() {
-   crate::webview::start_window_hook();
-   {
-      let mut state = tray();
-      let Tray::Idle(pending) = &mut *state else {
-         return;
-      };
-      *state = Tray::Starting(std::mem::take(pending));
-   }
-   let _ = thread::Builder::new()
-      .name("pandacord-tray".to_owned())
-      .spawn(run_tray_loop);
-}
-
-fn run_tray_loop() {
-   let class_name = wide("PandacordTrayWindow");
-   let title = wide("Pandacord");
-   let taskbar_msg_name = wide("TaskbarCreated");
-   // SAFETY: Win32 hidden message window, hotkey, and tray registration on
-   // dedicated thread.
-   unsafe {
-      let taskbar_msg = RegisterWindowMessageW(taskbar_msg_name.as_ptr());
-      TASKBAR_CREATED_MSG.store(taskbar_msg, Ordering::Release);
-
-      let instance = GetModuleHandleW(ptr::null());
-      #[expect(clippy::cast_possible_truncation, reason = "WNDCLASSEXW is 80 bytes")]
-      let cb_size = size_of::<WndClassExW>() as u32;
-      let cls = WndClassExW {
-         cb_size,
-         style: 0,
-         wnd_proc: tray_wnd_proc,
-         cls_extra: 0,
-         wnd_extra: 0,
-         instance,
-         icon: ptr::null_mut(),
-         cursor: ptr::null_mut(),
-         background: ptr::null_mut(),
-         menu_name: ptr::null(),
-         class_name: class_name.as_ptr(),
-         icon_sm: ptr::null_mut(),
-      };
-      if RegisterClassExW(&raw const cls) == 0 {
-         log::debug!("tray: RegisterClassExW returned 0 (may already exist)");
-      }
-
-      let hwnd = CreateWindowExW(
-         0,
-         class_name.as_ptr(),
-         title.as_ptr(),
-         0,
-         0,
-         0,
-         0,
-         0,
-         ptr::null_mut(),
-         ptr::null_mut(),
-         instance,
-         ptr::null_mut(),
-      );
-      if hwnd.is_null() {
-         log::warn!(
-            "tray: CreateWindowExW failed: {}",
-            std::io::Error::last_os_error()
-         );
-         *tray() = Tray::Gone;
-         return;
-      }
-
-      let icon = create_pandacord_icon();
-      if icon.is_null() {
-         log::warn!("tray: could not create or copy a system icon");
-         *tray() = Tray::Gone;
-         DestroyWindow(hwnd);
-         return;
-      }
-      if !add_tray_icon(hwnd, icon) {
-         log::warn!("tray: Shell_NotifyIconW(NIM_ADD) failed");
-         *tray() = Tray::Gone;
-         DestroyWindow(hwnd);
-         DestroyIcon(icon);
-         return;
-      }
-
-      // Flush any startup notifications queued before the tray HWND was ready.
-      let before = std::mem::replace(&mut *tray(), Tray::Ready {
-         hwnd: hwnd as usize,
-         icon: icon as usize,
-      });
-      let pending = match before {
-         Tray::Idle(pending) | Tray::Starting(pending) => pending,
-         Tray::Ready { .. } | Tray::Gone => Vec::new(),
-      };
-      for (t, b) in pending {
-         send_balloon(hwnd, icon, &t, &b);
-      }
-
-      let mut msg = Msg {
-         hwnd:    ptr::null_mut(),
-         message: 0,
-         wparam:  0,
-         lparam:  0,
-         time:    0,
-         pt:      Point { x: 0, y: 0 },
-      };
-      while GetMessageW(&raw mut msg, ptr::null_mut(), 0, 0) > 0 {
-         TranslateMessage(&raw const msg);
-         DispatchMessageW(&raw const msg);
-      }
-
-      *tray() = Tray::Gone;
-      let mut del = empty_nid(hwnd);
-      Shell_NotifyIconW(NIM_DELETE, &raw mut del);
-      DestroyIcon(icon);
-   }
-}
-
-fn send_balloon(hwnd: *mut c_void, icon: *mut c_void, title: &str, body: &str) {
-   let mut nid = empty_nid(hwnd);
-   nid.u_flags = NIF_INFO;
-   nid.dw_info_flags = NIIF_USER;
-   nid.h_balloon_icon = icon;
-   fill_wide(&mut nid.sz_info_title, title);
-   fill_wide(&mut nid.sz_info, body);
-   // SAFETY: `hwnd` is a live tray window registered via NIM_ADD.
-   unsafe {
-      Shell_NotifyIconW(NIM_MODIFY, &raw mut nid);
-   }
-}
-
-fn balloon(title: &str, body: &str) {
-   let mut state = tray();
-   let (hwnd, icon) = match &mut *state {
-      Tray::Idle(pending) | Tray::Starting(pending) => {
-         if pending.len() < 8 {
-            pending.push((title.to_owned(), body.to_owned()));
-         }
-         return;
-      },
-      Tray::Ready { hwnd, icon } => (*hwnd, *icon),
-      Tray::Gone => return,
-   };
-   drop(state);
-   send_balloon(hwnd as *mut c_void, icon as *mut c_void, title, body);
-}
-
-fn run_menu_action(cmd: usize) {
-   let action = match cmd {
-      ID_OPEN_DEVTOOLS => TrayAction::OpenDevtools,
-      ID_RELOAD_ALL => TrayAction::ReloadAll,
-      ID_CHECK_UPDATES => TrayAction::CheckUpdates,
-      ID_COPY_URL => TrayAction::CopyUrl,
-      ID_OPEN_PLUGINS => TrayAction::OpenPlugins,
-      ID_SAFE_RESTART => TrayAction::SafeRestart,
-      _ => return,
-   };
-   action.run();
-}
-
-unsafe extern "system" fn tray_wnd_proc(
-   hwnd: *mut c_void,
-   msg: u32,
-   wparam: usize,
-   lparam: isize,
-) -> isize {
-   let taskbar_msg = TASKBAR_CREATED_MSG.load(Ordering::Acquire);
-   if taskbar_msg != 0 && msg == taskbar_msg {
-      let icon = match *tray() {
-         Tray::Ready { icon, .. } => icon as *mut c_void,
-         Tray::Idle(_) | Tray::Starting(_) | Tray::Gone => return 0,
-      };
-      // SAFETY: re-registering tray icon after explorer.exe restart.
-      unsafe { add_tray_icon(hwnd, icon) };
-      return 0;
-   }
-
-   match msg {
-      WM_TRAY => {
-         #[expect(
-            clippy::cast_sign_loss,
-            reason = "Win32 tray event code sits in low bits of lparam"
-         )]
-         let event = (lparam as usize) & 0xFFFF;
-         match event {
-            WM_LBUTTONUP | WM_LBUTTONDBLCLK | NIN_BALLOONUSERCLICK => crate::open_devtools(),
-            WM_RBUTTONUP => {
-               // SAFETY: Win32 popup menu owned and destroyed in this scope.
-               unsafe {
-                  let menu = CreatePopupMenu();
-                  if !menu.is_null() {
-                     let devtools_lbl = wide("Open DevTools\tCtrl+Shift+X");
-                     let reload_lbl = wide("Reload All Plugins");
-                     let update_lbl = wide("Check for Updates");
-                     let copy_lbl = wide("Copy DevTools URL");
-                     let folder_lbl = wide("Open Plugins Folder");
-                     let safe_lbl = wide("Restart Without Plugins");
-
-                     AppendMenuW(menu, MF_STRING, ID_OPEN_DEVTOOLS, devtools_lbl.as_ptr());
-                     AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
-                     AppendMenuW(menu, MF_STRING, ID_RELOAD_ALL, reload_lbl.as_ptr());
-                     AppendMenuW(menu, MF_STRING, ID_CHECK_UPDATES, update_lbl.as_ptr());
-                     AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
-                     AppendMenuW(menu, MF_STRING, ID_COPY_URL, copy_lbl.as_ptr());
-                     AppendMenuW(menu, MF_STRING, ID_OPEN_PLUGINS, folder_lbl.as_ptr());
-                     AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
-                     AppendMenuW(menu, MF_STRING, ID_SAFE_RESTART, safe_lbl.as_ptr());
-                     SetMenuDefaultItem(menu, 0, 1);
-
-                     let mut pt = Point { x: 0, y: 0 };
-                     GetCursorPos(&raw mut pt);
-                     SetForegroundWindow(hwnd);
-                     let cmd = TrackPopupMenu(
-                        menu,
-                        TPM_RIGHTBUTTON | TPM_NONOTIFY | TPM_RETURNCMD,
-                        pt.x,
-                        pt.y,
-                        0,
-                        hwnd,
-                        ptr::null(),
-                     );
-                     // Required per MSDN KB135788 so clicking outside dismisses the menu cleanly.
-                     PostMessageW(hwnd, WM_NULL, 0, 0);
-                     DestroyMenu(menu);
-                     #[expect(clippy::cast_sign_loss, reason = "menu command ids are positive")]
-                     if cmd > 0 {
-                        run_menu_action(cmd as usize);
-                     }
-                  }
-               }
-            },
-            _ => {},
-         }
-         0
-      },
-      WM_COMMAND => {
-         run_menu_action(wparam & 0xFFFF);
-         0
-      },
-      WM_DESTROY => {
-         // SAFETY: standard Win32 WM_DESTROY handler.
-         unsafe { PostQuitMessage(0) };
-         0
-      },
-      _ => {
-         // SAFETY: delegate unhandled messages to DefWindowProcW.
-         unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
-      },
    }
 }
 
@@ -1281,7 +690,7 @@ impl DesktopHost for Host {
    }
 
    fn notify(title: &str, body: &str) {
-      balloon(title, body);
+      toast::plain(title, body);
    }
 
    fn notify_caps() -> crate::NotifyCaps {
@@ -1296,13 +705,15 @@ impl DesktopHost for Host {
       toast::progress(progress)
    }
 
+   /// Windows gets no tray icon: Pandacord's settings pages have all its menu
+   /// would. Only the shortcuts start.
    fn start_tray() {
-      start_tray();
+      crate::webview::start_window_hook();
    }
 }
 
-/// Toast notifications through the Windows Runtime, for what tray balloons
-/// can't show: buttons, and a progress bar updated in place. Windows shows
+/// Toast notifications through the Windows Runtime, for what Discord's
+/// own banners can't show: messages while they are off, buttons, and a progress bar updated in place. Windows shows
 /// toasts only for a registered app id, so Pandacord registers its own under
 /// `HKCU\Software\Classes\AppUserModelId`, and a press reaches the toast's
 /// `Activated` event while Discord runs. The interfaces are called through
@@ -1782,6 +1193,27 @@ mod toast {
          log::info!("toast: {caps:?}");
          caps
       })
+   }
+
+   /// Shows a title and body with no buttons, off the caller's thread, which
+   /// is often Discord's UI thread.
+   pub fn plain(title: &str, body: &str) {
+      static COUNT: AtomicU32 = AtomicU32::new(0);
+      let tag = format!("plain-{}", COUNT.fetch_add(1, Ordering::Relaxed));
+      let (title, body) = (title.to_owned(), body.to_owned());
+      let _ = thread::Builder::new()
+         .name("pandacord-notify".to_owned())
+         .spawn(move || {
+            let shown = ask(&Ask {
+               tag:     &tag,
+               title:   &title,
+               body:    &body,
+               buttons: &[],
+            });
+            if !shown {
+               log::info!("toast: could not show {title:?}");
+            }
+         });
    }
 
    pub fn ask(ask: &Ask<'_>) -> bool {

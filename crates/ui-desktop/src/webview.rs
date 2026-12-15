@@ -64,7 +64,6 @@ unsafe extern "system" {
    fn EnumWindows(cb: unsafe extern "system" fn(*mut c_void, isize) -> i32, lparam: isize) -> i32;
    fn GetWindowThreadProcessId(hwnd: *mut c_void, pid: *mut u32) -> u32;
    fn IsWindowVisible(hwnd: *mut c_void) -> i32;
-   fn GetClassNameW(hwnd: *mut c_void, buf: *mut u16, max: i32) -> i32;
    fn GetClientRect(hwnd: *mut c_void, rect: *mut Rect) -> i32;
    fn GetKeyState(vk: i32) -> i16;
    fn SetWindowsHookExW(id: i32, proc: HookProc, module: *mut c_void, thread: u32) -> *mut c_void;
@@ -146,15 +145,6 @@ unsafe extern "system" fn enum_discord_windows(hwnd: *mut c_void, lparam: isize)
       GetWindowThreadProcessId(hwnd, &raw mut pid);
       if pid != ctx.pid || IsWindowVisible(hwnd) == 0 {
          return 1;
-      }
-      let mut cls = [0u16; 128];
-      let len = GetClassNameW(hwnd, cls.as_mut_ptr(), 128);
-      if len > 0 {
-         #[expect(clippy::cast_sign_loss, reason = "GetClassNameW length checked > 0")]
-         let name = String::from_utf16_lossy(&cls[..len as usize]);
-         if name == "PandacordTrayWindow" {
-            return 1;
-         }
       }
       let mut rect = Rect {
          left:   0,

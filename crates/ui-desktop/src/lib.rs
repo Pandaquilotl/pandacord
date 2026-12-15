@@ -58,8 +58,8 @@ pub struct TrayConfig {
 /// What the tray menu offers, the same on every OS.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(
-   not(any(windows, target_os = "linux", target_os = "macos")),
-   allow(dead_code, reason = "no tray backend on this target")
+   not(any(target_os = "linux", target_os = "macos")),
+   allow(dead_code, reason = "no tray on this target")
 )]
 enum TrayAction {
    OpenDevtools,
@@ -76,7 +76,7 @@ impl TrayAction {
       not(any(target_os = "linux", target_os = "macos", test)),
       expect(
          dead_code,
-         reason = "the Windows menu has its own labels with hotkey hints"
+         reason = "no tray on this target"
       )
    )]
    const MENU: [Option<Self>; 9] = [
@@ -95,7 +95,7 @@ impl TrayAction {
       not(any(target_os = "linux", target_os = "macos", test)),
       expect(
          dead_code,
-         reason = "the Windows menu has its own labels with hotkey hints"
+         reason = "no tray on this target"
       )
    )]
    const fn label(self) -> &'static str {
@@ -110,8 +110,8 @@ impl TrayAction {
    }
 
    #[cfg_attr(
-      not(any(windows, target_os = "linux", target_os = "macos")),
-      allow(dead_code, reason = "no tray backend on this target")
+      not(any(target_os = "linux", target_os = "macos")),
+      allow(dead_code, reason = "no tray on this target")
    )]
    fn run(self) {
       let Some(config) = config() else {
@@ -273,7 +273,8 @@ fn config() -> Option<&'static TrayConfig> {
    CONFIG.get()
 }
 
-/// Starts the desktop system tray icon, which opens `DevTools`.
+/// Starts the shortcuts, and on Linux and macOS the system tray icon, which
+/// opens `DevTools`.
 pub fn start_tray(config: TrayConfig) {
    let _ = CONFIG.set(config);
    Os::start_tray();
