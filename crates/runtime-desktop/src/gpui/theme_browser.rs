@@ -23,6 +23,7 @@ use super::{
    W_FULL,
    matches_query,
    plugins::{
+      card_line,
       card_text,
       frame,
       grid,
@@ -291,22 +292,18 @@ pub(super) fn render(b: &Builder, root: RawDiv, search: Option<PageField>) -> Ra
 }
 
 fn card(b: &Builder, entry: &Entry, installed: bool) -> RawDiv {
-   let mut desc = entry.description.clone();
-   for part in [
+   let details: Vec<String> = [
       (!entry.author.is_empty()).then(|| format!("by {}", entry.author)),
       (!entry.version.is_empty()).then(|| format!("v{}", entry.version)),
       (!entry.mode.is_empty()).then(|| entry.mode.clone()),
-      (!entry.tags.is_empty()).then(|| entry.tags.join(", ")),
    ]
    .into_iter()
    .flatten()
-   {
-      if !desc.is_empty() {
-         desc.push_str(" \u{b7} ");
-      }
-      desc.push_str(&part);
+   .collect();
+   let mut text = card_text(b, entry.title(), &entry.description, None);
+   if !details.is_empty() {
+      text = card_line(b, text, &details.join(" \u{b7} "));
    }
-   let text = card_text(b, entry.title(), &desc, None);
 
    let mut controls = b.h_row(8.0, false);
    if entry.too_large() {

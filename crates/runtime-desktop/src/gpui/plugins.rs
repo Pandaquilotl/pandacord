@@ -207,6 +207,14 @@ pub(super) fn card_text(b: &Builder, name: &str, desc: &str, badge: Option<RawDi
    }
 }
 
+/// Adds `line` in small print under a [`card_text`], on a line of its own.
+pub(super) fn card_line(b: &Builder, text: RawDiv, line: &str) -> RawDiv {
+   let line = b
+      .text_line(line, b.theme.muted, 12.0)
+      .unwrap_or_else(|| b.text_block("", line));
+   b.push_div(text, line)
+}
+
 /// `title` and its count over `cards`, two to a row and as tall as the
 /// tallest in their row, or `empty` when there are none.
 pub(super) fn grid(b: &Builder, title: &str, cards: Vec<RawDiv>, empty: &str) -> RawDiv {

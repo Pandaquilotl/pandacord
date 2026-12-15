@@ -284,12 +284,12 @@ fn has_update(item: &Listed, running: Option<&str>) -> bool {
    )
 }
 
-/// The "by author, vX, tags" line under a card's description.
+/// The "by author, vX" line under a card's description. The search box still
+/// finds a plugin by its tags.
 fn byline(item: &Listed) -> Option<String> {
    let parts: Vec<String> = [
       item.author.as_ref().map(|author| format!("by {author}")),
       item.version.as_ref().map(|version| format!("v{version}")),
-      (!item.tags.is_empty()).then(|| item.tags.join(", ")),
    ]
    .into_iter()
    .flatten()
@@ -299,17 +299,6 @@ fn byline(item: &Listed) -> Option<String> {
 
 fn item_card(b: &Builder, item: &Listed, installed: bool, update: bool) -> RawDiv {
    let mut desc = item.description.clone();
-   if let Some(line) = byline(item) {
-      if !desc.is_empty() {
-         desc.push_str(" \u{b7} ");
-      }
-      desc.push_str(&line);
-   }
-   if let Some(note) = item.warning.as_deref().filter(|note| !note.is_empty()) {
-      desc.push_str(" · Note: ");
-      desc.push_str(note);
-   }
-
    let compat = b.compat_badge(DesktopCompat::of(&item.name, &item.platform));
    let unofficial = item
       .repo
@@ -332,7 +321,16 @@ fn item_card(b: &Builder, item: &Listed, installed: bool, update: bool) -> RawDi
       },
       (compat, chip) => chip.or(compat),
    };
-   let text = super::plugins::card_text(b, &item.name, &desc, badge);
+   let mut text = super::plugins::card_text(b, &item.name, &desc, None);
+   if let Some(note) = item.warning.as_deref().filter(|note| !note.is_empty()) {
+      text = super::plugins::card_line(b, text, &format!("Note: {note}"));
+   }
+   if let Some(line) = byline(item) {
+      text = super::plugins::card_line(b, text, &line);
+   }
+   if let Some(badge) = badge {
+      text = b.push_div(text, badge);
+   }
 
    let variant = if installed && !update {
       BtnVariant::Secondary
@@ -387,13 +385,10 @@ mod tests {
    }
 
    #[test]
-   fn the_byline_and_search_text_carry_author_version_and_tags() {
+   fn the_byline_names_author_and_version_and_search_finds_tags() {
       let item = listed(Some("1.2.0"));
-      assert_eq!(
-         byline(&item).as_deref(),
-         Some("by Pandacord \u{b7} v1.2.0 \u{b7} privacy, chat")
-      );
+      assert_eq!(byline(&item).as_deref(), Some("by Pandacord \u{b7} v1.2.0"));
       assert!(search_text(&item).contains("privacy"));
-      assert_eq!(byline(&listed(None)).as_deref(), Some("by Pandacord \u{b7} privacy, chat"));
+      assert_eq!(byline(&listed(None)).as_deref(), Some("by Pandacord"));
    }
 }
