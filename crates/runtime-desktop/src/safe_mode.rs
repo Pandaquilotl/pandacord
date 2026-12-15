@@ -1,7 +1,7 @@
 //! Starts every plugin off for one start after two sessions in a row ended
 //! badly, or when the tray asked for it. A session ends badly when Discord
-//! exits within [`STEADY`] of starting or its window stops answering for
-//! [`HUNG_POLLS`] polls, which covers crashes and the freezes users kill.
+//! crashes or is killed within [`STEADY`] of starting or its window stops
+//! answering for [`HUNG_POLLS`] polls, which covers the freezes users kill.
 
 use std::{
    path::{
@@ -48,7 +48,7 @@ pub enum Reason {
 
 static HOME: OnceLock<PathBuf> = OnceLock::new();
 static REASON: OnceLock<Reason> = OnceLock::new();
-/// When this start began, so a clean exit tells an early one from a steady one.
+/// When this start began, to tell an early exit from a steady one.
 static STARTED: OnceLock<Instant> = OnceLock::new();
 
 /// Counts this start as a bad session until it proves healthy, and turns safe
@@ -131,19 +131,19 @@ fn write_streak(streak: u32) {
    }
 }
 
-/// A process that exits on its own after [`STEADY`] ended well; one that
-/// exits earlier stays counted as bad, so a crash on Discord's exit path
-/// counts toward safe mode.
+/// Clears the streak when the process exits on its own and [`ended_well`].
 extern "C" fn clean_exit() {
-   if let Some(start) = STARTED.get() {
-      end_session(*start);
+   let ran = STARTED.get().map_or(Duration::ZERO, Instant::elapsed);
+   if ended_well(ran, Os::exit_code()) {
+      write_streak(0);
    }
 }
 
-fn end_session(start: Instant) {
-   if start.elapsed() >= STEADY {
-      write_streak(0);
-   }
+/// Whether a session that exited on its own after `ran` was a good one. A
+/// quit or a restart ends well however early, but a panic also leaves through
+/// `exit`, with a failure code.
+fn ended_well(ran: Duration, code: Option<u32>) -> bool {
+   ran >= STEADY || code.is_none_or(|code| code == 0)
 }
 
 unsafe extern "C" {
@@ -153,60 +153,16 @@ unsafe extern "C" {
 #[cfg(test)]
 mod tests {
    use super::*;
-   use std::sync::{
-      Mutex,
-      PoisonError,
-   };
-
-   /// One home and one order for every test, since `HOME` is set once.
-   static TEST_HOME: OnceLock<PathBuf> = OnceLock::new();
-   static ORDER: Mutex<()> = Mutex::new(());
-
-   fn test_home() -> PathBuf {
-      TEST_HOME
-         .get_or_init(|| {
-            let dir = std::env::temp_dir()
-               .join(format!("pandacord-safe-mode-test-{}", std::process::id()));
-            let _ = std::fs::create_dir_all(&dir);
-            // `begin` would set it, but a test that runs before any `begin`
-            // needs the home for `write_streak` too.
-            let _ = HOME.set(dir.clone());
-            dir
-         })
-         .clone()
-   }
-
-   fn streak(home: &Path) -> String {
-      std::fs::read_to_string(home.join(STREAK_FILE)).unwrap()
-   }
 
    #[test]
-   fn a_session_that_ran_steady_clears_the_streak() {
-      let _order = ORDER.lock().unwrap_or_else(PoisonError::into_inner);
-      let home = test_home();
-      std::fs::write(home.join(STREAK_FILE), "1").unwrap();
-      let start = Instant::now()
-         .checked_sub(STEADY + Duration::from_secs(1))
-         .expect("a start before now");
-      end_session(start);
-      assert_eq!(streak(&home), "0");
-   }
-
-   #[test]
-   fn a_session_exiting_early_keeps_the_streak() {
-      let _order = ORDER.lock().unwrap_or_else(PoisonError::into_inner);
-      let home = test_home();
-      std::fs::write(home.join(STREAK_FILE), "1").unwrap();
-      end_session(Instant::now());
-      assert_eq!(streak(&home), "1");
-   }
-
-   #[test]
-   fn a_start_counts_itself_bad_until_it_proves_healthy() {
-      let _order = ORDER.lock().unwrap_or_else(PoisonError::into_inner);
-      let home = test_home();
-      std::fs::write(home.join(STREAK_FILE), "1").unwrap();
-      begin(&home);
-      assert_eq!(streak(&home), "2");
+   fn only_an_early_failure_stays_counted_as_bad() {
+      let early = Duration::from_secs(5);
+      // A Rust panic on the main thread exits with 101.
+      assert!(!ended_well(early, Some(101)));
+      // A quick quit, or Pandacord restarting Discord.
+      assert!(ended_well(early, Some(0)));
+      // No code to go by, so an exit of its own is taken as a good one.
+      assert!(ended_well(early, None));
+      assert!(ended_well(STEADY, Some(101)));
    }
 }

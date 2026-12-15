@@ -62,6 +62,13 @@ pub trait DesktopOs {
    fn hung() -> bool {
       false
    }
+
+   /// The code this process is exiting with, asked from an `atexit` handler,
+   /// where the OS can tell.
+   // ponytail: Windows only; elsewhere every exit through `exit` looks alike.
+   fn exit_code() -> Option<u32> {
+      None
+   }
 }
 
 #[cfg(target_os = "linux")] pub use linux::Linux as Os;
@@ -86,6 +93,8 @@ mod windows {
    #[link(name = "kernel32")]
    unsafe extern "system" {
       fn GetCurrentThreadId() -> u32;
+      fn GetCurrentProcess() -> *mut c_void;
+      fn GetExitCodeProcess(process: *mut c_void, code: *mut u32) -> i32;
    }
 
    #[link(name = "user32")]
@@ -187,6 +196,15 @@ mod windows {
          // call.
          unsafe { EnumWindows(hung_window, (&raw mut found).addr().cast_signed()) };
          found.1
+      }
+
+      /// `ExitProcess` records the code before the DLLs detach, which is when
+      /// this DLL's `atexit` handlers run.
+      fn exit_code() -> Option<u32> {
+         let mut code = 0;
+         // SAFETY: the current process's pseudo handle and a local to fill.
+         let read = unsafe { GetExitCodeProcess(GetCurrentProcess(), &raw mut code) } != 0;
+         read.then_some(code)
       }
    }
 
