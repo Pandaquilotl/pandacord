@@ -315,7 +315,10 @@ mod windows {
                let named = unsafe {
                   QueryFullProcessImageNameW(process, 0, path.as_mut_ptr(), &raw mut len)
                } != 0;
-               let path = String::from_utf16_lossy(&path[..len as usize]).to_lowercase();
+               // A too-small buffer sets `len` to the count it needs, past
+               // `path`; clamp so the slice never runs off the end.
+               let path = String::from_utf16_lossy(&path[..(len as usize).min(path.len())])
+                  .to_lowercase();
                let same = path == want
                   || want_channel.is_some() && channel(Path::new(&path)) == want_channel;
                if named && same {
@@ -341,14 +344,15 @@ mod windows {
       if snapshot as isize == -1 {
          return false;
       }
-      // `MODULEENTRY32W`: its size first, the module name at 48.
+      // `MODULEENTRY32W`: its size first, the module name at 40 (dwSize@0,
+      // th32ModuleID@4, th32ProcessID@8, GlbCount@12, MODULEINFO@16 for 24 bytes).
       let mut entry = [0u64; 135];
       entry[0] = 1080;
       let mut found = false;
       // SAFETY: `entry` is a 1080-byte `MODULEENTRY32W` with its size set.
       let mut more = unsafe { Module32FirstW(snapshot, entry.as_mut_ptr().cast()) } != 0;
       while more && !found {
-         found = entry_text(as_bytes(&entry), 48).eq_ignore_ascii_case(dll);
+         found = entry_text(as_bytes(&entry), 40).eq_ignore_ascii_case(dll);
          // SAFETY: as above.
          more = unsafe { Module32NextW(snapshot, entry.as_mut_ptr().cast()) } != 0;
       }
@@ -2207,6 +2211,27 @@ mod windows {
          ] {
             assert!(!super::site_allowed(bad), "{bad}");
          }
+      }
+
+      #[test]
+      fn reads_the_module_name_at_its_offset() {
+         // MODULEENTRY32W on x64 puts szModule at byte 40. The old offset 48
+         // read 4 wchar into the name, so "phoenix.dll" decoded as "nix.dll".
+         let mut entry = [0u64; 135];
+         entry[0] = 1080;
+         // SAFETY: `entry` is 1080 bytes and the writes stay inside it.
+         let bytes = unsafe {
+            std::slice::from_raw_parts_mut(entry.as_mut_ptr().cast::<u8>(), entry.len() * 8)
+         };
+         let name: Vec<u16> = "phoenix.dll".chars().map(|c| c as u16).chain([0]).collect();
+         for (at, unit) in name.iter().enumerate() {
+            let pair = unit.to_le_bytes();
+            bytes[40 + at * 2] = pair[0];
+            bytes[40 + at * 2 + 1] = pair[1];
+         }
+         let bytes = super::as_bytes(&entry);
+         assert_eq!(super::entry_text(bytes, 40), std::ffi::OsString::from("phoenix.dll"));
+         assert_ne!(super::entry_text(bytes, 48), std::ffi::OsString::from("phoenix.dll"));
       }
    }
 }
