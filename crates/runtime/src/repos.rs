@@ -220,8 +220,13 @@ fn github_name(part: &str) -> bool {
 
 /// The latest release's `external.json`, which `bundle-plugins.ts` reads for
 /// `{ "repo": "owner/repo" }` too.
-fn release_index(owner: &str, repo: &str) -> String {
-   format!("https://github.com/{owner}/{repo}/releases/latest/download/external.json")
+/// `None` when either name is not one GitHub allows. A clone address's `.git` is
+/// dropped, since releases have no such path.
+fn release_index(owner: &str, repo: &str) -> Option<String> {
+   let repo = repo.strip_suffix(".git").unwrap_or(repo);
+   (github_name(owner) && github_name(repo)).then(|| {
+      format!("https://github.com/{owner}/{repo}/releases/latest/download/external.json")
+   })
 }
 
 /// The index URL `input` names: an https URL, `owner/repo`, or a GitHub repo
@@ -244,19 +249,15 @@ pub fn index_url(input: &str) -> Result<String, RepoError> {
          .collect::<Vec<_>>();
       if host.eq_ignore_ascii_case("github.com")
          && let [owner, repo] = segments.as_slice()
-         && github_name(owner)
-         && github_name(repo)
       {
-         return Ok(release_index(owner, repo.trim_end_matches(".git")));
+         return release_index(owner, repo).ok_or_else(bad);
       }
       return Ok(input.to_owned());
    }
-   match input.split_once('/') {
-      Some((owner, repo)) if github_name(owner) && github_name(repo) => {
-         Ok(release_index(owner, repo))
-      },
-      _ => Err(bad()),
-   }
+   input
+      .split_once('/')
+      .and_then(|(owner, repo)| release_index(owner, repo))
+      .ok_or_else(bad)
 }
 
 /// `owner/repo` for a GitHub release index, else `url`.
@@ -804,8 +805,14 @@ mod tests {
          index_url("https://github.com/someone/plugins.git").unwrap(),
          "https://github.com/someone/plugins/releases/latest/download/external.json"
       );
+      assert_eq!(
+         index_url("someone/plugins.git").unwrap(),
+         index_url("someone/plugins").unwrap()
+      );
       assert_eq!(index_url(INDEX).unwrap(), INDEX);
       for bad in [
+         "someone/.git",
+         "https://github.com/someone/.git",
          "",
          "http://example.com/index.json",
          "someone",
