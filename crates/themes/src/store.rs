@@ -124,11 +124,18 @@ pub fn list_themes(dir: &Path) -> Vec<InstalledTheme> {
    out
 }
 
-/// Reads `themes.json`, returning defaults when missing or unreadable.
+/// Reads `themes.json`, returning defaults when missing or unreadable. One
+/// that does not parse, like after a typo made by hand, is kept as
+/// `themes.json.bad`, since the next change replaces it.
 #[must_use]
 pub fn load_config(path: &Path) -> ThemeConfig {
    match fs::read_to_string(path) {
-      Ok(raw) => serde_json::from_str(&raw).unwrap_or_default(),
+      Ok(raw) => {
+         serde_json::from_str(&raw).unwrap_or_else(|_| {
+            let _ = fs::copy(path, path.with_extension("json.bad"));
+            ThemeConfig::default()
+         })
+      },
       Err(err) if err.kind() == ErrorKind::NotFound => ThemeConfig::default(),
       Err(_) => ThemeConfig::default(),
    }
@@ -392,6 +399,14 @@ mod tests {
       cfg.active = None;
       cfg.quick_css.clear();
       assert!(load_active_spec(&themes_dir, &cfg).is_none());
+
+      // A typo made by hand loses nothing once the next change is saved.
+      let typo = r#"{"quick_css": "--accent-color: #bd93f9;",}"#;
+      fs::write(&cfg_path, typo).expect("write typo");
+      assert_eq!(load_config(&cfg_path), ThemeConfig::default());
+      save_config(&cfg_path, &cfg).expect("save over typo");
+      let kept = fs::read_to_string(dir.join("themes.json.bad")).expect("kept copy");
+      assert_eq!(kept, typo);
 
       let _ = fs::remove_dir_all(&dir);
    }

@@ -315,11 +315,18 @@ fn io_error(path: &Path) -> impl FnOnce(io::Error) -> RepoError + '_ {
 
 /// A JSON file in Pandacord's home, or `T`'s default when it is missing or
 /// does not parse.
+/// Reads `path`, or the default when it is missing or unreadable. One that
+/// does not parse is kept with `.bad` after its name, since the next change
+/// replaces it.
 fn read_json<T: serde::de::DeserializeOwned + Default>(path: &Path) -> T {
    match std::fs::read(path) {
       Ok(bytes) => {
          serde_json::from_slice(&bytes).unwrap_or_else(|err| {
-            log::warn!("{}: {err}", path.display());
+            let kept = path.with_extension("json.bad");
+            log::warn!("{}: {err}, keeping it as {}", path.display(), kept.display());
+            if let Err(err) = std::fs::copy(path, &kept) {
+               log::warn!("{}: {err}", kept.display());
+            }
             T::default()
          })
       },
@@ -931,6 +938,9 @@ mod tests {
       assert_eq!(read_list(&list), [INDEX]);
       std::fs::write(&list, b"not json").unwrap();
       assert_eq!(read_list(&list), Vec::<String>::new());
+      // The next change replaces the file, so what it held is kept beside it.
+      write_json(&list, &[INDEX]).unwrap();
+      assert_eq!(std::fs::read(dir.join("repos.json.bad")).unwrap(), b"not json");
 
       let sources = dir.join(SOURCES_FILE);
       let mut map = BTreeMap::new();
