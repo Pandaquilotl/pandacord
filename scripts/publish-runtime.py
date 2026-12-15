@@ -33,10 +33,12 @@ def main() -> None:
     launcher = args.launcher.read_bytes()
     if not dll.startswith(b"MZ") or not launcher.startswith(b"MZ"):
         raise SystemExit("both files must be Windows executables")
-    marker = re.search(rb"phoenix-version:([^;]+);", dll)
-    if not marker:
-        raise SystemExit("the DLL carries no version marker, so it is not a Pandacord loader")
-    version = marker[1].decode()
+    # `<UTC commit date>-<short hash>`, as build.rs stamps it. The DLL also holds the bare text
+    # `phoenix-version:`, which is not a marker, so only the full shape counts.
+    found = set(re.findall(rb"phoenix-version:(\d{4}\.\d{2}\.\d{2}\.\d{4}-[0-9a-f]{7,40});", dll))
+    if len(found) != 1:
+        raise SystemExit(f"expected one version marker in the DLL, found {len(found)}")
+    version = found.pop().decode()
 
     plugins = args.out / "plugins"
     plugins.mkdir(parents=True, exist_ok=True)
