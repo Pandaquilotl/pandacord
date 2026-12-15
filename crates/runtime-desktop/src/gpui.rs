@@ -677,6 +677,8 @@ enum Action {
    ThemeSettings(String),
    OpenThemesFolder,
    OpenPluginsFolder,
+   /// Opens a web page in the browser.
+   OpenLink(String),
    /// A native `Select`'s options, picked by index.
    Choose(Vec<Self>),
 }
@@ -912,6 +914,12 @@ fn run(action: Action, window: *mut c_void, app: *mut c_void) {
          Action::ThemeSettings(file) => themes::open_settings(file),
          Action::OpenThemesFolder => themes::open_folder(),
          Action::OpenPluginsFolder => plugins::open_folder(),
+         Action::OpenLink(url) => {
+            if let Err(err) = phoenix_ui_desktop::open_url(&url) {
+               log::warn!("pandacord settings: open {url}: {err}");
+               phoenix_ui_desktop::toast("Could not open the link");
+            }
+         },
          Action::InstallCatalog(name) => {
             std::thread::spawn(move || announce_install(&name, update::install_listed(&name)));
          },

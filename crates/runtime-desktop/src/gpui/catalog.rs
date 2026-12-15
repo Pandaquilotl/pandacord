@@ -268,10 +268,16 @@ fn repositories(b: &Builder, added: &[Repo]) -> RawDiv {
 /// What the search box matches besides the name: the description, author and
 /// tags.
 fn search_text(item: &Listed) -> String {
+   let originals = item
+      .original_authors
+      .iter()
+      .map(|credit| credit.name.as_str())
+      .collect::<Vec<_>>();
    format!(
-      "{} {} {}",
+      "{} {} {} {}",
       item.description,
       item.author.as_deref().unwrap_or_default(),
+      originals.join(" "),
       item.tags.join(" ")
    )
 }
@@ -284,17 +290,67 @@ fn has_update(item: &Listed, running: Option<&str>) -> bool {
    )
 }
 
-/// The "by author, vX" line under a card's description. The search box still
-/// finds a plugin by its tags.
-fn byline(item: &Listed) -> Option<String> {
-   let parts: Vec<String> = [
-      item.author.as_ref().map(|author| format!("by {author}")),
-      item.version.as_ref().map(|version| format!("v{version}")),
-   ]
-   .into_iter()
-   .flatten()
-   .collect();
-   (!parts.is_empty()).then(|| parts.join(" \u{b7} "))
+/// A piece of the line under a card's description.
+#[derive(Debug, PartialEq, Eq)]
+enum Piece {
+   Plain(String),
+   /// Someone's name, with the address of their profile when known.
+   Name(String, Option<String>),
+}
+
+/// The "by author · vX" line under a card's description, naming who wrote the
+/// original for a port. The search box still finds a plugin by its tags.
+fn byline(item: &Listed) -> Vec<Piece> {
+   /// How many names a card has room for.
+   const NAMED: usize = 4;
+   let mut line = Vec::new();
+   let more = item.original_authors.len().saturating_sub(NAMED);
+   let last = item.original_authors.len().min(NAMED).saturating_sub(1);
+   for (at, credit) in item.original_authors.iter().take(NAMED).enumerate() {
+      if at == 0 {
+         line.push(Piece::Plain("Original by".to_owned()));
+      }
+      let comma = if at < last { "," } else { "" };
+      line.push(Piece::Name(format!("{}{comma}", credit.name), credit.profile()));
+   }
+   if more > 0 {
+      line.push(Piece::Plain(format!("+{more} more")));
+   }
+   if line.is_empty()
+      && let Some(author) = &item.author
+   {
+      line.push(Piece::Plain("by".to_owned()));
+      line.push(Piece::Name(author.clone(), None));
+   }
+   if let Some(version) = &item.version {
+      let dot = if line.is_empty() { "" } else { "\u{b7} " };
+      line.push(Piece::Plain(format!("{dot}v{version}")));
+   }
+   line
+}
+
+/// Draws [`byline`] in small print, wrapping between names. Names are bold,
+/// and those with a profile open it when pressed.
+fn draw_byline(b: &Builder, pieces: &[Piece]) -> Option<RawDiv> {
+   const FLEX_WRAP: u8 = 1;
+   let mut row = b.h_row(4.0, false);
+   b.style_div(&mut row, |s| s.set(s.at.flex_wrap, FLEX_WRAP));
+   let link = crate::markup::palette().link;
+   for piece in pieces {
+      let drawn = match piece {
+         Piece::Plain(text) => b.text_line(text, b.theme.muted, 12.0)?,
+         Piece::Name(name, profile) => {
+            let color = if profile.is_some() { link } else { b.theme.text };
+            let name = b.text_line_weighted(name, color, 12.0, Some(700.0))?;
+            match profile {
+               Some(url) => b.clickable(name, Action::OpenLink(url.clone())),
+               None => name,
+            }
+         },
+      };
+      row = b.push_div(row, drawn);
+   }
+   Some(row)
 }
 
 fn item_card(b: &Builder, item: &Listed, installed: bool, update: bool) -> RawDiv {
@@ -325,8 +381,11 @@ fn item_card(b: &Builder, item: &Listed, installed: bool, update: bool) -> RawDi
    if let Some(note) = item.warning.as_deref().filter(|note| !note.is_empty()) {
       text = super::plugins::card_line(b, text, &format!("Note: {note}"));
    }
-   if let Some(line) = byline(item) {
-      text = super::plugins::card_line(b, text, &line);
+   let line = byline(item);
+   if !line.is_empty()
+      && let Some(line) = draw_byline(b, &line)
+   {
+      text = b.push_div(text, line);
    }
    if let Some(badge) = badge {
       text = b.push_div(text, badge);
@@ -387,8 +446,35 @@ mod tests {
    #[test]
    fn the_byline_names_author_and_version_and_search_finds_tags() {
       let item = listed(Some("1.2.0"));
-      assert_eq!(byline(&item).as_deref(), Some("by Pandacord \u{b7} v1.2.0"));
+      let plain = |text: &str| Piece::Plain(text.to_owned());
+      let name = || Piece::Name("Pandacord".to_owned(), None);
+      assert_eq!(byline(&item), [plain("by"), name(), plain("\u{b7} v1.2.0")]);
       assert!(search_text(&item).contains("privacy"));
-      assert_eq!(byline(&listed(None)).as_deref(), Some("by Pandacord"));
+      assert_eq!(byline(&listed(None)), [plain("by"), name()]);
+   }
+
+   #[test]
+   fn a_port_credits_the_original_authors_and_links_their_profiles() {
+      let credit = |name: &str, id: Option<&str>| {
+         update::Credit {
+            name: name.to_owned(),
+            id:   id.map(str::to_owned),
+         }
+      };
+      let mut item = listed(None);
+      item.original_authors = vec![credit("V", Some("343383572805058560")), credit("rini", None)];
+      assert_eq!(byline(&item), [
+         Piece::Plain("Original by".to_owned()),
+         Piece::Name(
+            "V,".to_owned(),
+            Some("https://discord.com/users/343383572805058560".to_owned())
+         ),
+         Piece::Name("rini".to_owned(), None),
+      ]);
+      assert!(search_text(&item).contains("rini"));
+
+      item.original_authors = vec![credit("a", None); 6];
+      assert_eq!(byline(&item).last(), Some(&Piece::Plain("+2 more".to_owned())));
+      assert_eq!(byline(&item).len(), 6);
    }
 }

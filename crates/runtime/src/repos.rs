@@ -35,6 +35,7 @@ use sha2::Digest;
 use crate::{
    atomic_file,
    update::{
+      Credit,
       Format,
       Listed,
    },
@@ -134,6 +135,8 @@ struct Entry {
    #[serde(default)]
    author:      Option<String>,
    #[serde(default)]
+   original_authors: Vec<Credit>,
+   #[serde(default)]
    tags:        Vec<String>,
 }
 
@@ -177,6 +180,11 @@ impl Entry {
          format,
          version: self.version.filter(|version| !version.is_empty()),
          author: self.author.filter(|author| !author.is_empty()),
+         original_authors: self
+            .original_authors
+            .into_iter()
+            .filter(|credit| !credit.name.trim().is_empty())
+            .collect(),
          tags: self.tags,
          repo: Some(index.to_owned()),
          download: Some(Download { url, sha256 }),
@@ -717,6 +725,27 @@ mod tests {
       let plain: Entry = serde_json::from_str(r#"{"name": "y", "version": ""}"#).unwrap();
       let listed = plain.resolve(INDEX).unwrap();
       assert_eq!((listed.version, listed.author, listed.tags.len()), (None, None, 0));
+   }
+
+   #[test]
+   fn links_only_credits_with_a_discord_id() {
+      let entry: Entry = serde_json::from_str(
+         r#"{"name": "x", "original_authors": [{"name": "a", "id": "343383572805058560"},
+            {"name": "b"}, {"name": "c", "id": "1/../../x"}, {"name": " "}]}"#,
+      )
+      .unwrap();
+      let profiles = entry
+         .resolve(INDEX)
+         .unwrap()
+         .original_authors
+         .iter()
+         .map(Credit::profile)
+         .collect::<Vec<_>>();
+      assert_eq!(profiles, [
+         Some("https://discord.com/users/343383572805058560".to_owned()),
+         None,
+         None
+      ]);
    }
 
    #[test]

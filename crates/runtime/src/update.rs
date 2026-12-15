@@ -388,6 +388,26 @@ pub struct Update {
    pub origins:     BTreeMap<String, crate::repos::Download>,
 }
 
+/// Someone a plugin credits.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub struct Credit {
+   pub name: String,
+   /// Their Discord user id.
+   #[serde(default, skip_serializing_if = "Option::is_none")]
+   pub id:   Option<String>,
+}
+
+impl Credit {
+   /// The address of their Discord profile. An index names the id, so only
+   /// one that looks like an id makes a link.
+   #[must_use]
+   pub fn profile(&self) -> Option<String> {
+      let id = self.id.as_deref()?;
+      ((17..=20).contains(&id.len()) && id.bytes().all(|byte| byte.is_ascii_digit()))
+         .then(|| format!("https://discord.com/users/{id}"))
+   }
+}
+
 /// A plugin the site offers, as `plugins/index.json` lists it, or one a
 /// repository the user added lists.
 #[derive(Clone, serde::Deserialize, serde::Serialize)]
@@ -406,6 +426,9 @@ pub struct Listed {
    pub version:     Option<String>,
    #[serde(default, skip_serializing_if = "Option::is_none")]
    pub author:      Option<String>,
+   /// Who wrote the plugin this one is a port of.
+   #[serde(default, skip_serializing_if = "Vec::is_empty")]
+   pub original_authors: Vec<Credit>,
    #[serde(default, skip_serializing_if = "Vec::is_empty")]
    pub tags:        Vec<String>,
    /// The index of the repository that lists it, `None` for the site's.
