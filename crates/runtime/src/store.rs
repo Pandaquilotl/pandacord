@@ -116,8 +116,12 @@ pub enum StoreError {
 /// any of them: it names the one in front in `session.json`. Otherwise, the
 /// account written to last.
 pub fn database(files: &Path) -> Result<PathBuf, StoreError> {
+   database_in(files, roaming_dir())
+}
+
+fn database_in(files: &Path, roaming: Option<PathBuf>) -> Result<PathBuf, StoreError> {
    let dir = files.join("store");
-   if let Some(path) = front_account(files)
+   if let Some(path) = front_account_in(files, roaming)
       .map(|id| dir.join(id).join("cache.sqlite"))
       .filter(|path| path.is_file())
    {
@@ -143,6 +147,24 @@ pub fn database(files: &Path) -> Result<PathBuf, StoreError> {
 /// and keeps it in the data root on a run that can't, so the newer copy wins.
 #[must_use]
 pub fn front_account(files: &Path) -> Option<String> {
+   front_account_in(files, roaming_dir())
+}
+
+/// The roaming dir Windows keeps `session.json` in, when one exists.
+fn roaming_dir() -> Option<PathBuf> {
+   env::var_os("LIBDISCORD_ROAMING_DIR")
+      .filter(|dir| !dir.is_empty())
+      .map(PathBuf::from)
+      .or_else(|| {
+         cfg!(windows)
+            .then(|| env::var_os("APPDATA"))
+            .flatten()
+            .filter(|dir| !dir.is_empty())
+            .map(|dir| PathBuf::from(dir).join("DiscordPhoenix"))
+      })
+}
+
+fn front_account_in(files: &Path, roaming: Option<PathBuf>) -> Option<String> {
    #[derive(serde::Deserialize)]
    struct Session {
       user_id: String,
@@ -154,16 +176,6 @@ pub fn front_account(files: &Path) -> Option<String> {
       main_account: Option<String>,
    }
 
-   let roaming = env::var_os("LIBDISCORD_ROAMING_DIR")
-      .filter(|dir| !dir.is_empty())
-      .map(PathBuf::from)
-      .or_else(|| {
-         cfg!(windows)
-            .then(|| env::var_os("APPDATA"))
-            .flatten()
-            .filter(|dir| !dir.is_empty())
-            .map(|dir| PathBuf::from(dir).join("DiscordPhoenix"))
-      });
    let session = [Some(files.to_path_buf()), roaming]
       .into_iter()
       .flatten()
@@ -360,6 +372,11 @@ mod tests {
    fn database_prefers_the_account_in_front() {
       let files = std::env::temp_dir().join(format!("phoenix-store-{}", std::process::id()));
       let _ = fs::remove_dir_all(&files);
+      // A real install's roaming session would otherwise be read on Windows,
+      // and its account names a store this test never makes.
+      let roaming = files.join("roaming");
+      fs::create_dir_all(&roaming).unwrap();
+      let database = || database_in(&files, Some(roaming.clone())).unwrap();
       let cache = |id: &str, age: u64| {
          let dir = files.join("store").join(id);
          fs::create_dir_all(&dir).unwrap();
@@ -372,7 +389,7 @@ mod tests {
       let front = cache("1", 60);
       let newest = cache("2", 0);
       cache("3", 120);
-      assert_eq!(database(&files).unwrap(), newest);
+      assert_eq!(database(), newest);
       let prefs = |main: &str| {
          fs::write(
             files.join("device_prefs.json"),
@@ -381,10 +398,10 @@ mod tests {
          .unwrap();
       };
       prefs("1");
-      assert_eq!(database(&files).unwrap(), front);
+      assert_eq!(database(), front);
       for unusable in ["4", "../2", ""] {
          prefs(unusable);
-         assert_eq!(database(&files).unwrap(), newest);
+         assert_eq!(database(), newest);
       }
       prefs("3");
       fs::write(
@@ -392,7 +409,7 @@ mod tests {
          r#"{"user_id":"1","server_time_ms":1}"#,
       )
       .unwrap();
-      assert_eq!(database(&files).unwrap(), front);
+      assert_eq!(database(), front);
       fs::remove_dir_all(&files).unwrap();
    }
 }
