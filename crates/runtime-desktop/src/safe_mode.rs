@@ -9,7 +9,10 @@ use std::{
       PathBuf,
    },
    sync::OnceLock,
-   time::Duration,
+   time::{
+      Duration,
+      Instant,
+   },
 };
 
 use crate::os::{
@@ -45,11 +48,14 @@ pub enum Reason {
 
 static HOME: OnceLock<PathBuf> = OnceLock::new();
 static REASON: OnceLock<Reason> = OnceLock::new();
+/// When this start began, so a clean exit tells an early one from a steady one.
+static STARTED: OnceLock<Instant> = OnceLock::new();
 
 /// Counts this start as a bad session until it proves healthy, and turns safe
 /// mode on for the runtime when it should be. Runs before plugins load.
 pub fn begin(home: &Path) {
    let _ = HOME.set(home.to_path_buf());
+   let _ = STARTED.set(Instant::now());
    let asked = std::fs::remove_file(home.join(ASKED_FILE)).is_ok();
    let streak = std::fs::read_to_string(home.join(STREAK_FILE))
       .ok()
@@ -125,11 +131,82 @@ fn write_streak(streak: u32) {
    }
 }
 
-/// A process that exits on its own ended well, however early.
+/// A process that exits on its own after [`STEADY`] ended well; one that
+/// exits earlier stays counted as bad, so a crash on Discord's exit path
+/// counts toward safe mode.
 extern "C" fn clean_exit() {
-   write_streak(0);
+   if let Some(start) = STARTED.get() {
+      end_session(*start);
+   }
+}
+
+fn end_session(start: Instant) {
+   if start.elapsed() >= STEADY {
+      write_streak(0);
+   }
 }
 
 unsafe extern "C" {
    fn atexit(callback: extern "C" fn()) -> i32;
+}
+
+#[cfg(test)]
+mod tests {
+   use super::*;
+   use std::sync::{
+      Mutex,
+      PoisonError,
+   };
+
+   /// One home and one order for every test, since `HOME` is set once.
+   static TEST_HOME: OnceLock<PathBuf> = OnceLock::new();
+   static ORDER: Mutex<()> = Mutex::new(());
+
+   fn test_home() -> PathBuf {
+      TEST_HOME
+         .get_or_init(|| {
+            let dir = std::env::temp_dir()
+               .join(format!("pandacord-safe-mode-test-{}", std::process::id()));
+            let _ = std::fs::create_dir_all(&dir);
+            // `begin` would set it, but a test that runs before any `begin`
+            // needs the home for `write_streak` too.
+            let _ = HOME.set(dir.clone());
+            dir
+         })
+         .clone()
+   }
+
+   fn streak(home: &Path) -> String {
+      std::fs::read_to_string(home.join(STREAK_FILE)).unwrap()
+   }
+
+   #[test]
+   fn a_session_that_ran_steady_clears_the_streak() {
+      let _order = ORDER.lock().unwrap_or_else(PoisonError::into_inner);
+      let home = test_home();
+      std::fs::write(home.join(STREAK_FILE), "1").unwrap();
+      let start = Instant::now()
+         .checked_sub(STEADY + Duration::from_secs(1))
+         .expect("a start before now");
+      end_session(start);
+      assert_eq!(streak(&home), "0");
+   }
+
+   #[test]
+   fn a_session_exiting_early_keeps_the_streak() {
+      let _order = ORDER.lock().unwrap_or_else(PoisonError::into_inner);
+      let home = test_home();
+      std::fs::write(home.join(STREAK_FILE), "1").unwrap();
+      end_session(Instant::now());
+      assert_eq!(streak(&home), "1");
+   }
+
+   #[test]
+   fn a_start_counts_itself_bad_until_it_proves_healthy() {
+      let _order = ORDER.lock().unwrap_or_else(PoisonError::into_inner);
+      let home = test_home();
+      std::fs::write(home.join(STREAK_FILE), "1").unwrap();
+      begin(&home);
+      assert_eq!(streak(&home), "2");
+   }
 }
