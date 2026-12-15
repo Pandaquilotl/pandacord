@@ -52,6 +52,13 @@ const OFFERED_FILE: &str = "repos-offered.json";
 const DEFAULTS: [&str; 1] =
    ["https://github.com/xBandaku/pandacord-plugins/releases/latest/download/external.json"];
 
+/// Whether `index` is one of the [`DEFAULTS`], which Pandacord ships and
+/// answers for, so the catalog does not call it unofficial.
+#[must_use]
+pub fn is_builtin(index: &str) -> bool {
+   DEFAULTS.contains(&index)
+}
+
 #[derive(Debug, flub::Error)]
 pub enum RepoError {
    #[error("{0}: give an https:// link to a plugin index, or a GitHub owner/repo")]
@@ -667,6 +674,12 @@ mod tests {
    use super::*;
 
    const INDEX: &str = "https://example.com/sunbird/index.json";
+
+   #[test]
+   fn calls_only_the_shipped_defaults_built_in() {
+      assert!(DEFAULTS.iter().all(|url| is_builtin(url)));
+      assert!(!is_builtin("https://github.com/pyoid/sunbird-questify-completer/releases/latest/download/external.json"));
+   }
 
    #[test]
    fn offers_each_default_once() {

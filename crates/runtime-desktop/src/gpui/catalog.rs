@@ -311,15 +311,19 @@ fn item_card(b: &Builder, item: &Listed, installed: bool, update: bool) -> RawDi
    }
 
    let compat = b.compat_badge(DesktopCompat::of(&item.name, &item.platform));
-   let unofficial = item.repo.as_deref().map(|repo| {
-      let label = format!("Unofficial repository: {}", repos::label(repo));
-      let chip = b.chip(&label, b.theme.danger, 0.16);
-      // Without the styled line, the description carries the warning.
-      if chip.is_none() {
-         desc = format!("{label} · {desc}");
-      }
-      chip
-   });
+   let unofficial = item
+      .repo
+      .as_deref()
+      .filter(|repo| !repos::is_builtin(repo))
+      .map(|repo| {
+         let label = format!("Unofficial repository: {}", repos::label(repo));
+         let chip = b.chip(&label, b.theme.danger, 0.16);
+         // Without the styled line, the description carries the warning.
+         if chip.is_none() {
+            desc = format!("{label} · {desc}");
+         }
+         chip
+      });
    let badge = match (compat, unofficial.flatten()) {
       (Some(compat), Some(chip)) => {
          let mut row = b.h_row(6.0, false);
