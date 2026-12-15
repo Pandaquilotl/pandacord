@@ -1,6 +1,6 @@
 //! Who set Discord's theme and fonts, from plugins of either engine, so a
-//! plugin stopping takes back only what it set itself, and whether a theme
-//! plugin is on for the Themes tab and the saved theme to show.
+//! plugin stopping takes back only what it set itself, and whether the Themes
+//! tab and the saved theme show.
 
 use std::{
    path::PathBuf,
@@ -109,20 +109,9 @@ pub fn release(owner: &Owner) {
    }
 }
 
-/// The plugins that show themes. `appearance` is in every plugin's world, so
-/// imports can't single them out: font-changer imports it for fonts, and
-/// shader-background imports none of it and reads `themes.json` itself.
-const THEME_PLUGINS: [&str; 2] = ["desktop-themes", "shader-background"];
-
-/// Whether the Themes tab shows, which it does while a theme plugin is on.
+/// Whether the Themes tab shows, which it does outside safe mode.
 pub fn themes_shown() -> bool {
    mana_theme::saved_shown()
-}
-
-fn any_theme_plugin<'a>(plugins: impl IntoIterator<Item = (&'a str, bool)>) -> bool {
-   plugins
-      .into_iter()
-      .any(|(name, on)| on && THEME_PLUGINS.contains(&name))
 }
 
 /// Whether the saved theme is what shows, rather than a plugin's own look,
@@ -131,26 +120,15 @@ const fn saved_showing(theme: Option<&Owner>) -> bool {
    !matches!(theme, Some(Owner::Js(_) | Owner::Wasm(_)))
 }
 
-/// Shows or hides the Themes tab and the theme `themes.json` keeps by whether
-/// a theme plugin is on, so a theme never stays with no switch to take it
-/// off. Runs at start and whenever a plugin is switched, installed or removed.
-pub fn follow_theme_plugins() {
-   let themed = any_theme_plugin(
-      phoenix_runtime::plugins()
-         .iter()
-         .map(|plugin| (plugin.name.as_str(), plugin.state.is_on())),
-   );
-   if !mana_theme::show_saved(themed) {
+/// Hides the Themes tab and the theme `themes.json` keeps for a start in safe
+/// mode, so a theme that breaks Discord can't keep doing so. Themes are
+/// Pandacord's own and need no plugin on. Runs at start.
+pub fn follow_safe_mode() {
+   let shown = crate::safe_mode::reason().is_none();
+   if !mana_theme::show_saved(shown) {
       return;
    }
-   log::info!(
-      "themes: {}",
-      if themed {
-         "a theme plugin is on"
-      } else {
-         "no theme plugin is on"
-      }
-   );
+   log::info!("themes: hidden for safe mode");
    let restore = {
       let mut theme = THEME.lock().unwrap_or_else(PoisonError::into_inner);
       let restore = saved_showing(theme.as_ref().map(|theme| &theme.owner));
@@ -161,13 +139,7 @@ pub fn follow_theme_plugins() {
       restore
    };
    if restore {
-      // Hiding reads no file but showing does, which the caller's thread
-      // (often Discord's UI thread) shouldn't wait on.
-      if themed {
-         std::thread::spawn(mana_theme::restore_persisted);
-      } else {
-         mana_theme::restore_persisted();
-      }
+      mana_theme::restore_persisted();
    }
    crate::settings::refresh();
 }
@@ -176,27 +148,8 @@ pub fn follow_theme_plugins() {
 mod tests {
    use super::{
       Owner,
-      any_theme_plugin,
       saved_showing,
    };
-
-   #[test]
-   fn only_an_enabled_theme_plugin_shows_themes() {
-      assert!(!any_theme_plugin([]));
-      assert!(!any_theme_plugin([
-         ("desktop-themes", false),
-         ("shader-background", false),
-         ("font-changer", true),
-      ]));
-      assert!(any_theme_plugin([
-         ("desktop-themes", true),
-         ("shader-background", false)
-      ]));
-      assert!(any_theme_plugin([
-         ("font-changer", false),
-         ("shader-background", true)
-      ]));
-   }
 
    #[test]
    fn a_plugin_look_stays_over_the_saved_theme() {
