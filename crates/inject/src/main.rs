@@ -464,11 +464,9 @@ mod windows {
       }
 
       /// Where `site` serves this channel's `version.json` and `plugins/`.
+      /// The site serves one flat channel, so both read the same place.
       fn base(self, site: &str) -> String {
-         match self {
-            Self::Stable => site.to_owned(),
-            Self::Prerelease => format!("{site}/prerelease"),
-         }
+         site.to_owned()
       }
 
       /// The channel loader `version` was published on: prerelease builds
@@ -2095,10 +2093,7 @@ mod windows {
             "onboarded=true\nchannel=prerelease\n"
          );
          assert_eq!(Channel::Stable.base("https://a.test"), "https://a.test");
-         assert_eq!(
-            Channel::Prerelease.base("https://a.test"),
-            "https://a.test/prerelease"
-         );
+         assert_eq!(Channel::Prerelease.base("https://a.test"), "https://a.test");
          assert_eq!(
             Channel::of_version("2026.12.07.1200-abc1234-pre.3"),
             Channel::Prerelease

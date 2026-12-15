@@ -60,8 +60,8 @@ pub enum Channel {
    /// Releases from `main`, at the site's root.
    #[default]
    Stable,
-   /// Builds of the `prerelease` branch, under `prerelease/`, with
-   /// changes before they reach a release.
+   /// Builds with changes before they reach a release. The site serves one
+   /// flat channel, so these read the same assets as stable.
    Prerelease,
 }
 
@@ -95,10 +95,8 @@ impl Channel {
    /// The channel's base URL, ending in `/`.
    #[must_use]
    pub fn assets(self) -> String {
-      match self {
-         Self::Stable => ASSETS.to_owned(),
-         Self::Prerelease => format!("{ASSETS}prerelease/"),
-      }
+      // The site serves one flat channel, so both read the same assets.
+      ASSETS.to_owned()
    }
 
    /// The channel's `web/discord.json`, from the build its `version.json`
@@ -1601,10 +1599,7 @@ mod tests {
          Channel::Stable
       );
       assert_eq!(Channel::Stable.assets(), ASSETS);
-      assert_eq!(
-         Channel::Prerelease.assets(),
-         "https://xbandaku.github.io/pandacord-runtime/prerelease/"
-      );
+      assert_eq!(Channel::Prerelease.assets(), ASSETS);
    }
 
    #[test]
@@ -1615,7 +1610,7 @@ mod tests {
       );
       assert_eq!(
          Channel::Prerelease.discord_builds(),
-         "https://xbandaku.github.io/pandacord-runtime/prerelease/discord.json"
+         "https://xbandaku.github.io/pandacord-runtime/discord.json"
       );
    }
 
