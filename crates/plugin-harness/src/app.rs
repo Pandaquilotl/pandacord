@@ -12,6 +12,8 @@ use std::{
 };
 
 use phoenix_runtime::{
+   ButtonSpec,
+   ButtonStyle,
    Chosen,
    CommandOutcome,
    Decoration,
@@ -1119,7 +1121,7 @@ impl App {
    /// When the plugin mounted none there.
    #[must_use]
    pub fn button(&self, slot: MountSlot) -> Button<'_> {
-      let (id, label) = RECORDER.button(slot).unwrap_or_else(|| {
+      let (id, spec) = RECORDER.button(slot).unwrap_or_else(|| {
          panic!(
             "no button in {slot:?} as {}, the plugin called:\n{}",
             self.host,
@@ -1129,7 +1131,7 @@ impl App {
       Button {
          app: self,
          id,
-         label,
+         spec,
       }
    }
 
@@ -1941,15 +1943,20 @@ impl Setting<'_> {
 
 /// A button a plugin mounted.
 pub struct Button<'app> {
-   app:   &'app App,
-   id:    u64,
-   label: String,
+   app:  &'app App,
+   id:   u64,
+   spec: ButtonSpec,
 }
 
 impl Button<'_> {
    #[must_use]
    pub fn label(&self) -> &str {
-      &self.label
+      &self.spec.label
+   }
+
+   #[must_use]
+   pub const fn style(&self) -> ButtonStyle {
+      self.spec.style
    }
 
    /// Presses the button and waits for the plugin to finish with it.

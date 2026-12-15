@@ -117,8 +117,8 @@ struct State {
    page:     Option<(u64, PageSpec)>,
    /// The options the user takes in the pickers still to come.
    picks:    VecDeque<u32>,
-   /// Mounted buttons by slot, with their labels.
-   buttons:  Vec<(MountSlot, String, u64)>,
+   /// Mounted buttons by slot, as last drawn.
+   buttons:  Vec<(MountSlot, ButtonSpec, u64)>,
    /// The keys the user holds down.
    held:     HeldKeys,
    discord:  Discord,
@@ -262,15 +262,15 @@ impl Recorder {
       })
    }
 
-   /// The id and label of the button the plugins last mounted in `slot`.
-   pub fn button(&self, slot: MountSlot) -> Option<(u64, String)> {
+   /// The id and spec of the button the plugins last mounted in `slot`.
+   pub fn button(&self, slot: MountSlot) -> Option<(u64, ButtonSpec)> {
       self.with(|state| {
          state
             .buttons
             .iter()
             .rev()
             .find(|(known, ..)| *known == slot)
-            .map(|(_, label, id)| (*id, label.clone()))
+            .map(|(_, button, id)| (*id, button.clone()))
       })
    }
 
@@ -568,9 +568,9 @@ impl Platform for Recorder {
    fn update_button(&self, id: u64, button: &ButtonSpec) {
       record(format!("update_button {id:?} {button:?}"));
       self.with(|state| {
-         for (_, label, known) in &mut state.buttons {
+         for (_, drawn, known) in &mut state.buttons {
             if *known == id {
-               label.clone_from(&button.label);
+               drawn.clone_from(button);
             }
          }
       });
@@ -679,7 +679,7 @@ impl Platform for Recorder {
          return Err(UiRefusal::NotOnThisPlatform);
       }
       self.keep(format!("button {id}"));
-      self.with(|state| state.buttons.push((slot, button.label.clone(), id)));
+      self.with(|state| state.buttons.push((slot, button.clone(), id)));
       Ok(())
    }
 
