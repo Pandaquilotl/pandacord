@@ -222,7 +222,7 @@ fn home() -> PathBuf {
          },
          PathBuf::from,
       );
-      data.join("sunbird")
+      data.join("pandacord")
    }
    #[cfg(target_os = "macos")]
    {
@@ -237,7 +237,7 @@ fn home() -> PathBuf {
          },
          PathBuf::from,
       );
-      data.join("sunbird")
+      data.join("pandacord")
    }
    #[cfg(all(
       unix,
@@ -271,7 +271,7 @@ fn home() -> PathBuf {
                .map_or_else(env::temp_dir, PathBuf::from)
                .join("DiscordPhoenix")
          })
-         .join("sunbird")
+         .join("pandacord")
    }
 }
 

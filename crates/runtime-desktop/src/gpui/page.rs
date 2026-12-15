@@ -2,7 +2,7 @@
 //! and the toolbar shared by the plugins and catalog tabs.
 
 use std::{
-   collections::HashSet,
+   collections::HashMap,
    ffi::c_void,
 };
 
@@ -68,10 +68,16 @@ pub(super) fn render(
       },
       Tab::Catalog => {
          let search = crate::modal::search_field(app, window);
-         let installed: HashSet<String> = all.iter().map(|plugin| plugin.name.clone()).collect();
+         let installed: HashMap<String, Option<String>> = all
+            .iter()
+            .map(|plugin| (plugin.name.clone(), plugin.header.version.clone()))
+            .collect();
          catalog::render_tab(b, column, &installed, ui, search)
       },
-      Tab::Themes => themes::render_tab(b, column),
+      Tab::Themes => {
+         let search = crate::modal::search_field(app, window);
+         themes::render_tab(b, column, search)
+      },
       Tab::General => general::render_tab(b, column),
       Tab::Updater => b.push_div(column, general::updater_card(b)),
    };

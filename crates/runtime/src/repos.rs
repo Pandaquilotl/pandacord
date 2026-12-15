@@ -44,6 +44,13 @@ use crate::{
 const INDEX_LIMIT: usize = 1 << 20;
 const LIST_FILE: &str = "repos.json";
 const SOURCES_FILE: &str = "plugin-sources.json";
+/// The defaults already offered, so one the user removed does not come back.
+const OFFERED_FILE: &str = "repos-offered.json";
+
+/// Repositories every install starts with, added once each. The user can
+/// remove them like any other.
+const DEFAULTS: [&str; 1] =
+   ["https://github.com/xBandaku/pandacord-plugins/releases/latest/download/external.json"];
 
 #[derive(Debug, flub::Error)]
 pub enum RepoError {
@@ -115,6 +122,12 @@ struct Entry {
    url:         Option<String>,
    #[serde(default)]
    sha256:      Option<String>,
+   #[serde(default)]
+   version:     Option<String>,
+   #[serde(default)]
+   author:      Option<String>,
+   #[serde(default)]
+   tags:        Vec<String>,
 }
 
 impl Entry {
@@ -155,6 +168,9 @@ impl Entry {
          warning: self.warning.filter(|warning| !warning.is_empty()),
          platform: self.platform,
          format,
+         version: self.version.filter(|version| !version.is_empty()),
+         author: self.author.filter(|author| !author.is_empty()),
+         tags: self.tags,
          repo: Some(index.to_owned()),
          download: Some(Download { url, sha256 }),
       })
@@ -309,6 +325,23 @@ fn read_list(path: &Path) -> Vec<String> {
    urls
 }
 
+/// Adds each of `defaults` to `listed` that `offered` does not name yet, and
+/// names it there. Returns whether either changed.
+fn offer_defaults(listed: &mut Vec<String>, offered: &mut Vec<String>, defaults: &[&str]) -> bool {
+   let mut changed = false;
+   for &url in defaults {
+      if offered.iter().any(|seen| seen == url) {
+         continue;
+      }
+      offered.push(url.to_owned());
+      if !listed.iter().any(|have| have == url) {
+         listed.push(url.to_owned());
+      }
+      changed = true;
+   }
+   changed
+}
+
 /// The user's repositories, read from `repos.json` once the runtime started.
 static REPOS: Mutex<Option<Vec<Repo>>> = Mutex::new(None);
 
@@ -317,8 +350,21 @@ fn with_repos<T>(f: impl FnOnce(&mut Vec<Repo>) -> T) -> T {
    if guard.is_none()
       && let Some(path) = home_file(LIST_FILE)
    {
+      let mut urls = read_list(&path);
+      if let Some(offered_path) = home_file(OFFERED_FILE) {
+         let mut offered = read_json::<Vec<String>>(&offered_path);
+         if offer_defaults(&mut urls, &mut offered, &DEFAULTS) {
+            // Written after the list, so a failure in between offers it again
+            // rather than losing it.
+            if let Err(err) = write_json(&path, &urls)
+               .and_then(|()| write_json(&offered_path, &offered))
+            {
+               log::warn!("default plugin repositories: {err}");
+            }
+         }
+      }
       *guard = Some(
-         read_list(&path)
+         urls
             .into_iter()
             .map(|url| {
                Repo {
@@ -621,6 +667,44 @@ mod tests {
    use super::*;
 
    const INDEX: &str = "https://example.com/sunbird/index.json";
+
+   #[test]
+   fn offers_each_default_once() {
+      const A: &str = "https://example.com/a.json";
+      let (mut listed, mut offered) = (Vec::new(), Vec::new());
+      assert!(offer_defaults(&mut listed, &mut offered, &[A]));
+      assert_eq!((listed.as_slice(), offered.as_slice()), (&[A.to_owned()][..], &[A.to_owned()][..]));
+      // Removed by the user, it stays removed.
+      listed.clear();
+      assert!(!offer_defaults(&mut listed, &mut offered, &[A]));
+      assert_eq!(listed.len(), 0);
+      // Already added by hand, it is only marked as offered.
+      let (mut listed, mut offered) = (vec![A.to_owned()], Vec::new());
+      assert!(offer_defaults(&mut listed, &mut offered, &[A]));
+      assert_eq!(listed.len(), 1);
+   }
+
+   #[test]
+   fn the_default_is_a_valid_address() {
+      for url in DEFAULTS {
+         assert_eq!(index_url(url).unwrap(), url);
+      }
+   }
+
+   #[test]
+   fn keeps_the_author_version_and_tags_an_entry_lists() {
+      let entry: Entry = serde_json::from_str(
+         r#"{"name": "x", "author": "me", "version": "1.2.0", "tags": ["a"], "extra": 1}"#,
+      )
+      .unwrap();
+      let listed = entry.resolve(INDEX).unwrap();
+      assert_eq!(listed.author.as_deref(), Some("me"));
+      assert_eq!(listed.version.as_deref(), Some("1.2.0"));
+      assert_eq!(listed.tags, ["a"]);
+      let plain: Entry = serde_json::from_str(r#"{"name": "y", "version": ""}"#).unwrap();
+      let listed = plain.resolve(INDEX).unwrap();
+      assert_eq!((listed.version, listed.author, listed.tags.len()), (None, None, 0));
+   }
 
    #[test]
    fn reads_addresses() {

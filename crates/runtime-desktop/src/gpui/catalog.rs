@@ -1,7 +1,7 @@
 //! The Plugin Catalog tab: the site's plugins and those of the repositories
 //! the user added, with their install buttons.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 use phoenix_runtime::{
    repos::{
@@ -36,7 +36,7 @@ use super::{
 pub(super) fn render_tab(
    b: &Builder,
    root: RawDiv,
-   installed: &HashSet<String>,
+   installed: &HashMap<String, Option<String>>,
    ui: &UiState,
    search: Option<crate::modal::PageField>,
 ) -> RawDiv {
@@ -109,11 +109,14 @@ pub(super) fn render_tab(
       .filter(|item| {
          ui.catalog_filter
             .is_none_or(|group| CatalogGroup::of(item) == group)
-            && matches_query(&item.name, Some(&item.description), &query)
+            && matches_query(&item.name, Some(&search_text(item)), &query)
       })
       .filter_map(|item| {
-         let ours = installed.contains(&item.name) && sources.get(&item.name) == item.repo.as_ref();
-         (!ours || ui.catalog_installed == Installed::Shown).then(|| item_card(b, item, ours))
+         let running = installed.get(&item.name);
+         let ours = running.is_some() && sources.get(&item.name) == item.repo.as_ref();
+         let update = ours && has_update(item, running.and_then(Option::as_deref));
+         (!ours || update || ui.catalog_installed == Installed::Shown)
+            .then(|| item_card(b, item, ours, update))
       })
       .collect();
    b.push_div(
@@ -262,8 +265,46 @@ fn repositories(b: &Builder, added: &[Repo]) -> RawDiv {
 /// A listed plugin's card: its name, description and note, and its install
 /// button over its desktop support and, for a repository's, a warning that
 /// it is not official.
-fn item_card(b: &Builder, item: &Listed, installed: bool) -> RawDiv {
+/// What the search box matches besides the name: the description, author and
+/// tags.
+fn search_text(item: &Listed) -> String {
+   format!(
+      "{} {} {}",
+      item.description,
+      item.author.as_deref().unwrap_or_default(),
+      item.tags.join(" ")
+   )
+}
+
+/// Whether the catalog lists a newer version than the `running` one.
+fn has_update(item: &Listed, running: Option<&str>) -> bool {
+   matches!(
+      (item.version.as_deref(), running),
+      (Some(listed), Some(running)) if update::newer_version(listed, running) == Some(true)
+   )
+}
+
+/// The "by author, vX, tags" line under a card's description.
+fn byline(item: &Listed) -> Option<String> {
+   let parts: Vec<String> = [
+      item.author.as_ref().map(|author| format!("by {author}")),
+      item.version.as_ref().map(|version| format!("v{version}")),
+      (!item.tags.is_empty()).then(|| item.tags.join(", ")),
+   ]
+   .into_iter()
+   .flatten()
+   .collect();
+   (!parts.is_empty()).then(|| parts.join(" \u{b7} "))
+}
+
+fn item_card(b: &Builder, item: &Listed, installed: bool, update: bool) -> RawDiv {
    let mut desc = item.description.clone();
+   if let Some(line) = byline(item) {
+      if !desc.is_empty() {
+         desc.push_str(" \u{b7} ");
+      }
+      desc.push_str(&line);
+   }
    if let Some(note) = item.warning.as_deref().filter(|note| !note.is_empty()) {
       desc.push_str(" · Note: ");
       desc.push_str(note);
@@ -289,7 +330,7 @@ fn item_card(b: &Builder, item: &Listed, installed: bool) -> RawDiv {
    };
    let text = super::plugins::card_text(b, &item.name, &desc, badge);
 
-   let variant = if installed {
+   let variant = if installed && !update {
       BtnVariant::Secondary
    } else {
       BtnVariant::Primary
@@ -300,7 +341,11 @@ fn item_card(b: &Builder, item: &Listed, installed: bool) -> RawDiv {
       controls = b.push_button(
          controls,
          &format!("sunbird-cat-{}", item.name),
-         if installed { "Reinstall" } else { "Install" },
+         match (installed, update) {
+            (_, true) => "Update",
+            (true, false) => "Reinstall",
+            (false, false) => "Install",
+         },
          variant,
          BtnSize::Small,
          item.repo.as_ref().map_or_else(
@@ -310,4 +355,41 @@ fn item_card(b: &Builder, item: &Listed, installed: bool) -> RawDiv {
       );
    }
    super::plugins::frame(b, text, controls)
+}
+
+#[cfg(test)]
+mod tests {
+   use super::*;
+
+   fn listed(version: Option<&str>) -> Listed {
+      serde_json::from_value(serde_json::json!({
+         "name": "silent-typing",
+         "description": "Hides your typing.",
+         "author": "Pandacord",
+         "tags": ["privacy", "chat"],
+         "version": version,
+      }))
+      .unwrap()
+   }
+
+   #[test]
+   fn offers_an_update_only_for_a_newer_listed_version() {
+      assert!(has_update(&listed(Some("1.1.0")), Some("1.0.0")));
+      assert!(!has_update(&listed(Some("1.0.0")), Some("1.0.0")));
+      assert!(!has_update(&listed(Some("0.9.0")), Some("1.0.0")));
+      assert!(!has_update(&listed(None), Some("1.0.0")));
+      assert!(!has_update(&listed(Some("2.0.0")), None));
+      assert!(!has_update(&listed(Some("two")), Some("1.0.0")));
+   }
+
+   #[test]
+   fn the_byline_and_search_text_carry_author_version_and_tags() {
+      let item = listed(Some("1.2.0"));
+      assert_eq!(
+         byline(&item).as_deref(),
+         Some("by Pandacord \u{b7} v1.2.0 \u{b7} privacy, chat")
+      );
+      assert!(search_text(&item).contains("privacy"));
+      assert_eq!(byline(&listed(None)).as_deref(), Some("by Pandacord \u{b7} privacy, chat"));
+   }
 }

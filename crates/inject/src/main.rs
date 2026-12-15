@@ -1,4 +1,4 @@
-//! `sunbird.exe`, the Windows launcher, also `phoenix-inject [phoenix.dll] [--
+//! `pandacord.exe`, the Windows launcher, also `phoenix-inject [phoenix.dll] [--
 //! discord args]`.
 //!
 //! `Discord.exe` resolves its imports from System32 only (`DependentLoadFlags`
@@ -8,15 +8,15 @@
 //! code. Quit Discord first: a second instance hands off to the running one
 //! and exits.
 //!
-//! Without a DLL argument it installs itself to `%LOCALAPPDATA%\Sunbird` with
+//! Without a DLL argument it installs itself to `%LOCALAPPDATA%\Pandacord` with
 //! Start Menu and Desktop shortcuts, and fetches the site's newest
 //! `phoenix.dll` there before each launch, replacing itself first when the
 //! site ships a newer launcher. Discord's own files stay untouched, so its
-//! updates never undo Sunbird. `--uninstall` removes both.
+//! updates never undo Pandacord. `--uninstall` removes both.
 //!
 //! `--channel <stable|prerelease>`, or `SUNBIRD_CHANNEL`, saves the update
 //! channel in `launcher.conf` before the download, so an install whose
-//! prerelease won't start can go back to stable without Sunbird's settings.
+//! prerelease won't start can go back to stable without Pandacord's settings.
 //!
 //! `--discord <dir>`, or `SUNBIRD_DISCORD`, starts the Discord Phoenix in
 //! `dir` (an install folder holding `app`, or the folder holding the
@@ -29,6 +29,15 @@
 //! build the channel's `discord.json` pins, or the newest on one of Discord's
 //! channels. `--install-discord` offers the same and replaces the Discord
 //! there, keeping its data, then exits without starting it.
+//!
+//! `--manage` opens the installer window: what is installed, and links to
+//! start Discord, install or replace Phoenix, repair shortcuts, switch to the
+//! standard Discord, open the plugins folder and uninstall.
+//!
+//! `--switch phoenix` closes a running standard Discord, after asking, and
+//! starts Discord Phoenix with Pandacord. `--switch stock` closes Phoenix the
+//! same way and starts the standard Discord. Neither installs, removes or
+//! changes anything: each client keeps its own login and settings.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
@@ -38,7 +47,9 @@
 #[cfg(windows)] mod http;
 #[cfg(windows)] mod install;
 #[cfg(any(windows, test))] mod loaders;
+#[cfg(any(windows, test))] mod manage;
 #[cfg(windows)] mod shortcuts;
+#[cfg(any(windows, test))] mod stock;
 #[cfg(any(windows, test))] mod version_info;
 
 #[cfg(windows)]
@@ -104,10 +115,14 @@ mod windows {
    } else {
       "sunbird-windows-x86_64.exe"
    };
-   const SITE: &str = "https://assets.sunbird.tools";
-   /// The released launchers. Google Safe Browsing flagged the whole site for
-   /// serving them unsigned, so GitHub serves them until they are signed.
-   const RELEASES: &str = "https://github.com/sunbird-tools/sunbird/releases/latest/download";
+   /// Pandacord's own site, which serves the runtime and launcher built from
+   /// this tree (`scripts/publish-runtime.py`). Sunbird's site serves a
+   /// runtime that uses Sunbird's folders, so it is never used.
+   /// `runtime::update::LOADER_SITE` names the same place for the runtime.
+   const SITE: &str = "https://xbandaku.github.io/pandacord-runtime";
+   /// The environment variable that points the launcher at another site, such
+   /// as a local one for testing.
+   const SITE_VAR: &str = "PANDACORD_SITE";
    const LOADER_ASSET: &str = if cfg!(target_arch = "aarch64") {
       "phoenix-windows-aarch64.dll"
    } else {
@@ -185,13 +200,13 @@ mod windows {
       fn SendMessageW(window: Handle, message: u32, wparam: usize, lparam: isize) -> isize;
    }
 
-   /// Where the site serves `version.json` and the loaders. `SUNBIRD_SITE`
-   /// points it at a local server for testing; anything else must be https,
+   /// Where the site serves `version.json` and the loaders. `PANDACORD_SITE`
+   /// points it elsewhere; either way it must be https or a localhost server,
    /// since what it serves is loaded into Discord.
    fn site() -> misstep::Result<String> {
-      let site = env::var("SUNBIRD_SITE").unwrap_or_else(|_| SITE.to_owned());
+      let site = env::var(SITE_VAR).unwrap_or_else(|_| SITE.to_owned());
       if !site_allowed(&site) {
-         misstep::bail!("SUNBIRD_SITE must be https:// or a localhost server, not {site}");
+         misstep::bail!("{SITE_VAR} must be https:// or a localhost server, not {site}");
       }
       Ok(site.trim_end_matches('/').to_owned())
    }
@@ -214,7 +229,7 @@ mod windows {
          MessageBoxW(
             ptr::null_mut(),
             wide(text).as_ptr(),
-            wide("Sunbird").as_ptr(),
+            wide("Pandacord").as_ptr(),
             0x10,
          )
       };
@@ -243,7 +258,7 @@ mod windows {
          MessageBoxW(
             ptr::null_mut(),
             wide(text).as_ptr(),
-            wide("Sunbird").as_ptr(),
+            wide("Pandacord").as_ptr(),
             0x24,
          ) == 6
       }
@@ -424,7 +439,7 @@ mod windows {
    /// every restart through the launcher starts the same install.
    const DISCORD_VAR: &str = "SUNBIRD_DISCORD";
 
-   /// Where the launcher takes Sunbird from, as `crates/runtime/src/update.rs`
+   /// Where the launcher takes Pandacord from, as `crates/runtime/src/update.rs`
    /// names them in `launcher.conf`.
    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
    enum Channel {
@@ -509,6 +524,256 @@ mod windows {
       Ok(Some(PathBuf::from(dir)))
    }
 
+   /// The client `--switch` starts.
+   #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+   enum Switch {
+      Phoenix,
+      Stock,
+   }
+
+   /// `--switch <phoenix|stock>`, which comes after `--discord`.
+   fn switch_arg(
+      args: &mut std::iter::Peekable<impl Iterator<Item = OsString>>,
+   ) -> misstep::Result<Option<Switch>> {
+      if args.next_if(|arg| arg == "--switch").is_none() {
+         return Ok(None);
+      }
+      let name = args.next().context("--switch needs phoenix or stock")?;
+      match name.to_string_lossy().to_lowercase().as_str() {
+         "phoenix" => Ok(Some(Switch::Phoenix)),
+         "stock" => Ok(Some(Switch::Stock)),
+         other => misstep::bail!("--switch takes phoenix or stock, not {other:?}"),
+      }
+   }
+
+   /// Ends the processes `running` found, once the user agreed, and waits for
+   /// them. Without `end` it only lets go of them.
+   fn finish(open: Vec<(Handle, u32)>, end: bool) {
+      for &(process, _) in &open {
+         if end {
+            // SAFETY: opened with TERMINATE by `running`.
+            unsafe { TerminateProcess(process, 0) };
+         }
+      }
+      for (process, _) in open {
+         if end {
+            // SAFETY: opened with SYNCHRONIZE by `running`.
+            unsafe { WaitForSingleObject(process, 5000) };
+         }
+         // SAFETY: opened by `running`, closed once.
+         unsafe { CloseHandle(process) };
+      }
+   }
+
+   /// A message box that reports good news, not an error.
+   fn inform(text: &str) {
+      // `MB_ICONINFORMATION`.
+      // SAFETY: both strings are NUL-terminated and outlive the call.
+      unsafe {
+         MessageBoxW(
+            ptr::null_mut(),
+            wide(text).as_ptr(),
+            wide("Pandacord").as_ptr(),
+            0x40,
+         )
+      };
+   }
+
+   /// `--manage`: the installer window, shown again after each action until
+   /// the user starts Discord, leaves, or uninstalls. True when they asked to
+   /// start Discord.
+   fn manage(local: &Path, home: &Path) -> misstep::Result<bool> {
+      use crate::manage::{
+         Action,
+         State,
+      };
+      loop {
+         let app = saved_app(home).unwrap_or_else(|| default_app(local));
+         let client = crate::discord::phoenix(&app);
+         let phoenix_running = client.as_deref().is_some_and(|exe| {
+            let open = running(exe);
+            let any = !open.is_empty();
+            finish(open, false);
+            any
+         });
+         let runtime = fs::metadata(home.join("phoenix.dll"))
+            .ok()
+            .filter(fs::Metadata::is_file)
+            .map(|meta| {
+               let version = fs::read_to_string(home.join("version.txt"))
+                  .ok()
+                  .map(|text| text.trim().to_owned())
+                  .filter(|text| !text.is_empty());
+               (version, meta.len())
+            });
+         let state = State {
+            home: home.to_path_buf(),
+            app: app.clone(),
+            runtime,
+            phoenix: client.as_deref().and_then(crate::discord::version),
+            phoenix_running,
+            stock: crate::stock::find(local)
+               .iter()
+               .map(|stock| stock.label)
+               .collect(),
+         };
+         let actions = state.actions();
+         let labels: Vec<String> = actions.iter().map(|(_, label)| label.clone()).collect();
+         let action = match command_links("What would you like to do?", &state.status(), &labels) {
+            Choice::Picked(index) => actions[index].0,
+            Choice::Declined => return Ok(false),
+            Choice::NoDialog => {
+               alert(&state.status());
+               return Ok(false);
+            },
+         };
+         match action {
+            Action::Start => return Ok(true),
+            Action::InstallDiscord => {
+               if let Err(err) = reinstall_discord(local, home, None) {
+                  alert(&describe(&err));
+               }
+            },
+            Action::Repair => repair(home, &app),
+            Action::SwitchToStock => {
+               switch_to_stock(local)?;
+               return Ok(false);
+            },
+            Action::OpenData => {
+               let data = crate::discord::data_dir(local, &app).join("pandacord");
+               let _ = fs::create_dir_all(&data);
+               let _ = Command::new("explorer.exe").arg(&data).spawn();
+            },
+            Action::Uninstall => {
+               if ask(&format!(
+                  "Uninstall Pandacord?\n\nThis removes the launcher, the plugin runtime and the \
+                   shortcuts in {}. Discord itself, and your plugins and settings, stay.",
+                  home.display()
+               )) {
+                  uninstall_from_outside(local, home)?;
+                  return Ok(false);
+               }
+            },
+         }
+      }
+   }
+
+   /// Puts back the shortcuts that are missing and says whether the plugin
+   /// runtime is there. It never downloads one: the site's belongs to the
+   /// old Sunbird folders, not Pandacord's.
+   fn repair(home: &Path, app: &Path) {
+      let launcher = home.join("pandacord.exe");
+      let mut notes = Vec::new();
+      match crate::shortcuts::sync(app, &launcher, false) {
+         Ok(()) => notes.push("Shortcuts: all there.".to_owned()),
+         Err(err) => notes.push(format!("Shortcuts: couldn't be checked ({err:#}).")),
+      }
+      if saved_app(home).as_deref() == Some(app)
+         && let Err(err) = crate::shortcuts::route(app, &launcher)
+      {
+         notes.push(format!("Discord's own shortcuts: couldn't be pointed here ({err:#})."));
+      }
+      let dll = home.join("phoenix.dll");
+      if dll.is_file() {
+         notes.push("Plugin runtime: present.".to_owned());
+      } else {
+         notes.push(format!(
+            "Plugin runtime: missing. Put your built phoenix.dll at {} before you start Discord, \
+             or Pandacord downloads the Sunbird runtime, which does not use Pandacord's folders.",
+            dll.display()
+         ));
+      }
+      inform(&notes.join("\n"));
+   }
+
+   /// Uninstalls from a copy of this launcher, so the one in `home` is free
+   /// to delete: a running program can't remove its own file.
+   fn uninstall_from_outside(local: &Path, home: &Path) -> misstep::Result<()> {
+      let me = env::current_exe()?;
+      if me.parent().is_some_and(|dir| same_file(dir, home)) {
+         let copy = env::temp_dir().join("pandacord-uninstall.exe");
+         fs::copy(&me, &copy)
+            .context("Pandacord couldn't prepare to uninstall itself. Try again from a copy of it.")?;
+         Command::new(&copy)
+            .arg("--wait-pid")
+            .arg(std::process::id().to_string())
+            .arg("--uninstall")
+            .spawn()
+            .context("Pandacord couldn't start its uninstaller.")?;
+      } else {
+         uninstall(local, home, None);
+      }
+      Ok(())
+   }
+
+   /// `--manage` and `--switch`, which come after `--discord`. False when the
+   /// launcher is done, true when it goes on to start Discord Phoenix.
+   fn modes(
+      local: &Path,
+      home: &Path,
+      args: &mut std::iter::Peekable<impl Iterator<Item = OsString>>,
+   ) -> misstep::Result<bool> {
+      if args.next_if(|arg| arg == "--manage").is_some() && !manage(local, home)? {
+         return Ok(false);
+      }
+      match switch_arg(args)? {
+         Some(Switch::Stock) => switch_to_stock(local).map(|()| false),
+         Some(Switch::Phoenix) => Ok(close_stock(local)),
+         None => Ok(true),
+      }
+   }
+
+   /// `--switch phoenix`: closes the standard Discord installs that run. False
+   /// when the user wants them left open, so Phoenix is not started.
+   fn close_stock(local: &Path) -> bool {
+      for stock in crate::stock::find(local) {
+         let open = running(&stock.exe);
+         if open.is_empty() {
+            continue;
+         }
+         let agreed = ask(&format!(
+            "{} is running.\n\nClose it to start Discord Phoenix? A call you are in will end. \
+             Its login and settings stay.",
+            stock.label
+         ));
+         finish(open, agreed);
+         if !agreed {
+            return false;
+         }
+      }
+      true
+   }
+
+   /// `--switch stock`: closes Discord Phoenix, after asking, then starts the
+   /// standard Discord.
+   fn switch_to_stock(local: &Path) -> misstep::Result<()> {
+      let Some(stock) = crate::stock::find(local).into_iter().next() else {
+         alert(
+            "Pandacord found no standard Discord to switch to.\n\nInstall it from discord.com, then \
+             try again.",
+         );
+         return Ok(());
+      };
+      if let Some(exe) = crate::discord::client(&default_app(local)) {
+         let open = running(&exe);
+         if !open.is_empty() {
+            let agreed = ask(&format!(
+               "Discord Phoenix is running.\n\nClose it to start {}? A call you are in will end. \
+                Its login and settings stay.",
+               stock.label
+            ));
+            finish(open, agreed);
+            if !agreed {
+               return Ok(());
+            }
+         }
+      }
+      stock
+         .start()
+         .with_context(|| format!("Pandacord couldn't start {}.", stock.label))?;
+      Ok(())
+   }
+
    /// Whether `args` hand the launcher a DLL: a dev run, which installs
    /// nothing, so it starts the saved Discord like the installed launcher.
    fn dev_run(args: &[OsString]) -> bool {
@@ -552,7 +817,7 @@ mod windows {
    }
 
    /// The folder holding Discord's executable: `--discord`'s, saved when this
-   /// run installs Sunbird, else `SUNBIRD_DISCORD`'s, else the saved one
+   /// run installs Pandacord, else `SUNBIRD_DISCORD`'s, else the saved one
    /// unless this run installs, else the only Phoenix install found or the
    /// one the user picks, which is saved. With none found, the one the user
    /// installs from the `wanted` channel's pins. `None` when the user closed a
@@ -708,9 +973,9 @@ mod windows {
          })
          .collect();
       let picked = command_links(
-         "Which Discord should Sunbird start?",
-         "Sunbird found more than one Discord Phoenix install and starts the one you pick from \
-          now on. Run the Sunbird installer again to switch.",
+         "Which Discord should Pandacord start?",
+         "Pandacord found more than one Discord Phoenix install and starts the one you pick from \
+          now on. Run the Pandacord installer again to switch.",
          &labels,
       );
       match picked {
@@ -719,8 +984,8 @@ mod windows {
          Choice::NoDialog => {
             let index = apps.iter().position(|app| app == default).unwrap_or(0);
             alert(&format!(
-               "Sunbird found {} Discord Phoenix installs and starts the one in {}.\n\nRun the \
-                Sunbird installer with --discord <folder> to start another.",
+               "Pandacord found {} Discord Phoenix installs and starts the one in {}.\n\nRun the \
+                Pandacord installer with --discord <folder> to start another.",
                apps.len(),
                apps[index].display()
             ));
@@ -750,7 +1015,7 @@ mod windows {
          .zip(FIRST..)
          .map(|(text, id)| TaskButton { id, text: text.as_ptr() })
          .collect();
-      let (title, instruction, content) = (wide("Sunbird"), wide(instruction), wide(content));
+      let (title, instruction, content) = (wide("Pandacord"), wide(instruction), wide(content));
       let config = TaskConfig {
          // `TDF_ALLOW_DIALOG_CANCELLATION | TDF_USE_COMMAND_LINKS`.
          flags: 0x18,
@@ -820,7 +1085,7 @@ mod windows {
       let Some(show) = task_dialog() else {
          return false;
       };
-      let (title, instruction) = (wide("Sunbird"), wide(instruction));
+      let (title, instruction) = (wide("Pandacord"), wide(instruction));
       // As wide as the lines that replace it, which keep its size.
       let content = wide("Asking Discord's servers for the package...");
       let config = TaskConfig {
@@ -905,7 +1170,7 @@ mod windows {
    /// Whether a self-update started this launcher, and the channel
    /// `SUNBIRD_CHANNEL` asks for. Both are removed, so Discord and the
    /// launcher an in-app restart starts don't inherit them: that restart
-   /// follows a channel switched in Sunbird's settings since.
+   /// follows a channel switched in Pandacord's settings since.
    fn take_env() -> (bool, Option<String>) {
       let self_updated = env::var_os(SELF_UPDATED).is_some();
       let channel = env::var(CHANNEL_VAR).ok().filter(|name| !name.is_empty());
@@ -930,20 +1195,20 @@ mod windows {
 
    fn named_channel(name: &str) -> misstep::Result<Channel> {
       Channel::parse(name).with_context(|| {
-         format!("There is no Sunbird channel named {name:?}. Use stable or prerelease.")
+         format!("There is no Pandacord channel named {name:?}. Use stable or prerelease.")
       })
    }
 
-   /// `launcher.conf` in Sunbird's home beside `app`'s data, which its
+   /// `launcher.conf` in Pandacord's home beside `app`'s data, which its
    /// settings write (`crates/runtime-desktop/src/config.rs`).
    fn conf_path(local: &Path, app: &Path) -> PathBuf {
       crate::discord::data_dir(local, app)
-         .join("sunbird")
+         .join("pandacord")
          .join("launcher.conf")
    }
 
    /// The channel to update from: the one asked for, saved first so
-   /// Sunbird's settings and later starts follow it, or the saved one.
+   /// Pandacord's settings and later starts follow it, or the saved one.
    fn channel(local: &Path, app: &Path, asked: Option<Channel>) -> misstep::Result<Channel> {
       let path = conf_path(local, app);
       let conf = match fs::read_to_string(&path) {
@@ -951,7 +1216,7 @@ mod windows {
          Err(err) if err.kind() == io::ErrorKind::NotFound => String::new(),
          // Saving would drop the file's other settings unseen.
          Err(err) if asked.is_some() => {
-            misstep::bail!("Sunbird couldn't read {}: {err}", path.display());
+            misstep::bail!("Pandacord couldn't read {}: {err}", path.display());
          },
          Err(_) => return Ok(Channel::default()),
       };
@@ -964,7 +1229,7 @@ mod windows {
          fs::create_dir_all(path.parent().unwrap_or(local))
             .and_then(|()| fs::write(&fresh, with_channel(&conf, asked)))
             .and_then(|()| fs::rename(&fresh, &path))
-            .with_context(|| format!("Sunbird couldn't save its channel in {}.", path.display()))?;
+            .with_context(|| format!("Pandacord couldn't save its channel in {}.", path.display()))?;
       }
       Ok(asked)
    }
@@ -987,16 +1252,52 @@ mod windows {
       text
    }
 
-   #[expect(
-      clippy::too_many_lines,
-      reason = "the launcher's start, each flag in order"
-   )]
+   /// Moves a Sunbird install's folder to Pandacord's name the first time the
+   /// launcher runs, so the plugins and settings in it carry over. The old
+   /// launcher in it is dropped, and the loader there is replaced by the next
+   /// build's, since an old loader still looks for the old data folder.
+   fn migrate_home(local: &Path, home: &Path) {
+      let old = local.join("Sunbird");
+      if !home.exists() && old.is_dir() && fs::rename(&old, home).is_ok() {
+         let _ = fs::remove_file(home.join("sunbird.exe"));
+      }
+   }
+
+   /// The same for Phoenix's data folder, which holds the plugins, settings and
+   /// locators, and for the shortcuts and autostart entry the old name made.
+   fn migrate_data(local: &Path, app: &Path) {
+      /// `HKEY_CURRENT_USER`, a sign-extended predefined handle.
+      const HKEY_CURRENT_USER: isize = 0x8000_0001_u32.cast_signed() as isize;
+      let data = crate::discord::data_dir(local, app);
+      let (old, new) = (data.join("sunbird"), data.join("pandacord"));
+      if !new.exists()
+         && old.is_dir()
+         && let Err(err) = fs::rename(&old, &new)
+      {
+         alert(&format!(
+            "Pandacord couldn't move {} to {} ({err}). Quit Discord and try again.",
+            old.display(),
+            new.display()
+         ));
+      }
+      let _ = crate::shortcuts::remove_legacy();
+      // SAFETY: both strings are NUL-terminated and outlive the call. A value
+      // that isn't there is not an error worth reporting.
+      unsafe {
+         RegDeleteKeyValueW(
+            HKEY_CURRENT_USER,
+            wide(r"Software\Microsoft\Windows\CurrentVersion\Run").as_ptr(),
+            wide("Sunbird").as_ptr(),
+         );
+      }
+   }
+
    pub fn run() -> misstep::Result<()> {
       let local = env::var_os("LOCALAPPDATA")
          .filter(|dir| !dir.is_empty())
          .map(PathBuf::from)
          .context("Windows didn't say where your AppData folder is (LOCALAPPDATA is unset).")?;
-      let home = local.join("Sunbird");
+      let home = local.join("Pandacord");
       let (self_updated, channel_var) = take_env();
       let mut args = env::args_os().skip(1).peekable();
       if let Some(pid) = wait_pid(&mut args)? {
@@ -1004,6 +1305,9 @@ mod windows {
       }
       let asked = asked_channel(&mut args, channel_var.as_deref())?;
       let asked_app = discord_arg(&mut args)?;
+      if !modes(&local, &home, &mut args)? {
+         return Ok(());
+      }
       if args.peek().is_some_and(|arg| arg == "--uninstall") {
          uninstall(&local, &home, asked_app.as_deref());
          return Ok(());
@@ -1012,12 +1316,14 @@ mod windows {
          return reinstall_discord(&local, &home, asked);
       }
       let args: Vec<OsString> = args.collect();
+      migrate_home(&local, &home);
       let installing =
-         !dev_run(&args) && !same_file(&env::current_exe()?, &home.join("sunbird.exe"));
+         !dev_run(&args) && !same_file(&env::current_exe()?, &home.join("pandacord.exe"));
       let mut args = args.into_iter().peekable();
       let Some(app) = discord_app(&local, &home, asked_app, installing, asked)? else {
          return Ok(());
       };
+      migrate_data(&local, &app);
       let mut no_runtime = false;
       while args
          .next_if(|arg| arg == "--no-runtime" || arg == "--gate-only")
@@ -1036,7 +1342,7 @@ mod windows {
       let launcher = if explicit.is_some() {
          env::current_exe()?
       } else {
-         home.join("sunbird.exe")
+         home.join("pandacord.exe")
       };
       let dll = if let Some(path) = &explicit {
          PathBuf::from(path)
@@ -1047,11 +1353,11 @@ mod windows {
       };
       let dll = dll
          .canonicalize()
-         .context("Sunbird couldn't find its phoenix.dll. Open Sunbird again to download it.")?;
+         .context("Pandacord couldn't find its phoenix.dll. Open Pandacord again to download it.")?;
       args.next_if(|arg| arg == "--");
       let args: Vec<OsString> = args.collect();
 
-      // A second Discord hands off to the running one and exits, so Sunbird
+      // A second Discord hands off to the running one and exits, so Pandacord
       // would never run in the Discord the user sees.
       let open = running(&exe);
       if !open.is_empty() {
@@ -1059,30 +1365,17 @@ mod windows {
          let with_sunbird = open.iter().any(|&(_, pid)| has_module(pid, dll_name));
          let restart = if no_runtime {
             ask(
-               "Discord is already running.\n\nRestart it without the Sunbird plugin runtime? A \
+               "Discord is already running.\n\nRestart it without the Pandacord plugin runtime? A \
                 call you are in will end.",
             )
          } else {
             !with_sunbird
                && ask(
-                  "Discord is already running without Sunbird.\n\nRestart it with Sunbird? A call \
+                  "Discord is already running without Pandacord.\n\nRestart it with Pandacord? A call \
                    you are in will end.",
                )
          };
-         for &(process, _) in &open {
-            if restart {
-               // SAFETY: opened with TERMINATE by `running`.
-               unsafe { TerminateProcess(process, 0) };
-            }
-         }
-         for (process, _) in open {
-            if restart {
-               // SAFETY: opened with SYNCHRONIZE by `running`.
-               unsafe { WaitForSingleObject(process, 5000) };
-            }
-            // SAFETY: opened by `running`, closed once.
-            unsafe { CloseHandle(process) };
-         }
+         finish(open, restart);
          if !restart {
             // Brings the running Discord forward, or leaves it as the user chose.
             if with_sunbird {
@@ -1099,7 +1392,7 @@ mod windows {
       let exe = crate::discord::client(&app).unwrap_or(exe);
       set_restart_env(&launcher, explicit.as_ref().map(|_| dll.as_path()), no_runtime);
       launch(&exe, &app, &dll, &args).context(
-         "Sunbird couldn't start Discord. If an antivirus blocked it, allow Sunbird and open it \
+         "Pandacord couldn't start Discord. If an antivirus blocked it, allow Pandacord and open it \
           again.",
       )
    }
@@ -1134,8 +1427,8 @@ mod windows {
       let builds = crate::install::builds(pins.as_deref(), PLATFORM);
       let Some(first) = builds.first() else {
          misstep::bail!(
-            "Sunbird couldn't list Discord's builds, so Discord wasn't installed.\n\nCheck your \
-             internet connection, then open Sunbird again."
+            "Pandacord couldn't list Discord's builds, so Discord wasn't installed.\n\nCheck your \
+             internet connection, then open Pandacord again."
          );
       };
       let labels: Vec<String> = builds
@@ -1145,7 +1438,7 @@ mod windows {
       let content = installed.as_ref().map_or_else(
          || {
             format!(
-               "Discord Phoenix isn't installed. Sunbird downloads the build you pick from \
+               "Discord Phoenix isn't installed. Pandacord downloads the build you pick from \
                 Discord's servers into {}.",
                app.display()
             )
@@ -1157,7 +1450,7 @@ mod windows {
             )
          },
       );
-      let picked = match command_links("Which Discord should Sunbird install?", &content, &labels) {
+      let picked = match command_links("Which Discord should Pandacord install?", &content, &labels) {
          Choice::Picked(index) => index,
          Choice::Declined => return Ok(None),
          Choice::NoDialog => {
@@ -1181,15 +1474,15 @@ mod windows {
          None => Ok(false),
          Some(Err(err)) => {
             Err(err.context(format!(
-               "Sunbird couldn't download Discord {version}.\n\nCheck your internet connection, \
-                then open Sunbird again."
+               "Pandacord couldn't download Discord {version}.\n\nCheck your internet connection, \
+                then open Pandacord again."
             )))
          },
          Some(Ok(staged)) => {
             (|| -> misstep::Result<bool> {
                crate::install::replace(&staged, &app, &work.join("old")).with_context(|| {
                   format!(
-                     "Sunbird couldn't put Discord {version} in {}. Quit Discord, then try again.",
+                     "Pandacord couldn't put Discord {version} in {}. Quit Discord, then try again.",
                      app.display()
                   )
                })?;
@@ -1201,7 +1494,7 @@ mod windows {
       if !placed? {
          return Ok(None);
       }
-      // What Sunbird staged for the Discord this replaced.
+      // What Pandacord staged for the Discord this replaced.
       let _ = fs::remove_dir_all(home.join("discord"));
       save_app(home, &app);
       if installed.is_some()
@@ -1222,7 +1515,7 @@ mod windows {
             });
             (
                format!("Discord {version} (recommended)"),
-               format!("The build Sunbird is tested with{size}"),
+               format!("The build Pandacord is tested with{size}"),
             )
          },
          crate::install::Source::Latest(channel) => {
@@ -1245,12 +1538,12 @@ mod windows {
       }
       if crate::discord::client(app).is_some() {
          misstep::bail!(
-            "{} holds the Electron Discord app. Sunbird runs on Discord Phoenix only.",
+            "{} holds the Electron Discord app. Pandacord runs on Discord Phoenix only.",
             app.display()
          );
       }
       misstep::bail!(
-         "Discord Phoenix is not installed in {}. Install it first, then open Sunbird again.",
+         "Discord Phoenix is not installed in {}. Install it first, then open Pandacord again.",
          app.display()
       );
    }
@@ -1377,7 +1670,7 @@ mod windows {
 
    /// Copies this launcher into `home`, adds its shortcuts once, and brings
    /// the launcher and `phoenix.dll` up to the site's versions. A failed
-   /// update keeps what is already there, so Sunbird still starts offline.
+   /// update keeps what is already there, so Pandacord still starts offline.
    /// `None` when a newer launcher took over the start. A loader from another
    /// channel than the one `asked` or saved is replaced even with updates off,
    /// and a Discord build in `app` the newest loader no longer runs on gets
@@ -1392,14 +1685,14 @@ mod windows {
    ) -> misstep::Result<Option<PathBuf>> {
       let channel = channel(local, app, asked)?;
       fs::create_dir_all(home)?;
-      let launcher = home.join("sunbird.exe");
+      let launcher = home.join("pandacord.exe");
       // What the last self-update moved aside, once that launcher exited.
-      let _ = fs::remove_file(home.join("sunbird.exe.old"));
+      let _ = fs::remove_file(home.join("pandacord.exe.old"));
       let me = env::current_exe()?;
       let copied = !same_file(&me, &launcher);
       if copied {
          fs::copy(&me, &launcher).with_context(|| {
-            format!("Sunbird couldn't install itself into {}.", home.display())
+            format!("Pandacord couldn't install itself into {}.", home.display())
          })?;
          // Missing shortcuts never stop Discord from starting, and a shortcut
          // the user deleted stays deleted until they run the installer again.
@@ -1468,8 +1761,8 @@ mod windows {
          Ok(false) => Ok(None),
          Err(err) if !dll.is_file() => {
             Err(err.context(
-               "Sunbird couldn't download its files, so Discord wasn't started.\n\nCheck your \
-                internet connection, then open Sunbird again. A Wi-Fi sign-in page or an \
+               "Pandacord couldn't download its files, so Discord wasn't started.\n\nCheck your \
+                internet connection, then open Pandacord again. A Wi-Fi sign-in page or an \
                 antivirus can also block the download.",
             ))
          },
@@ -1478,7 +1771,7 @@ mod windows {
    }
 
    /// The Discord build `site`'s newest loader is released with, when
-   /// `build`, the one this start runs, is older. Sunbird downloads that build
+   /// `build`, the one this start runs, is older. Pandacord downloads that build
    /// in the background (`runtime-desktop/src/discord_update.rs`), and the
    /// start that installs it brings the loader too, so a new loader never runs
    /// on the Discord its release replaced. `None` offline or without a pin,
@@ -1493,7 +1786,7 @@ mod windows {
    /// Whether `dll` is a loader that downloads the pinned Discord by itself
    /// (`runtime-desktop/src/discord_update.rs`), and so may be kept until it
    /// has. An older one asks only once, so keeping it after that answer would
-   /// never update Sunbird again.
+   /// never update Pandacord again.
    fn fetches_discord(dll: &Path) -> bool {
       const MARK: &[u8] = b"sunbird-fetches-discord;";
       fs::read(dll).is_ok_and(|bytes| bytes.windows(MARK.len()).any(|window| window == MARK))
@@ -1505,16 +1798,11 @@ mod windows {
       if crc32fast::hash(&fs::read(launcher)?) == expected {
          return Ok(false);
       }
-      let fresh = launcher.with_file_name(format!("sunbird.exe.{}.new", std::process::id()));
-      // A local test site serves its own launcher.
-      let url = if site == SITE {
-         format!("{RELEASES}/{LAUNCHER_ASSET}")
-      } else {
-         format!("{site}/plugins/{LAUNCHER_ASSET}")
-      };
+      let fresh = launcher.with_file_name(format!("pandacord.exe.{}.new", std::process::id()));
+      let url = format!("{site}/plugins/{LAUNCHER_ASSET}");
       let installed = crate::http::download(&url, &fresh, Duration::from_secs(60)).and_then(|()| {
          if !is_launcher(&fs::read(&fresh)?, expected) {
-            misstep::bail!("the downloaded sunbird.exe is not the one version.json lists");
+            misstep::bail!("the downloaded pandacord.exe is not the one version.json lists");
          }
          Ok(replace(launcher, &fresh)?)
       });
@@ -1571,7 +1859,7 @@ mod windows {
       Ok(())
    }
 
-   /// Whether `launcher.conf`, which Sunbird's settings write into its home
+   /// Whether `launcher.conf`, which Pandacord's settings write into its home
    /// (`crates/runtime-desktop/src/config.rs`), leaves updates on.
    fn auto_update(local: &Path, app: &Path) -> bool {
       fs::read_to_string(conf_path(local, app)).map_or(true, |text| auto_update_in(&text))
@@ -1636,7 +1924,7 @@ mod windows {
          misstep::bail!("the downloaded phoenix.dll doesn't match the one version.json lists");
       }
       if let Err(install) = replace(dll, &fresh) {
-         // A failed swap must not leave Sunbird without a DLL: the one moved
+         // A failed swap must not leave Pandacord without a DLL: the one moved
          // aside went back into place, and this launch carries on with it.
          let _ = fs::remove_file(&fresh);
          if dll.is_file() {
@@ -1675,14 +1963,14 @@ mod windows {
          .and_then(crate::discord::app_in)
          .or_else(|| saved_app(home))
          .unwrap_or_else(|| default_app(local));
-      let _ = crate::shortcuts::sync(&app, &home.join("sunbird.exe"), true);
+      let _ = crate::shortcuts::sync(&app, &home.join("pandacord.exe"), true);
       // SAFETY: both strings are NUL-terminated and outlive the call. A
       // value that isn't there is not an error worth reporting.
       unsafe {
          RegDeleteKeyValueW(
             HKEY_CURRENT_USER,
             wide(r"Software\Microsoft\Windows\CurrentVersion\Run").as_ptr(),
-            wide("Sunbird").as_ptr(),
+            wide("Pandacord").as_ptr(),
          );
       }
       match fs::remove_dir_all(home) {
@@ -1693,7 +1981,7 @@ mod windows {
                home.display()
             ));
          },
-         _ => alert("Sunbird is uninstalled. Discord itself was not changed."),
+         _ => alert("Pandacord is uninstalled. Discord itself was not changed."),
       }
    }
 
@@ -1745,10 +2033,10 @@ mod windows {
             Err(std::io::Error::other("HTTP 404")).context("fetching version.json")?;
             Ok(())
          }
-         let err = download().context("Sunbird couldn't download its files.").unwrap_err();
+         let err = download().context("Pandacord couldn't download its files.").unwrap_err();
          assert_eq!(
             super::describe(&err),
-            "Sunbird couldn't download its files.\n\nDetails: fetching version.json: HTTP 404"
+            "Pandacord couldn't download its files.\n\nDetails: fetching version.json: HTTP 404"
          );
          let bare: misstep::Report = std::io::Error::other("no context").into();
          assert_eq!(super::describe(&bare), "no context");
@@ -1770,13 +2058,13 @@ mod windows {
          let dir = std::env::temp_dir().join(format!("sunbird-replace-{}", std::process::id()));
          let _ = std::fs::remove_dir_all(&dir);
          std::fs::create_dir_all(&dir).unwrap();
-         let dest = dir.join("sunbird.exe");
-         let fresh = dir.join("sunbird.exe.1.new");
+         let dest = dir.join("pandacord.exe");
+         let fresh = dir.join("pandacord.exe.1.new");
          std::fs::write(&dest, "old").unwrap();
          std::fs::write(&fresh, "new").unwrap();
          super::replace(&dest, &fresh).unwrap();
          assert_eq!(std::fs::read_to_string(&dest).unwrap(), "new");
-         assert!(!fresh.exists() && !dir.join("sunbird.exe.old").exists());
+         assert!(!fresh.exists() && !dir.join("pandacord.exe.old").exists());
          // Without a fresh file it fails, and the current one goes back.
          assert!(super::replace(&dest, &fresh).is_err());
          assert_eq!(std::fs::read_to_string(&dest).unwrap(), "new");
@@ -1847,6 +2135,28 @@ mod windows {
          assert_eq!(super::discord_arg(&mut args(&["x.dll"])).unwrap(), None);
          assert!(super::discord_arg(&mut args(&["--discord"])).is_err());
          assert!(super::discord_arg(&mut args(&["--discord", ""])).is_err());
+      }
+
+      #[test]
+      fn takes_a_switch() {
+         let args = |list: &[&str]| {
+            list
+               .iter()
+               .map(std::ffi::OsString::from)
+               .collect::<Vec<_>>()
+               .into_iter()
+               .peekable()
+         };
+         let mut given = args(&["--switch", "Stock", "--uninstall"]);
+         assert_eq!(super::switch_arg(&mut given).unwrap(), Some(super::Switch::Stock));
+         assert_eq!(given.next().as_deref(), Some("--uninstall".as_ref()));
+         assert_eq!(
+            super::switch_arg(&mut args(&["--switch", "phoenix"])).unwrap(),
+            Some(super::Switch::Phoenix)
+         );
+         assert_eq!(super::switch_arg(&mut args(&["--", "x"])).unwrap(), None);
+         assert!(super::switch_arg(&mut args(&["--switch", "canary"])).is_err());
+         assert!(super::switch_arg(&mut args(&["--switch"])).is_err());
       }
 
       #[test]

@@ -344,7 +344,7 @@ impl Live<'_> {
             path: path.to_owned(),
          }
       };
-      let home = self.data.join("sunbird");
+      let home = self.data.join("pandacord");
       let token = wait("the debug shell's token", START, || {
          fs::read_to_string(home.join("debug-shell-token"))
             .ok()

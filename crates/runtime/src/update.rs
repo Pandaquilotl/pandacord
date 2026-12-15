@@ -44,9 +44,12 @@ pub const SITE: &str = "https://sunbird.tools/";
 /// The stable channel's assets. Every channel's URL is built from this by
 /// [`Channel::assets`]; use [`assets`] for the running install's.
 pub const ASSETS: &str = "https://assets.sunbird.tools/";
-/// The released Windows launchers. Google Safe Browsing flagged the whole site
-/// for serving them unsigned, so GitHub serves them until they are signed.
-pub const RELEASES: &str = "https://github.com/sunbird-tools/sunbird/releases/latest/download/";
+/// Pandacord's own site, which serves the loader and launcher built from this
+/// tree.
+///
+/// `scripts/publish-runtime.py` makes it, and the launcher (`crates/inject`)
+/// reads the same place. [`ASSETS`] keeps serving the official plugins.
+pub const LOADER_SITE: &str = "https://xbandaku.github.io/pandacord-runtime/";
 /// The worker serves `web/discord.json` from main between site releases.
 /// Stable reads it until its archive holds a `discord.json`
 /// ([`discord_builds`]), and stable phones always do
@@ -368,6 +371,16 @@ pub struct DiscordLoader {
    pub crcs:    BTreeMap<String, u32>,
 }
 
+/// The loader fields of the `version.json` [`LOADER_SITE`] serves.
+#[derive(serde::Deserialize)]
+struct OwnLoader {
+   loader:        String,
+   #[serde(default)]
+   loader_crcs:   BTreeMap<String, u32>,
+   #[serde(default)]
+   launcher_crcs: BTreeMap<String, u32>,
+}
+
 impl Site {
    pub(crate) fn fetch() -> Result<Self, String> {
       let body =
@@ -375,7 +388,26 @@ impl Site {
       let mut site: Self =
          serde_json::from_slice(&body).map_err(|err| format!("version.json: {err}"))?;
       site.registry = crate::plugin_registry::fetch();
+      let own = crate::fetch::get(&format!("{LOADER_SITE}version.json"))
+         .ok()
+         .and_then(|body| serde_json::from_slice(&body).ok());
+      site.take_loader_from(own);
       Ok(site)
+   }
+
+   /// Makes the loader and launchers this site lists Pandacord's own, the
+   /// plugin data staying the official site's. Without Pandacord's `version.json`
+   /// the loader counts as current, so the official one is never offered.
+   fn take_loader_from(&mut self, own: Option<OwnLoader>) {
+      let (loader, loader_crcs, launcher_crcs) = own.map_or_else(
+         || (VERSION.to_owned(), BTreeMap::new(), BTreeMap::new()),
+         |own| (own.loader, own.loader_crcs, own.launcher_crcs),
+      );
+      self.loader = loader;
+      self.loader_crcs = loader_crcs;
+      self.launcher_crcs = launcher_crcs;
+      // Builds the official loader dropped have no older Pandacord to go to.
+      self.discord_loaders.clear();
    }
 
    pub(crate) fn selected(&self, name: &str) -> Result<crate::Code, String> {
@@ -433,6 +465,14 @@ pub struct Listed {
    pub platform:    crate::PluginPlatform,
    #[serde(default)]
    pub format:      Format,
+   /// The version the index lists, which a newer copy of an installed plugin
+   /// offers as an update.
+   #[serde(default, skip_serializing_if = "Option::is_none")]
+   pub version:     Option<String>,
+   #[serde(default, skip_serializing_if = "Option::is_none")]
+   pub author:      Option<String>,
+   #[serde(default, skip_serializing_if = "Vec::is_empty")]
+   pub tags:        Vec<String>,
    /// The index of the repository that lists it, `None` for the site's.
    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
    pub repo:        Option<String>,
@@ -800,8 +840,11 @@ fn plugin_version(version: &str) -> Option<semver::Version> {
    })
 }
 
-/// Unparseable versions leave legacy site and repository updates to the CRC.
-pub(crate) fn newer_version(listed: &str, running: &str) -> Option<bool> {
+/// Whether version `listed` is newer than `running`, or `None` when either is
+/// not a version. Unparseable versions leave legacy site and repository
+/// updates to the CRC.
+#[must_use]
+pub fn newer_version(listed: &str, running: &str) -> Option<bool> {
    let listed = plugin_version(listed)?;
    let running = plugin_version(running)?;
    Some(listed.cmp_precedence(&running).is_gt())
@@ -864,12 +907,18 @@ pub fn download_verified(asset: &str, magic: &[u8], expected_crc: u32) -> Result
    Ok(bytes)
 }
 
-/// [`download_verified`] from the latest GitHub release instead of the site.
+/// [`download_verified`] from [`LOADER_SITE`], which serves the launchers, not
+/// the plugin site.
 pub fn download_released(asset: &str, magic: &[u8], expected_crc: u32) -> Result<Vec<u8>, String> {
-   let bytes = crate::fetch::get(&format!("{RELEASES}{asset}"))
-      .map_err(|err| format!("download {asset}: {err}"))?;
+   let bytes = fetch_loader_asset(asset)?;
    verify_asset(asset, magic, expected_crc, &bytes)?;
    Ok(bytes)
+}
+
+/// `plugins/<asset>` from [`LOADER_SITE`]: Pandacord's loaders and launchers.
+fn fetch_loader_asset(asset: &str) -> Result<Vec<u8>, String> {
+   crate::fetch::get(&format!("{LOADER_SITE}plugins/{asset}"))
+      .map_err(|err| format!("download {asset}: {err}"))
 }
 
 fn fetch_asset(asset: &str) -> Result<Vec<u8>, String> {
@@ -902,7 +951,7 @@ pub fn download_loader(
    version: &str,
    update: &Update,
 ) -> Result<Vec<u8>, String> {
-   let bytes = fetch_asset(asset)?;
+   let bytes = fetch_loader_asset(asset)?;
    if !bytes.starts_with(magic) {
       return Err(format!("the downloaded {asset} is not a loader binary"));
    }
@@ -1568,6 +1617,36 @@ mod tests {
       assert!(!plugins.exists());
       assert!(stage.join("good.js").exists());
       fs::remove_dir_all(home).unwrap();
+   }
+
+   #[test]
+   fn takes_the_loader_from_pandacords_site_and_the_plugins_from_the_official_one() {
+      let mut site: Site = serde_json::from_str(
+         r#"{"loader": "2026.11.1-aaaa", "loader_crcs": {"x.dll": 1}, "launcher_crcs": {"x.exe": 2},
+            "plugins": {"a": 7}, "discord_loaders": {"1": {"release": "v1", "version": "v", "crcs": {}}}}"#,
+      )
+      .unwrap();
+      let own: OwnLoader = serde_json::from_str(
+         r#"{"loader": "2026.12.15-bbbb", "loader_crcs": {"phoenix.dll": 9}, "launcher_crcs": {"p.exe": 8}}"#,
+      )
+      .unwrap();
+      site.take_loader_from(Some(own));
+      assert_eq!(site.loader, "2026.12.15-bbbb");
+      assert_eq!(site.loader_crcs.get("phoenix.dll"), Some(&9));
+      assert_eq!(site.loader_crcs.get("x.dll"), None);
+      assert_eq!(site.launcher_crcs.get("p.exe"), Some(&8));
+      assert_eq!(site.plugins.get("a"), Some(&7));
+      assert!(site.discord_loaders.is_empty());
+   }
+
+   #[test]
+   fn offers_no_loader_when_pandacords_site_is_unreachable() {
+      let mut site: Site =
+         serde_json::from_str(r#"{"loader": "9999.1.1-zzzz", "loader_crcs": {"x.dll": 1}, "plugins": {}}"#)
+            .unwrap();
+      site.take_loader_from(None);
+      assert_eq!(site.loader, VERSION);
+      assert!(site.loader_crcs.is_empty() && site.launcher_crcs.is_empty());
    }
 
    #[test]

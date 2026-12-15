@@ -138,7 +138,7 @@ impl Session {
       let (receive, taken, registry) = gateway(&paths.stand_in, &names)?;
       let bytes = read(&paths.plugins.join(format!("{name}.wasm")))?;
       let files = env::temp_dir().join(format!("sunbird-harness-{}", std::process::id()));
-      let home = files.join("sunbird");
+      let home = files.join("pandacord");
       // The runtime looks for the account's cache before it asks the platform.
       let store = files.join("store").join(ACCOUNT.to_string());
       let made = |source| {

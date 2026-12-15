@@ -1,6 +1,6 @@
 //! When a critical patch failed, Discord most likely updated past this
-//! Sunbird. This asks, through native dialogs that need none of the patches,
-//! whether to fetch a newer Sunbird, installs its loader over the running one
+//! Pandacord. This asks, through native dialogs that need none of the patches,
+//! whether to fetch a newer Pandacord, installs its loader over the running one
 //! and restarts Discord through the launcher.
 //!
 //! It also brings the installed launcher up to the site's, for installs from
@@ -31,7 +31,7 @@ use phoenix_ui_desktop::{
 
 use crate::managed;
 
-const TITLE: &str = "Sunbird - Patch Error";
+const TITLE: &str = "Pandacord - Patch Error";
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
@@ -65,16 +65,16 @@ fn run() {
       alert(
          TITLE,
          &format!(
-            "Sunbird {VERSION} could not patch this Discord build:\n\n{failed}\n\nThis is a \
-             development build{from}, which Sunbird does not update. Build a newer one, or start \
-             Discord through the installed Sunbird launcher."
+            "Pandacord {VERSION} could not patch this Discord build:\n\n{failed}\n\nThis is a \
+             development build{from}, which Pandacord does not update. Build a newer one, or start \
+             Discord through the installed Pandacord launcher."
          ),
       );
       return;
    }
    let asked = format!(
-      "Sunbird {VERSION} could not patch this Discord build:\n\n{failed}\n\nDiscord most likely \
-       updated before Sunbird did. Check for a Sunbird update and install it now?"
+      "Pandacord {VERSION} could not patch this Discord build:\n\n{failed}\n\nDiscord most likely \
+       updated before Pandacord did. Check for a Pandacord update and install it now?"
    );
    if !confirm(TITLE, &asked) {
       log::info!("recovery: update declined");
@@ -86,7 +86,7 @@ fn run() {
          alert(
             TITLE,
             &format!(
-               "The update check failed: {err}\n\nTry again later from the Sunbird tray menu."
+               "The update check failed: {err}\n\nTry again later from the Pandacord tray menu."
             ),
          );
          return;
@@ -97,8 +97,8 @@ fn run() {
       alert(
          TITLE,
          &format!(
-            "Sunbird {VERSION} is already the latest release. Discord likely updated before a \
-             Sunbird build for it shipped.\n\nUntil one does, start Sunbird in access-gate-only \
+            "Pandacord {VERSION} is already the latest release. Discord likely updated before a \
+             Pandacord build for it shipped.\n\nUntil one does, start Pandacord in access-gate-only \
              mode (--gate-only) to use Discord without plugins, or wait for an update."
          ),
       );
@@ -108,7 +108,7 @@ fn run() {
       log::error!("recovery: {err}");
       alert(
          TITLE,
-         &format!("Installing Sunbird {version} failed: {err}"),
+         &format!("Installing Pandacord {version} failed: {err}"),
       );
       return;
    }
@@ -122,13 +122,13 @@ fn run() {
    // An old Windows launcher ignores `--wait-pid` and would find this
    // Discord still running.
    refresh_launcher();
-   log::info!("recovery: installed Sunbird {version}, restarting");
+   log::info!("recovery: installed Pandacord {version}, restarting");
    if let Err(err) = restart() {
       alert(
          TITLE,
          &format!(
-            "Sunbird updated to {version}, but Discord could not be restarted ({err}). Quit \
-             Discord and open Sunbird again."
+            "Pandacord updated to {version}, but Discord could not be restarted ({err}). Quit \
+             Discord and open Pandacord again."
          ),
       );
    }
@@ -137,7 +137,7 @@ fn run() {
 /// Spawns the launcher to start Discord again once this process exits, then
 /// exits. Returns only when it could not.
 pub fn restart() -> Result<(), String> {
-   let launcher = phoenix_ui_desktop::launcher().ok_or("the Sunbird launcher is not installed")?;
+   let launcher = phoenix_ui_desktop::launcher().ok_or("the Pandacord launcher is not installed")?;
    spawn_after_exit(&launcher, std::process::id())
       .map_err(|err| format!("{}: {err}", launcher.display()))?;
    std::process::exit(0);
@@ -206,7 +206,7 @@ pub fn update_launcher(crcs: &BTreeMap<String, u32>) -> Result<bool, String> {
    let home = loader
       .parent()
       .ok_or("the loader path has no parent directory")?;
-   let launcher = phoenix_ui_desktop::launcher().ok_or("the Sunbird launcher is not installed")?;
+   let launcher = phoenix_ui_desktop::launcher().ok_or("the Pandacord launcher is not installed")?;
    let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
    replace_launcher(home, &launcher, expected)
 }
@@ -230,7 +230,7 @@ fn replace_launcher(_home: &Path, launcher: &Path, expected: u32) -> Result<bool
    let bytes = update::download_released(LAUNCHER, b"MZ", expected)?;
    swap(launcher, &bytes)?;
    // Held only when a launcher still runs; its next start removes it then.
-   let _ = std::fs::remove_file(launcher.with_file_name("sunbird.exe.old"));
+   let _ = std::fs::remove_file(launcher.with_file_name("pandacord.exe.old"));
    Ok(true)
 }
 
@@ -248,7 +248,7 @@ fn replace_launcher(home: &Path, launcher: &Path, expected: u32) -> Result<bool,
       return Ok(false);
    }
    let script = if cfg!(target_os = "macos") {
-      // Sunbird.app in /Applications belongs to the admin who installed it.
+      // Pandacord.app in /Applications belongs to the admin who installed it.
       let contents = launcher.join("Contents");
       if !writable(&contents) || !writable(&contents.join("MacOS")) {
          return Ok(false);
@@ -356,11 +356,11 @@ pub fn install_loader(version: &str, update: &Update) -> Result<(), String> {
       return Err(match managed::loader() {
          managed::Loader::Development(Some(path)) => {
             format!(
-               "{} was not installed by the Sunbird launcher, so it is left alone",
+               "{} was not installed by the Pandacord launcher, so it is left alone",
                path.display()
             )
          },
-         _ => "this loader was not installed by the Sunbird launcher".to_owned(),
+         _ => "this loader was not installed by the Pandacord launcher".to_owned(),
       });
    };
    let stamp = dest.with_file_name(managed::STAMP);
@@ -470,8 +470,8 @@ mod tests {
          Some("https://assets.sunbird.tools")
       );
       let macos = "#!/bin/sh\nhome='/Users/a/Library/Application \
-                   Support/Sunbird'\ndiscord='/Applications/Discord \
-                   Phoenix.app'\ncopy=\"$home/Sunbird.app\"\n      source=$discord\n";
+                   Support/Pandacord'\ndiscord='/Applications/Discord \
+                   Phoenix.app'\ncopy=\"$home/Pandacord.app\"\n      source=$discord\n";
       assert_eq!(
          super::script_value(macos, "discord").as_deref(),
          Some("/Applications/Discord Phoenix.app")

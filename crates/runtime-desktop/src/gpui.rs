@@ -57,6 +57,7 @@ mod markup;
 mod page;
 mod plugin_page;
 mod plugins;
+mod theme_browser;
 mod themes;
 
 use crate::sret_wrap;
@@ -668,6 +669,11 @@ enum Action {
    ToggleTheme(String),
    ImportThemeFile,
    ImportThemeUrl,
+   /// Switches the Themes tab between the user's themes and Ultracord's list.
+   ToggleThemeBrowser,
+   RefreshThemeBrowser,
+   /// Installs the listed theme of that name.
+   InstallBrowsedTheme(String),
    DeleteTheme(String),
    /// Opens a theme's file in the system's text editor.
    EditTheme(String),
@@ -926,6 +932,9 @@ fn run(action: Action, window: *mut c_void, app: *mut c_void) {
          },
          Action::ImportThemeFile => themes::import_file(),
          Action::ImportThemeUrl => themes::import_url(),
+         Action::ToggleThemeBrowser => theme_browser::toggle(),
+         Action::RefreshThemeBrowser => theme_browser::refresh(),
+         Action::InstallBrowsedTheme(name) => theme_browser::install(name),
          Action::DeleteTheme(file) => themes::confirm_delete(file),
          Action::EditTheme(file) => themes::edit(file),
          Action::ThemeSettings(file) => themes::open_settings(file),

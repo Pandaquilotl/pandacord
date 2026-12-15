@@ -89,7 +89,7 @@ static NOTICE: Mutex<Option<Notice>> = Mutex::new(None);
 
 /// Shows `result` on the tab, and a failure as a toast too in case the page
 /// is gone, then redraws the page.
-fn report(result: Result<String, String>) {
+pub(super) fn report(result: Result<String, String>) {
    let notice = match result {
       Ok(done) => {
          log::info!("sunbird themes: {done}");
@@ -179,7 +179,7 @@ fn delete(file: String) {
 }
 
 /// Checks `bytes` imported as `name` and saves them into the themes folder.
-fn save(name: &str, bytes: &[u8]) -> Result<String, String> {
+pub(super) fn save(name: &str, bytes: &[u8]) -> Result<String, String> {
    let theme = import::prepare(name, bytes).map_err(|err| format!("Not imported: {err}"))?;
    let replaced = import::save(&looks::themes_dir(), &theme).map_err(|err| err.to_string())?;
    let verb = if replaced { "Updated" } else { "Imported" };
@@ -219,6 +219,12 @@ pub(super) fn import_url() {
 }
 
 fn download(url: &str) -> Result<String, String> {
+   save(url, &fetch_https(url)?)
+}
+
+/// The body served at `url`, over HTTPS only (redirects too) and without
+/// Discord's session.
+pub(super) fn fetch_https(url: &str) -> Result<Vec<u8>, String> {
    if !url.starts_with("https://") {
       return Err("Theme links must start with https://".to_owned());
    }
@@ -234,7 +240,22 @@ fn download(url: &str) -> Result<String, String> {
    if !(200..300).contains(&response.status) {
       return Err(format!("Downloading the theme: HTTP {}", response.status));
    }
-   save(url, &response.body)
+   Ok(response.body)
+}
+
+/// The last action's result as a line, for the tabs that show it.
+pub(super) fn notice_line(b: &Builder) -> Option<RawDiv> {
+   let (text, color) = NOTICE
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner)
+      .as_ref()
+      .map(|notice| {
+         match notice {
+            Notice::Done(text) => (text.clone(), b.theme.positive),
+            Notice::Failed(text) => (text.clone(), b.theme.danger),
+         }
+      })?;
+   b.text_line(&text, color, 13.0)
 }
 
 const PENCIL_SVG: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><path \
@@ -773,7 +794,14 @@ const fn node(key: u32, kind: PageKind) -> PageNode {
 }
 
 /// The import buttons and the last action's result, then a card per theme.
-pub(super) fn render_tab(b: &Builder, root: RawDiv) -> RawDiv {
+pub(super) fn render_tab(
+   b: &Builder,
+   root: RawDiv,
+   search: Option<crate::modal::PageField>,
+) -> RawDiv {
+   if super::theme_browser::is_open() {
+      return super::theme_browser::render(b, root, search);
+   }
    let supported = mana_theme::is_supported();
    let root = b.push_div(root, toolbar(b, supported));
    let active = looks::active_file();
@@ -807,9 +835,15 @@ fn toolbar(b: &Builder, supported: bool) -> RawDiv {
    let mut actions = b.h_row(6.0, false);
    for (id, label, variant, action) in [
       (
+         "sunbird-theme-browse",
+         "Browse",
+         BtnVariant::Primary,
+         Action::ToggleThemeBrowser,
+      ),
+      (
          "sunbird-theme-import-file",
          "+ File",
-         BtnVariant::Primary,
+         BtnVariant::Secondary,
          Action::ImportThemeFile,
       ),
       (
