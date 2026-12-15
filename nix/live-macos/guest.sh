@@ -4,7 +4,7 @@ set -eu
 cd "$(dirname "$0")"
 live=$PWD
 data=$live/data
-app=$live/Sunbird.app
+app=$live/Pandacord.app
 
 case ${1-} in
 trust)
@@ -24,26 +24,26 @@ desktop) ;;
 *) exec sudo launchctl asuser "$(id -u)" sudo -u "$(id -un)" sh "$live/guest.sh" desktop ;;
 esac
 
-mkdir -p "$data/sunbird/plugins"
+mkdir -p "$data/pandacord/plugins"
 cp fake/*.json "$data/"
-cp plugins/*.wasm "$data/sunbird/plugins/"
-# The probe installs the canary itself, and a first start would open Sunbird's welcome dialog.
-rm "$data/sunbird/plugins/canary.wasm"
-echo onboarded=true > "$data/sunbird/launcher.conf"
+cp plugins/*.wasm "$data/pandacord/plugins/"
+# The probe installs the canary itself, and a first start would open Pandacord's welcome dialog.
+rm "$data/pandacord/plugins/canary.wasm"
+echo onboarded=true > "$data/pandacord/launcher.conf"
 
-# The copy sunbird-macos.sh makes: Discord's own signature refuses DYLD_INSERT_LIBRARIES.
+# The copy pandacord-macos.sh makes: Discord's own signature refuses DYLD_INSERT_LIBRARIES.
 cp -cR discord "$app"
 plist=$app/Contents/Info.plist
 plutil -insert LSEnvironment -xml '<dict/>' "$plist" 2> /dev/null || true
 plutil -replace LSEnvironment.DYLD_INSERT_LIBRARIES -string "$live/libphoenix.dylib" "$plist"
-plutil -replace LSEnvironment.SUNBIRD -string "$app" "$plist"
-plutil -replace LSEnvironment.SUNBIRD_DEVTOOLS -string 1 "$plist"
+plutil -replace LSEnvironment.PANDACORD -string "$app" "$plist"
+plutil -replace LSEnvironment.PANDACORD_DEVTOOLS -string 1 "$plist"
 plutil -replace LSEnvironment.LIBDISCORD_DATA_DIR -string "$data" "$plist"
 codesign --force --sign - "$app" 2> /dev/null
 
 # Discord reads the default keychain, and macOS asks for a keychain's password before it hands
 # an item to a program that is neither on the item's list nor in its partitions.
-keychain=$HOME/Library/Keychains/sunbird-live.keychain-db
+keychain=$HOME/Library/Keychains/pandacord-live.keychain-db
 token=$(printf '%070d' 0)
 secrets="{\"v\":1,\"entries\":{\"1\":{\"token\":\"$token\"},\"multi:1\":{\"token\":\"$token\"}}}"
 hash=$(codesign -dvvv "$app" 2>&1 | sed -n 's/^CDHash=//p')

@@ -84,7 +84,7 @@ const HEAD: usize = 40;
 ///
 /// arm64 copies through an outlined stub that loads the length before its
 /// `b memcpy`. Tags 0 and 1 share this shape, and only tag 1's builders take
-/// no arguments past `self`, as Sunbird's do. Every copy of the layout whose
+/// no arguments past `self`, as Pandacord's do. Every copy of the layout whose
 /// builders never read one must agree.
 pub fn submenu(ix: &Index<'_>) -> Found<SubmenuLayout> {
    let sp = ix.isa.sp();

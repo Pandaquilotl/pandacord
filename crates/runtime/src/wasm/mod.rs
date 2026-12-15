@@ -124,11 +124,11 @@ pub enum WasmError {
    UnknownImport { name: String, import: String },
    #[error("{name}: the sunbird:manifest section is missing or not JSON")]
    Manifest { name: String },
-   #[error("{name}: needs Sunbird {min} or newer")]
+   #[error("{name}: needs Pandacord {min} or newer")]
    TooOld { name: String, min: String },
    /// The plugin imports a function or type this host lacks. The WIT only
-   /// grows, so the plugin was built for a newer Sunbird.
-   #[error("{name}: needs a newer Sunbird ({detail})")]
+   /// grows, so the plugin was built for a newer Pandacord.
+   #[error("{name}: needs a newer Pandacord ({detail})")]
    Outdated { name: String, detail: String },
    #[error("{name}: {message}")]
    Start { name: String, message: String },
@@ -576,7 +576,7 @@ impl Host {
             // A thread the OS refuses leaves its share to the others, or to
             // the load loop.
             if let Err(err) = thread::Builder::new()
-               .name("sunbird-wasm-compile".to_owned())
+               .name("pandacord-wasm-compile".to_owned())
                .spawn_scoped(scope, work)
             {
                log::warn!("wasm: could not start a compile thread: {err}");
@@ -1296,7 +1296,7 @@ impl Plugin {
             // Compiling can take a second, which the executor can't spend.
             let starting = Arc::clone(&plugin);
             if let Err(err) = std::thread::Builder::new()
-               .name("sunbird-wasm-restart".to_owned())
+               .name("pandacord-wasm-restart".to_owned())
                .spawn(move || host.restart(&starting, token))
             {
                plugin.fail_start(token, format!("no restart thread: {err}"));
@@ -1469,7 +1469,7 @@ pub fn version_of(bytes: &[u8]) -> Option<String> {
    manifest(bytes)?.version
 }
 
-/// The manifest of `bytes`, or why this Sunbird can't run them as plugin
+/// The manifest of `bytes`, or why this Pandacord can't run them as plugin
 /// `name`.
 fn vet(name: &str, bytes: &[u8]) -> Result<Manifest, WasmError> {
    let manifest = manifest(bytes).ok_or_else(|| {
@@ -1532,7 +1532,7 @@ mod platform_tests {
    fn foreign_component_stays_listed_without_a_session() {
       // A valid component containing only a manifest. It has no lifecycle export to start.
       let bytes = foreign_component("a");
-      let dir = std::env::temp_dir().join("sunbird-platform-test");
+      let dir = std::env::temp_dir().join("pandacord-platform-test");
       let host = start(&dir).unwrap();
       let name = "unsupported-fixture";
       let checked = host.check(name, &bytes).unwrap();
@@ -1557,7 +1557,7 @@ mod platform_tests {
 
    #[test]
    fn source_rejects_modified_file() {
-      let dir = std::env::temp_dir().join("sunbird-source-integrity-test");
+      let dir = std::env::temp_dir().join("pandacord-source-integrity-test");
       let _ = std::fs::create_dir_all(&dir);
       let path = dir.join("plugin.wasm");
       let original = foreign_component("orig");

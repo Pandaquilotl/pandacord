@@ -167,7 +167,7 @@ fn health_notices(health: &Health) -> Vec<Tree> {
             "Restart to finish",
             "Discord did not redraw for this change, likely because its own theme is set instead \
              of following the system. New screens show it now, and all of Discord after a \
-             restart, which leaving Sunbird's settings offers.",
+             restart, which leaving Pandacord's settings offers.",
             false,
          )]
       },

@@ -74,7 +74,7 @@ impl Entry {
       format!("{}.theme.css", self.name)
    }
 
-   /// Larger than Sunbird accepts, which a few shader themes are.
+   /// Larger than Pandacord accepts, which a few shader themes are.
    const fn too_large(&self) -> bool {
       self.size > MAX_THEME_BYTES as u64
    }
@@ -125,7 +125,7 @@ pub(super) fn refresh() {
       let next = match read_index() {
          Ok(entries) => Listing::Ready(entries),
          Err(err) => {
-            log::warn!("sunbird theme browser: {err}");
+            log::warn!("pandacord theme browser: {err}");
             Listing::Failed(err)
          },
       };
@@ -161,7 +161,7 @@ pub(super) fn install(name: String) {
 fn install_entry(entry: &Entry) -> Result<String, String> {
    if entry.too_large() {
       return Err(format!(
-         "{} is {} KB, over the {} KB Sunbird accepts for a theme",
+         "{} is {} KB, over the {} KB Pandacord accepts for a theme",
          entry.title(),
          entry.size.div_ceil(1024),
          MAX_THEME_BYTES / 1024
@@ -230,7 +230,7 @@ pub(super) fn render(b: &Builder, root: RawDiv, search: Option<PageField>) -> Ra
    let mut actions = b.h_row(6.0, false);
    actions = b.push_button(
       actions,
-      "sunbird-theme-browse-back",
+      "pandacord-theme-browse-back",
       "My Themes",
       BtnVariant::Primary,
       BtnSize::Small,
@@ -238,7 +238,7 @@ pub(super) fn render(b: &Builder, root: RawDiv, search: Option<PageField>) -> Ra
    );
    actions = b.push_button(
       actions,
-      "sunbird-theme-browse-refresh",
+      "pandacord-theme-browse-refresh",
       "Refresh",
       BtnVariant::Secondary,
       BtnSize::Small,
@@ -316,7 +316,7 @@ fn card(b: &Builder, entry: &Entry, installed: bool) -> RawDiv {
    } else {
       controls = b.push_button(
          controls,
-         &format!("sunbird-theme-get-{}", entry.name),
+         &format!("pandacord-theme-get-{}", entry.name),
          if installed { "Reinstall" } else { "Install" },
          if installed { BtnVariant::Secondary } else { BtnVariant::Primary },
          BtnSize::Small,
@@ -356,7 +356,7 @@ mod tests {
    }
 
    #[test]
-   fn refuses_what_sunbird_cannot_import() {
+   fn refuses_what_pandacord_cannot_import() {
       let mut entry: Vec<Entry> = serde_json::from_str(SAMPLE).unwrap();
       let mut entry = entry.remove(0);
       assert!(!entry.too_large());

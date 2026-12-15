@@ -28,7 +28,7 @@
 //!   sits on another build, from what both builds' functions load and call
 //!   (`matcher.rs`).
 //! - `colors`: a mobile library's color tables for `scripts/mobile-colors.py`.
-//!   Its last line says whether the slot list Sunbird ships fits them.
+//!   Its last line says whether the slot list Pandacord ships fits them.
 //!
 //! Addresses are hex at the file's preferred base. One below the base is an
 //! RVA. Every address printed carries its RVA too, for a live process's base.
@@ -97,7 +97,7 @@ use phoenix_sigs::{
 use phoenix_themes::mobile::SlotMap;
 use pound::Parse;
 
-/// Finds the code Sunbird hooks in a Discord binary.
+/// Finds the code Pandacord hooks in a Discord binary.
 ///
 /// With no command, dumps the gateway registry. Addresses are hex at the
 /// file's preferred base, and one below the base is an RVA.
@@ -973,7 +973,7 @@ fn events(image: &Image<'_>, out: &mut impl Write) -> misstep::Result<()> {
    Ok(())
 }
 
-/// Whether the slot list Sunbird ships fits `found`, judged by the check the
+/// Whether the slot list Pandacord ships fits `found`, judged by the check the
 /// runtime makes before it themes anything.
 fn fits(ix: &Index<'_>, found: &ColorTables) -> Found<String> {
    let stock = found

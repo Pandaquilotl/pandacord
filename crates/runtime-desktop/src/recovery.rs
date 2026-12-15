@@ -41,7 +41,7 @@ pub fn start() {
       return;
    }
    let _ = std::thread::Builder::new()
-      .name("sunbird-recovery".to_owned())
+      .name("pandacord-recovery".to_owned())
       .spawn(run);
 }
 
@@ -212,13 +212,13 @@ pub fn update_launcher(crcs: &BTreeMap<String, u32>) -> Result<bool, String> {
 }
 
 #[cfg(all(windows, target_arch = "x86_64"))]
-const LAUNCHER: &str = "sunbird-windows-x86_64.exe";
+const LAUNCHER: &str = "pandacord-windows-x86_64.exe";
 #[cfg(all(windows, target_arch = "aarch64"))]
-const LAUNCHER: &str = "sunbird-windows-aarch64.exe";
+const LAUNCHER: &str = "pandacord-windows-aarch64.exe";
 #[cfg(target_os = "linux")]
-const LAUNCHER: &str = "sunbird-linux.sh";
+const LAUNCHER: &str = "pandacord-linux.sh";
 #[cfg(target_os = "macos")]
-const LAUNCHER: &str = "sunbird-macos.sh";
+const LAUNCHER: &str = "pandacord-macos.sh";
 
 #[cfg(windows)]
 fn replace_launcher(_home: &Path, launcher: &Path, expected: u32) -> Result<bool, String> {
@@ -227,7 +227,7 @@ fn replace_launcher(_home: &Path, launcher: &Path, expected: u32) -> Result<bool
    if crc32fast::hash(&have) == expected {
       return Ok(false);
    }
-   let bytes = update::download_released(LAUNCHER, b"MZ", expected)?;
+   let bytes = update::download_verified(LAUNCHER, b"MZ", expected)?;
    swap(launcher, &bytes)?;
    // Held only when a launcher still runs; its next start removes it then.
    let _ = std::fs::remove_file(launcher.with_file_name("pandacord.exe.old"));
@@ -253,7 +253,7 @@ fn replace_launcher(home: &Path, launcher: &Path, expected: u32) -> Result<bool,
       if !writable(&contents) || !writable(&contents.join("MacOS")) {
          return Ok(false);
       }
-      contents.join("MacOS/sunbird")
+      contents.join("MacOS/pandacord")
    } else {
       // A distribution's package owns its launcher.
       if !launcher.parent().is_some_and(writable) {
@@ -280,7 +280,7 @@ fn replace_launcher(home: &Path, launcher: &Path, expected: u32) -> Result<bool,
       .stdout(Stdio::null())
       .stderr(Stdio::null());
    if let Some(site) = script_value(&text, "site") {
-      command.env("SUNBIRD_SITE", site);
+      command.env("PANDACORD_SITE", site);
    }
    let status = command.status();
    let _ = std::fs::remove_file(&tmp);
@@ -301,7 +301,7 @@ fn writable(dir: &Path) -> bool {
    })
 }
 
-/// `key`'s value in a launcher `sunbird-{linux,macos}.sh` generated, where
+/// `key`'s value in a launcher `pandacord-{linux,macos}.sh` generated, where
 /// it is written single-quoted, with `'\''` for each quote inside.
 #[cfg(any(unix, test))]
 pub fn script_value(script: &str, key: &str) -> Option<String> {
@@ -405,7 +405,7 @@ fn swap(dest: &Path, bytes: &[u8]) -> Result<(), String> {
    swap_in(dest, bytes, |_| Ok(()))
 }
 
-/// Signed ad hoc like `sunbird-macos.sh` leaves it, or dyld refuses it.
+/// Signed ad hoc like `pandacord-macos.sh` leaves it, or dyld refuses it.
 #[cfg(target_os = "macos")]
 fn swap(dest: &Path, bytes: &[u8]) -> Result<(), String> {
    swap_in(dest, bytes, |tmp| {
@@ -459,15 +459,15 @@ fn swap(dest: &Path, bytes: &[u8]) -> Result<(), String> {
 mod tests {
    #[test]
    fn reads_values_from_generated_launchers() {
-      let linux = "#!/bin/sh\nhome='/home/a/.local/share/sunbird'\nsite='https://assets.sunbird.tools'\n\
-                   fetch() { curl; }\ndiscord='/home/a/Apps/it'\\''s Discord.AppImage'\npids= sunbird=\n";
+      let linux = "#!/bin/sh\nhome='/home/a/.local/share/pandacord'\nsite='https://xbandaku.github.io/pandacord-runtime'\n\
+                   fetch() { curl; }\ndiscord='/home/a/Apps/it'\\''s Discord.AppImage'\npids= pandacord=\n";
       assert_eq!(
          super::script_value(linux, "discord").as_deref(),
          Some("/home/a/Apps/it's Discord.AppImage")
       );
       assert_eq!(
          super::script_value(linux, "site").as_deref(),
-         Some("https://assets.sunbird.tools")
+         Some("https://xbandaku.github.io/pandacord-runtime")
       );
       let macos = "#!/bin/sh\nhome='/Users/a/Library/Application \
                    Support/Pandacord'\ndiscord='/Applications/Discord \

@@ -243,7 +243,7 @@ fn worker() -> Option<&'static mpsc::Sender<State>> {
    // Only the UI thread gets here, so there is no race to start it.
    let (tx, rx) = mpsc::channel::<State>();
    let spawned = std::thread::Builder::new()
-      .name("sunbird-server-folders".to_owned())
+      .name("pandacord-server-folders".to_owned())
       .spawn(move || {
          while let Ok(state) = rx.recv() {
             if let Some(engine) = phoenix_runtime::engine() {

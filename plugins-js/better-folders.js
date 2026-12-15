@@ -1,20 +1,20 @@
 // @description Shows open folders' servers in a second sidebar, opens and closes folders for you as you switch servers, and names a server's folder in its tooltip and right-click menu
 // @version 3.0.0
-// @author ported from Equicord's Better Folders (juby, AutumnVN, Nuckyz) for Sunbird
+// @author ported from Equicord's Better Folders (juby, AutumnVN, Nuckyz) for Pandacord
 // @permissions gateway
 // @platform desktop
 // @ts-check
 /// <reference path="./phoenix.d.ts" />
 
 /*
- * Better Folders for Sunbird, a port of Equicord's Better Folders
+ * Better Folders for Pandacord, a port of Equicord's Better Folders
  * https://github.com/Equicord/Equicord/tree/main/src/plugins/betterFolders
  *
  * Original: Vencord, a modification for Discord's desktop app
  * Copyright (c) 2023 Vendicated and contributors
  * Better Folders by juby, AutumnVN and Nuckyz, with changes by Equicord
  *
- * Changed in December 2026 by xBandaku: rewritten for Sunbird's plugin API.
+ * Changed in December 2026 by xBandaku: rewritten for Pandacord's plugin API.
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -30,7 +30,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// The sidebar and opening and closing folders need a Sunbird with
+// The sidebar and opening and closing folders need a Pandacord with
 // phoenix.ui.showFolderSidebar, onServerFolders and setServerFolder. On an
 // older one those settings do nothing and the rest still works. Folder names and members come from the account's settings
 // protobuf in Phoenix's cache.
@@ -311,7 +311,7 @@ function onFolders(next) {
 }
 
 const watching = phoenix.ui.onServerFolders?.(onFolders);
-if (!watching) phoenix.log.warn("this Sunbird can't open or close server folders");
+if (!watching) phoenix.log.warn("this Pandacord can't open or close server folders");
 
 /** @type {Phoenix.Remover | undefined} */
 let sidebar;
@@ -345,7 +345,7 @@ async function pickServer(folder) {
   if (picked < 0 || !settings.jump) return;
   const id = folder.guildIds[picked];
   if (!phoenix.ui.openUrl) {
-    phoenix.ui.toast("This Sunbird build can't open links");
+    phoenix.ui.toast("This Pandacord build can't open links");
     return;
   }
   phoenix.ui.openUrl(`discord://-/channels/${id}`);

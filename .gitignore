@@ -10,9 +10,7 @@
 !AGENTS.md
 !Cargo.lock
 !Cargo.toml
-!CONTRIBUTING.md
 !README.md
-!PANDACORD.md
 !flake.lock
 !flake.nix
 
@@ -45,7 +43,7 @@
 !crates/inject/testdata/*.bin
 !crates/runtime/phoenix.d.ts
 !crates/ui-desktop/src/dashboard.html
-!crates/ui-desktop/src/tools.sunbird.Sunbird.png
+!crates/ui-desktop/src/io.github.xbandaku.Pandacord.png
 !crates/themes/src/mobile/*.in
 !crates/themes/tests/
 !crates/themes/tests/*.rs

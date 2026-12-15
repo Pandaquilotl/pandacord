@@ -36,7 +36,7 @@ let
     file: file.hasExt "ts" || file.name == "tsconfig.json"
   ) ../plugins;
   wasm = stdenv.mkDerivation {
-    pname = "sunbird-plugins-wasm";
+    pname = "pandacord-plugins-wasm";
     inherit version;
     src = lib.fileset.toSource {
       root = ../.;
@@ -83,7 +83,7 @@ let
   };
 in
 stdenvNoCC.mkDerivation {
-  pname = "sunbird-plugins";
+  pname = "pandacord-plugins";
   inherit version;
   passthru = { inherit wasm; };
   src = lib.fileset.toSource {

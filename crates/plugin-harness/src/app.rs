@@ -63,7 +63,7 @@ const POLL: Duration = Duration::from_millis(10);
 const ANSWER: Duration = Duration::from_millis(100);
 
 /// Names the client a child process runs a scenario as.
-const AS: &str = "SUNBIRD_TEST_HOST";
+const AS: &str = "PANDACORD_TEST_HOST";
 
 /// An HTTP method of Discord's API.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1970,7 +1970,7 @@ impl UserAction<'_> {
 /// named after its plugin.
 ///
 /// The runtime starts once per process, so the test's own process only
-/// starts one child per client `SUNBIRD_EVENTS` has a Discord build for,
+/// starts one child per client `PANDACORD_EVENTS` has a Discord build for,
 /// each running this test alone, and the child starts the plugin and runs
 /// `body`. A client the plugin's manifest leaves out is skipped.
 ///
@@ -2000,7 +2000,7 @@ pub fn run(test: &str, body: impl FnOnce(&App)) {
 
    let this = env::current_exe().expect("the test binary has a path");
    let hosts = Paths::hosts().unwrap_or_else(|err| panic!("{err}"));
-   assert!(!hosts.is_empty(), "SUNBIRD_EVENTS has no <host>.events");
+   assert!(!hosts.is_empty(), "PANDACORD_EVENTS has no <host>.events");
    let failures = thread::scope(|scope| {
       hosts
          .into_iter()

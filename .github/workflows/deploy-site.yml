@@ -1,5 +1,5 @@
 name: deploy-site
-# The only workflow that deploys assets.sunbird.tools. It builds nothing: it
+# The only workflow that deploys xbandaku.github.io. It builds nothing: it
 # serves the latest release's site.tar.gz at the root and the prerelease-build
 # release's under /prerelease/ (scripts/assemble-site.sh), so any run
 # publishes the current state of both channels.

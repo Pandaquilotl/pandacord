@@ -19,7 +19,7 @@ use std::{
 
 use crate::{
    discord_pins::{
-      SUNBIRD,
+      PANDACORD,
       once_per_pin,
    },
    discord_update::{
@@ -128,7 +128,7 @@ pub fn fetch(distro: Distro) {
 /// Offers `distro` unless it or a newer build was offered before. Blocks
 /// until it is answered.
 pub fn offer(distro: &Distro) {
-   let title = format!("Discord update for Pandacord {SUNBIRD}");
+   let title = format!("Discord update for Pandacord {PANDACORD}");
    let body = format!(
       "Discord {} is ready to download ({:.0} MB). Pandacord is tested with this build, and the \
        next restart installs it.",

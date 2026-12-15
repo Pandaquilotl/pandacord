@@ -40,27 +40,19 @@ use crate::{
 };
 /// This build's version, `<UTC commit date>-<short hash>` (`build.rs`).
 pub const VERSION: &str = env!("PHOENIX_VERSION");
-pub const SITE: &str = "https://sunbird.tools/";
-/// The stable channel's assets. Every channel's URL is built from this by
-/// [`Channel::assets`]; use [`assets`] for the running install's.
-pub const ASSETS: &str = "https://assets.sunbird.tools/";
-/// Pandacord's own site, which serves the loader and launcher built from this
-/// tree.
+pub const SITE: &str = "https://github.com/xBandaku/pandacord/";
+/// Pandacord's own site, the stable channel's assets: `version.json`, the
+/// loaders, launchers and plugin list.
 ///
 /// `scripts/publish-runtime.py` makes it, and the launcher (`crates/inject`)
-/// reads the same place. [`ASSETS`] keeps serving the official plugins.
-pub const LOADER_SITE: &str = "https://xbandaku.github.io/pandacord-runtime/";
-/// The worker serves `web/discord.json` from main between site releases.
-/// Stable reads it until its archive holds a `discord.json`
-/// ([`discord_builds`]), and stable phones always do
-/// ([`Channel::android_builds`]).
-pub const DISCORD_BUILDS: &str = "https://update.sunbird.tools/discord.json";
-
+/// reads the same place. Every channel's URL is built from this by
+/// [`Channel::assets`]; use [`assets`] for the running install's.
+pub const ASSETS: &str = "https://xbandaku.github.io/pandacord-runtime/";
 /// Where `bundle-plugins.ts` reads the version from the loader the site ships.
 #[used]
 static MARKER: &str = concat!("phoenix-version:", env!("PHOENIX_VERSION"), ";");
 
-/// Where an install takes Sunbird from. The site serves each channel's
+/// Where an install takes Pandacord from. The site serves each channel's
 /// `version.json`, loaders and plugins under its own path, and the launchers
 /// read the same `channel=` line of `launcher.conf` this does.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -76,7 +68,7 @@ pub enum Channel {
 impl Channel {
    pub const ALL: [Self; 2] = [Self::Stable, Self::Prerelease];
 
-   /// The name `launcher.conf` and `SUNBIRD_CHANNEL` use.
+   /// The name `launcher.conf` and `PANDACORD_CHANNEL` use.
    #[must_use]
    pub const fn name(self) -> &'static str {
       match self {
@@ -114,18 +106,6 @@ impl Channel {
    #[must_use]
    pub fn discord_builds(self) -> String {
       format!("{}discord.json", self.assets())
-   }
-
-   /// Where the channel's phones find the Android build to update Discord
-   /// to. `discord.yml` adds each one it checks against stable's release to
-   /// main's copy between releases, so stable phones read that instead of
-   /// waiting for the next release's.
-   #[must_use]
-   pub fn android_builds(self) -> String {
-      match self {
-         Self::Stable => DISCORD_BUILDS.to_owned(),
-         Self::Prerelease => self.discord_builds(),
-      }
    }
 
    /// The channel this build was published on. Prerelease builds carry
@@ -211,23 +191,7 @@ pub fn discord_builds() -> Result<Vec<u8>, crate::fetch::FetchError> {
 /// channels checks the Discord build the target is tested with first.
 /// Blocks on the network.
 pub fn discord_builds_of(channel: Channel) -> Result<Vec<u8>, crate::fetch::FetchError> {
-   discord_builds_with(channel, crate::fetch::get)
-}
-
-/// [`discord_builds`] over `get`. Archives built before the channels had
-/// their own (v0.7.1) have none, so stable then takes main's from
-/// [`DISCORD_BUILDS`]. Prerelease never does: main's pins are what it is
-/// meant to move past.
-fn discord_builds_with(
-   channel: Channel,
-   get: impl Fn(&str) -> Result<Vec<u8>, crate::fetch::FetchError>,
-) -> Result<Vec<u8>, crate::fetch::FetchError> {
-   match get(&channel.discord_builds()) {
-      Err(crate::fetch::FetchError::Status { status: 404, .. }) if channel == Channel::Stable => {
-         get(DISCORD_BUILDS)
-      },
-      other => other,
-   }
+   crate::fetch::get(&channel.discord_builds())
 }
 
 /// Switches this run to `channel` and saves it in `launcher.conf`.
@@ -371,16 +335,6 @@ pub struct DiscordLoader {
    pub crcs:    BTreeMap<String, u32>,
 }
 
-/// The loader fields of the `version.json` [`LOADER_SITE`] serves.
-#[derive(serde::Deserialize)]
-struct OwnLoader {
-   loader:        String,
-   #[serde(default)]
-   loader_crcs:   BTreeMap<String, u32>,
-   #[serde(default)]
-   launcher_crcs: BTreeMap<String, u32>,
-}
-
 impl Site {
    pub(crate) fn fetch() -> Result<Self, String> {
       let body =
@@ -388,26 +342,7 @@ impl Site {
       let mut site: Self =
          serde_json::from_slice(&body).map_err(|err| format!("version.json: {err}"))?;
       site.registry = crate::plugin_registry::fetch();
-      let own = crate::fetch::get(&format!("{LOADER_SITE}version.json"))
-         .ok()
-         .and_then(|body| serde_json::from_slice(&body).ok());
-      site.take_loader_from(own);
       Ok(site)
-   }
-
-   /// Makes the loader and launchers this site lists Pandacord's own, the
-   /// plugin data staying the official site's. Without Pandacord's `version.json`
-   /// the loader counts as current, so the official one is never offered.
-   fn take_loader_from(&mut self, own: Option<OwnLoader>) {
-      let (loader, loader_crcs, launcher_crcs) = own.map_or_else(
-         || (VERSION.to_owned(), BTreeMap::new(), BTreeMap::new()),
-         |own| (own.loader, own.loader_crcs, own.launcher_crcs),
-      );
-      self.loader = loader;
-      self.loader_crcs = loader_crcs;
-      self.launcher_crcs = launcher_crcs;
-      // Builds the official loader dropped have no older Pandacord to go to.
-      self.discord_loaders.clear();
    }
 
    pub(crate) fn selected(&self, name: &str) -> Result<crate::Code, String> {
@@ -419,10 +354,10 @@ impl Site {
             .map_err(|e| e.to_string());
       }
       if self.registry.names.contains(name) {
-         return Err(format!("{name} is incompatible with this Sunbird build"));
+         return Err(format!("{name} is incompatible with this Pandacord build"));
       }
       if outdated(&self.loader) {
-         return Err(format!("update Sunbird to {} first", self.loader));
+         return Err(format!("update Pandacord to {} first", self.loader));
       }
       if let Some(&crc) = self.wasm_plugins.get(name) {
          download_component(name, Some(crc)).map(crate::Code::Wasm)
@@ -645,11 +580,14 @@ pub fn fetch_catalog() {
       *catalog = Catalog::Loading;
    }
    thread::spawn(|| {
-      let fetched = crate::fetch::get(&format!("{}plugins/index.json", assets()))
-         .map_err(|err| err.to_string())
-         .and_then(|body| {
+      let fetched = match crate::fetch::get(&format!("{}plugins/index.json", assets())) {
+         Ok(body) => {
             serde_json::from_slice::<Vec<Listed>>(&body).map_err(|err| err.to_string())
-         });
+         },
+         // A site with no list has no plugins of its own. Repositories list theirs.
+         Err(crate::fetch::FetchError::Status { status: 404, .. }) => Ok(Vec::new()),
+         Err(err) => Err(err.to_string()),
+      };
       let releases = crate::plugin_registry::fetch();
       let fetched = if releases.names.is_empty() {
          fetched
@@ -864,7 +802,7 @@ fn needs_newer_loader(name: &str, wasm: bool, crc: u32) -> bool {
          let newer = min.as_deref().is_some_and(outdated);
          if newer {
             log::info!(
-               "{name}'s update needs Sunbird {min:?}, held back on this development build"
+               "{name}'s update needs Pandacord {min:?}, held back on this development build"
             );
          }
          newer
@@ -907,20 +845,6 @@ pub fn download_verified(asset: &str, magic: &[u8], expected_crc: u32) -> Result
    Ok(bytes)
 }
 
-/// [`download_verified`] from [`LOADER_SITE`], which serves the launchers, not
-/// the plugin site.
-pub fn download_released(asset: &str, magic: &[u8], expected_crc: u32) -> Result<Vec<u8>, String> {
-   let bytes = fetch_loader_asset(asset)?;
-   verify_asset(asset, magic, expected_crc, &bytes)?;
-   Ok(bytes)
-}
-
-/// `plugins/<asset>` from [`LOADER_SITE`]: Pandacord's loaders and launchers.
-fn fetch_loader_asset(asset: &str) -> Result<Vec<u8>, String> {
-   crate::fetch::get(&format!("{LOADER_SITE}plugins/{asset}"))
-      .map_err(|err| format!("download {asset}: {err}"))
-}
-
 fn fetch_asset(asset: &str) -> Result<Vec<u8>, String> {
    crate::fetch::get(&format!("{}plugins/{asset}", assets()))
       .map_err(|err| format!("download {asset}: {err}"))
@@ -951,7 +875,7 @@ pub fn download_loader(
    version: &str,
    update: &Update,
 ) -> Result<Vec<u8>, String> {
-   let bytes = fetch_loader_asset(asset)?;
+   let bytes = fetch_asset(asset)?;
    if !bytes.starts_with(magic) {
       return Err(format!("the downloaded {asset} is not a loader binary"));
    }
@@ -1022,8 +946,8 @@ pub fn check_now() {
             let (line, toast) = loader_updates().development_note().map_or_else(
                || {
                   (
-                     format!("Sunbird {VERSION} is up to date."),
-                     "Sunbird is up to date",
+                     format!("Pandacord {VERSION} is up to date."),
+                     "Pandacord is up to date",
                   )
                },
                |note| {
@@ -1065,7 +989,7 @@ pub fn apply() {
       let Some(update) = update else {
          log::info!("update apply: up to date ({VERSION})");
          drop(slot);
-         crate::toast("Sunbird is up to date");
+         crate::toast("Pandacord is up to date");
          return;
       };
       // The site's plugins are built against its loader and can call API this
@@ -1078,7 +1002,7 @@ pub fn apply() {
             return;
          }
          let msg = format!(
-            "Sunbird {version} is available, {}.",
+            "Pandacord {version} is available, {}.",
             platform.loader_update_hint()
          );
          slot.finish(Some(msg.clone()));
@@ -1225,7 +1149,7 @@ fn install_update(
       && let Some(min) = crate::Header::from(source.as_str()).min_sunbird
       && outdated(&min)
    {
-      return Err(format!("needs Sunbird {min}, update Sunbird first"));
+      return Err(format!("needs Pandacord {min}, update Pandacord first"));
    }
    let adds = vet(name, &fetched)?;
    if !adds.is_empty() && !allow(&adds) {
@@ -1556,7 +1480,7 @@ mod tests {
          .unwrap()
          .as_nanos();
       let home = std::env::temp_dir()
-         .join(format!("sunbird-stage-{}-{stamp}-{n}", std::process::id()));
+         .join(format!("pandacord-stage-{}-{stamp}-{n}", std::process::id()));
       fs::create_dir_all(home.join(STAGED)).unwrap();
       home
    }
@@ -1620,42 +1544,12 @@ mod tests {
    }
 
    #[test]
-   fn takes_the_loader_from_pandacords_site_and_the_plugins_from_the_official_one() {
-      let mut site: Site = serde_json::from_str(
-         r#"{"loader": "2026.11.1-aaaa", "loader_crcs": {"x.dll": 1}, "launcher_crcs": {"x.exe": 2},
-            "plugins": {"a": 7}, "discord_loaders": {"1": {"release": "v1", "version": "v", "crcs": {}}}}"#,
-      )
-      .unwrap();
-      let own: OwnLoader = serde_json::from_str(
-         r#"{"loader": "2026.12.15-bbbb", "loader_crcs": {"phoenix.dll": 9}, "launcher_crcs": {"p.exe": 8}}"#,
-      )
-      .unwrap();
-      site.take_loader_from(Some(own));
-      assert_eq!(site.loader, "2026.12.15-bbbb");
-      assert_eq!(site.loader_crcs.get("phoenix.dll"), Some(&9));
-      assert_eq!(site.loader_crcs.get("x.dll"), None);
-      assert_eq!(site.launcher_crcs.get("p.exe"), Some(&8));
-      assert_eq!(site.plugins.get("a"), Some(&7));
-      assert!(site.discord_loaders.is_empty());
-   }
-
-   #[test]
-   fn offers_no_loader_when_pandacords_site_is_unreachable() {
-      let mut site: Site =
-         serde_json::from_str(r#"{"loader": "9999.1.1-zzzz", "loader_crcs": {"x.dll": 1}, "plugins": {}}"#)
-            .unwrap();
-      site.take_loader_from(None);
-      assert_eq!(site.loader, VERSION);
-      assert!(site.loader_crcs.is_empty() && site.launcher_crcs.is_empty());
-   }
-
-   #[test]
    fn reads_launcher_crcs() {
       let site = serde_json::from_str::<Site>(
-         r#"{"loader": "1", "launcher_crcs": {"sunbird-linux.sh": 42}, "plugins": {}}"#,
+         r#"{"loader": "1", "launcher_crcs": {"pandacord-linux.sh": 42}, "plugins": {}}"#,
       )
       .unwrap();
-      assert_eq!(site.launcher_crcs.get("sunbird-linux.sh"), Some(&42));
+      assert_eq!(site.launcher_crcs.get("pandacord-linux.sh"), Some(&42));
       let old = serde_json::from_str::<Site>(r#"{"loader": "1", "plugins": {}}"#).unwrap();
       assert!(old.launcher_crcs.is_empty() && old.loader_crcs.is_empty());
    }
@@ -1686,68 +1580,20 @@ mod tests {
       assert_eq!(Channel::Stable.assets(), ASSETS);
       assert_eq!(
          Channel::Prerelease.assets(),
-         "https://assets.sunbird.tools/prerelease/"
+         "https://xbandaku.github.io/pandacord-runtime/prerelease/"
       );
    }
 
    #[test]
    fn reads_each_channels_discord_builds() {
-      use crate::fetch::FetchError;
       assert_eq!(
          Channel::Stable.discord_builds(),
-         "https://assets.sunbird.tools/discord.json"
+         "https://xbandaku.github.io/pandacord-runtime/discord.json"
       );
       assert_eq!(
          Channel::Prerelease.discord_builds(),
-         "https://assets.sunbird.tools/prerelease/discord.json"
+         "https://xbandaku.github.io/pandacord-runtime/prerelease/discord.json"
       );
-      assert_eq!(Channel::Stable.android_builds(), DISCORD_BUILDS);
-      assert_eq!(
-         Channel::Prerelease.android_builds(),
-         "https://assets.sunbird.tools/prerelease/discord.json"
-      );
-      let asked = Mutex::new(Vec::new());
-      // A site that answers `missing` with `status` and every other URL with
-      // the URL itself.
-      let site = |missing: &'static str, status: i32| {
-         let asked = &asked;
-         move |url: &str| {
-            asked.lock().unwrap().push(url.to_owned());
-            if url == missing {
-               Err(FetchError::Status {
-                  url: url.to_owned(),
-                  status,
-               })
-            } else {
-               Ok(url.as_bytes().to_vec())
-            }
-         }
-      };
-      let take = || std::mem::take(&mut *asked.lock().unwrap());
-      let stable = Channel::Stable.discord_builds();
-      let prerelease = Channel::Prerelease.discord_builds();
-
-      for channel in Channel::ALL {
-         let url = channel.discord_builds();
-         assert_eq!(
-            discord_builds_with(channel, site("", 404)).unwrap(),
-            url.as_bytes()
-         );
-         assert_eq!(take(), [url]);
-      }
-      // Stable's archive from before it had one.
-      let stable_url: &'static str = "https://assets.sunbird.tools/discord.json";
-      assert_eq!(
-         discord_builds_with(Channel::Stable, site(stable_url, 404)).unwrap(),
-         DISCORD_BUILDS.as_bytes()
-      );
-      assert_eq!(take(), [stable.clone(), DISCORD_BUILDS.to_owned()]);
-      // Only a missing copy falls back, and only on stable.
-      assert!(discord_builds_with(Channel::Stable, site(stable_url, 503)).is_err());
-      assert_eq!(take(), [stable]);
-      let prerelease_url: &'static str = "https://assets.sunbird.tools/prerelease/discord.json";
-      assert!(discord_builds_with(Channel::Prerelease, site(prerelease_url, 404)).is_err());
-      assert_eq!(take(), [prerelease]);
    }
 
    #[test]

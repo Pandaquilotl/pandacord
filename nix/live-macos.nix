@@ -1,4 +1,4 @@
-# Starts the pinned Discord for macOS with Sunbird's loader in a Tart guest, signed into the
+# Starts the pinned Discord for macOS with Pandacord's loader in a Tart guest, signed into the
 # account of plugin-harness's Discord, and runs `plugin-harness live` inside the guest. Discord's
 # own names resolve to the guest itself, where ssh forwards them to a TLS proxy in front of the
 # harness on the builder.
@@ -20,7 +20,7 @@ let
   # 60 sign-ins during its first minute up.
   ssh = "sshpass -p admin ssh -F /dev/null -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o PubkeyAuthentication=no -o ControlMaster=auto -o ControlPath=guest.ssh -o ControlPersist=yes";
 in
-pkgs.runCommand "sunbird-live-macos-aarch64-${version}"
+pkgs.runCommand "pandacord-live-macos-aarch64-${version}"
   {
     nativeBuildInputs = [
       pkgs.brotli
@@ -53,7 +53,7 @@ pkgs.runCommand "sunbird-live-macos-aarch64-${version}"
     cp -r ${plugins}/plugins live/plugins
 
     # nix/live-macos/guests.sh on the builder boots the guest, since no build may.
-    ask=/Users/Shared/sunbird-live/asks/$$-$RANDOM
+    ask=/Users/Shared/pandacord-live/asks/$$-$RANDOM
     mkdir -m 777 $ask
     trap 'touch $ask/done; kill $(jobs -p) 2> /dev/null; ${ssh} -O exit admin@$address 2> /dev/null' EXIT
     echo ${image} > $ask/image

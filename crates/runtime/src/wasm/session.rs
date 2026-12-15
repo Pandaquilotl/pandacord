@@ -517,7 +517,7 @@ impl Clock {
       let running = Arc::new(AtomicUsize::new(0));
       let counted = Arc::clone(&running);
       let ticker = thread::Builder::new()
-         .name("sunbird-wasm-epoch".to_owned())
+         .name("pandacord-wasm-epoch".to_owned())
          .spawn(move || {
             loop {
                if counted.load(Ordering::Acquire) == 0 {
@@ -576,7 +576,7 @@ pub(crate) fn start_exec() -> std::io::Result<()> {
       return Ok(());
    }
    let spawned = thread::Builder::new()
-      .name("sunbird-wasm-exec".to_owned())
+      .name("pandacord-wasm-exec".to_owned())
       .spawn(|| {
          let exec = loop {
             match EXEC.get() {
@@ -796,7 +796,7 @@ fn submit(job: Work) {
       return;
    }
    let Err(err) = thread::Builder::new()
-      .name("sunbird-wasm-io".to_owned())
+      .name("pandacord-wasm-io".to_owned())
       .spawn(serve_pool)
    else {
       return;

@@ -14,11 +14,11 @@
 //! site ships a newer launcher. Discord's own files stay untouched, so its
 //! updates never undo Pandacord. `--uninstall` removes both.
 //!
-//! `--channel <stable|prerelease>`, or `SUNBIRD_CHANNEL`, saves the update
+//! `--channel <stable|prerelease>`, or `PANDACORD_CHANNEL`, saves the update
 //! channel in `launcher.conf` before the download, so an install whose
 //! prerelease won't start can go back to stable without Pandacord's settings.
 //!
-//! `--discord <dir>`, or `SUNBIRD_DISCORD`, starts the Discord Phoenix in
+//! `--discord <dir>`, or `PANDACORD_DISCORD`, starts the Discord Phoenix in
 //! `dir` (an install folder holding `app`, or the folder holding the
 //! executable). Installing saves it in `discord.txt`, which later starts
 //! follow. Without one saved, the launcher looks for Phoenix installs under
@@ -111,14 +111,13 @@ mod windows {
    }
 
    const LAUNCHER_ASSET: &str = if cfg!(target_arch = "aarch64") {
-      "sunbird-windows-aarch64.exe"
+      "pandacord-windows-aarch64.exe"
    } else {
-      "sunbird-windows-x86_64.exe"
+      "pandacord-windows-x86_64.exe"
    };
    /// Pandacord's own site, which serves the runtime and launcher built from
-   /// this tree (`scripts/publish-runtime.py`). Sunbird's site serves a
-   /// runtime that uses Sunbird's folders, so it is never used.
-   /// `runtime::update::LOADER_SITE` names the same place for the runtime.
+   /// this tree (`scripts/publish-runtime.py`).
+   /// `runtime::update::ASSETS` names the same place for the runtime.
    const SITE: &str = "https://xbandaku.github.io/pandacord-runtime";
    /// The environment variable that points the launcher at another site, such
    /// as a local one for testing.
@@ -432,12 +431,12 @@ mod windows {
    }
 
    /// Set for the launcher a self-update starts, so it doesn't update again.
-   const SELF_UPDATED: &str = "SUNBIRD_SELF_UPDATED";
+   const SELF_UPDATED: &str = "PANDACORD_SELF_UPDATED";
    /// Picks the update channel like `--channel`.
-   const CHANNEL_VAR: &str = "SUNBIRD_CHANNEL";
+   const CHANNEL_VAR: &str = "PANDACORD_CHANNEL";
    /// Picks the Discord install like `--discord`. Discord inherits it, so
    /// every restart through the launcher starts the same install.
-   const DISCORD_VAR: &str = "SUNBIRD_DISCORD";
+   const DISCORD_VAR: &str = "PANDACORD_DISCORD";
 
    /// Where the launcher takes Pandacord from, as `crates/runtime/src/update.rs`
    /// names them in `launcher.conf`.
@@ -659,8 +658,8 @@ mod windows {
    }
 
    /// Puts back the shortcuts that are missing and says whether the plugin
-   /// runtime is there. It never downloads one: the site's belongs to the
-   /// old Sunbird folders, not Pandacord's.
+   /// runtime is there. It downloads nothing itself: the next start
+   /// of Discord fetches a missing one.
    fn repair(home: &Path, app: &Path) {
       let launcher = home.join("pandacord.exe");
       let mut notes = Vec::new();
@@ -678,8 +677,8 @@ mod windows {
          notes.push("Plugin runtime: present.".to_owned());
       } else {
          notes.push(format!(
-            "Plugin runtime: missing. Put your built phoenix.dll at {} before you start Discord, \
-             or Pandacord downloads the Sunbird runtime, which does not use Pandacord's folders.",
+            "Plugin runtime: missing. Pandacord downloads it to {} the next time it starts \
+             Discord.",
             dll.display()
          ));
       }
@@ -817,7 +816,7 @@ mod windows {
    }
 
    /// The folder holding Discord's executable: `--discord`'s, saved when this
-   /// run installs Pandacord, else `SUNBIRD_DISCORD`'s, else the saved one
+   /// run installs Pandacord, else `PANDACORD_DISCORD`'s, else the saved one
    /// unless this run installs, else the only Phoenix install found or the
    /// one the user picks, which is saved. With none found, the one the user
    /// installs from the `wanted` channel's pins. `None` when the user closed a
@@ -1168,7 +1167,7 @@ mod windows {
    }
 
    /// Whether a self-update started this launcher, and the channel
-   /// `SUNBIRD_CHANNEL` asks for. Both are removed, so Discord and the
+   /// `PANDACORD_CHANNEL` asks for. Both are removed, so Discord and the
    /// launcher an in-app restart starts don't inherit them: that restart
    /// follows a channel switched in Pandacord's settings since.
    fn take_env() -> (bool, Option<String>) {
@@ -1252,7 +1251,7 @@ mod windows {
       text
    }
 
-   /// Moves a Sunbird install's folder to Pandacord's name the first time the
+   /// Moves an install's folder from its old name to Pandacord's the first time the
    /// launcher runs, so the plugins and settings in it carry over. The old
    /// launcher in it is dropped, and the loader there is replaced by the next
    /// build's, since an old loader still looks for the old data folder.
@@ -1362,14 +1361,14 @@ mod windows {
       let open = running(&exe);
       if !open.is_empty() {
          let dll_name = dll.file_name().unwrap_or_default();
-         let with_sunbird = open.iter().any(|&(_, pid)| has_module(pid, dll_name));
+         let with_pandacord = open.iter().any(|&(_, pid)| has_module(pid, dll_name));
          let restart = if no_runtime {
             ask(
                "Discord is already running.\n\nRestart it without the Pandacord plugin runtime? A \
                 call you are in will end.",
             )
          } else {
-            !with_sunbird
+            !with_pandacord
                && ask(
                   "Discord is already running without Pandacord.\n\nRestart it with Pandacord? A call \
                    you are in will end.",
@@ -1378,7 +1377,7 @@ mod windows {
          finish(open, restart);
          if !restart {
             // Brings the running Discord forward, or leaves it as the user chose.
-            if with_sunbird {
+            if with_pandacord {
                Command::new(&exe).args(&args).current_dir(&app).spawn()?;
             }
             return Ok(());
@@ -1466,7 +1465,7 @@ mod windows {
       };
       let package = &builds[picked].package;
       let version = &package.version;
-      let work = app.with_file_name("app.sunbird-install");
+      let work = app.with_file_name("app.pandacord-install");
       let staged = progress(&format!("Installing Discord {version}"), |progress| {
          crate::install::stage(package, &work, progress)
       });
@@ -1561,10 +1560,10 @@ mod windows {
       // SAFETY: the launcher is single-threaded. Discord and its restart helper
       // inherit these settings with the rest of the environment.
       unsafe {
-         env::set_var("SUNBIRD_RESTART_EXE", launcher);
-         env::set_var("SUNBIRD_RESTART_ARGS", OsString::from_wide(&restart_args));
+         env::set_var("PANDACORD_RESTART_EXE", launcher);
+         env::set_var("PANDACORD_RESTART_ARGS", OsString::from_wide(&restart_args));
          if no_runtime {
-            env::set_var("SUNBIRD_GATE_ONLY", "1");
+            env::set_var("PANDACORD_GATE_ONLY", "1");
          }
       }
    }
@@ -1788,7 +1787,7 @@ mod windows {
    /// has. An older one asks only once, so keeping it after that answer would
    /// never update Pandacord again.
    fn fetches_discord(dll: &Path) -> bool {
-      const MARK: &[u8] = b"sunbird-fetches-discord;";
+      const MARK: &[u8] = b"pandacord-fetches-discord;";
       fs::read(dll).is_ok_and(|bytes| bytes.windows(MARK.len()).any(|window| window == MARK))
    }
 
@@ -2013,16 +2012,16 @@ mod windows {
 
       #[test]
       fn reads_listed_crcs() {
-         const EXE: &str = "sunbird-windows-x86_64.exe";
+         const EXE: &str = "pandacord-windows-x86_64.exe";
          const DLL: &str = "phoenix-windows-x86_64.dll";
          let manifest = "{\n  \"loader\": \"1\",\n  \"loader_crcs\": {\n    \
                          \"phoenix-windows-x86_64.dll\": 169525743\n  },\n  \
-                         \"launcher_crcs\": {\n    \"sunbird-linux.sh\": 7,\n    \
-                         \"sunbird-windows-x86_64.exe\": 3735928559\n  },\n  \"plugins\": {}\n}";
+                         \"launcher_crcs\": {\n    \"pandacord-linux.sh\": 7,\n    \
+                         \"pandacord-windows-x86_64.exe\": 3735928559\n  },\n  \"plugins\": {}\n}";
          assert_eq!(super::listed_crc(manifest, EXE), Some(0xDEAD_BEEF));
          assert_eq!(super::listed_crc(manifest, DLL), Some(169_525_743));
          assert_eq!(super::listed_crc("{\"loader\": \"1\"}", DLL), None);
-         assert_eq!(super::listed_crc("{\"sunbird-windows-x86_64.exe\": \"x\"}", EXE), None);
+         assert_eq!(super::listed_crc("{\"pandacord-windows-x86_64.exe\": \"x\"}", EXE), None);
       }
 
       #[test]
@@ -2055,7 +2054,7 @@ mod windows {
 
       #[test]
       fn replaces_a_file_through_old() {
-         let dir = std::env::temp_dir().join(format!("sunbird-replace-{}", std::process::id()));
+         let dir = std::env::temp_dir().join(format!("pandacord-replace-{}", std::process::id()));
          let _ = std::fs::remove_dir_all(&dir);
          std::fs::create_dir_all(&dir).unwrap();
          let dest = dir.join("pandacord.exe");
@@ -2193,7 +2192,7 @@ mod windows {
       #[test]
       fn allows_https_or_localhost_sites() {
          for ok in [
-            "https://assets.sunbird.tools",
+            "https://xbandaku.github.io/pandacord-runtime",
             "http://127.0.0.1:8765",
             "http://localhost",
             "http://localhost/x",
@@ -2201,7 +2200,7 @@ mod windows {
             assert!(super::site_allowed(ok), "{ok}");
          }
          for bad in [
-            "http://assets.sunbird.tools",
+            "http://xbandaku.github.io",
             "http://localhost.evil.com",
             "http://127.0.0.1.evil.com",
             "ftp://x",

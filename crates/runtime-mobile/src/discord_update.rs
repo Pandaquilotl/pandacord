@@ -1,7 +1,7 @@
 //! Updates Discord itself to a build CI checked against the release the site
 //! serves (`.github/workflows/discord.yml`), which lists it in
 //! `web/discord.json` with each split's SHA-256. Prerelease phones read their
-//! channel's copy instead (`Channel::android_builds`).
+//! channel's copy instead (`Channel::discord_builds`).
 //!
 //! The splits this phone needs come from the tracker the file names, each
 //! checked against its hash, and merge with the site's loader and the
@@ -272,7 +272,7 @@ pub fn check() {
          }
          crate::patches::banners::show_banner(
             "Discord update available".to_owned(),
-            Some(format!("{name}, checked for Sunbird. Tap to update")),
+            Some(format!("{name}, checked for Pandacord. Tap to update")),
             Some("res://ic_mana_puzzle_piece_retry".to_owned()),
             Some(crate::ACCENT),
             // Stays until tapped, since it shows once per build.
@@ -292,10 +292,10 @@ fn newer() -> Result<Option<Build>, String> {
    if cfg!(target_arch = "x86_64") {
       return Ok(None);
    }
-   if !crate::loader::sunbird_signed() {
+   if !crate::loader::pandacord_signed() {
       return Err("signed with another key, so an update signed here cannot replace it".to_owned());
    }
-   let url = phoenix_runtime::update::channel().android_builds();
+   let url = phoenix_runtime::update::channel().discord_builds();
    let body = fetch::get(&url).map_err(|err| err.to_string())?;
    let builds =
       serde_json::from_slice::<Builds>(&body).map_err(|err| format!("discord.json: {err}"))?;
@@ -419,7 +419,7 @@ fn update(build: &Build) -> Result<(), String> {
          })
          .chain(
             [
-               "Download the Sunbird loader",
+               "Download the Pandacord loader",
                "Patch and sign",
                "Open the installer",
             ]
@@ -632,7 +632,7 @@ fn download(build: &Build, name: &str, progress: &mut Progress) -> Result<Vec<u8
    let found = phoenix_runtime::hex(&hash.finalize());
    if found != split.sha256 {
       return Err(format!(
-         "{} differs from the build Sunbird checked",
+         "{} differs from the build Pandacord checked",
          label(name)
       ));
    }

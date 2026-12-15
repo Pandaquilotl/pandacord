@@ -1,5 +1,5 @@
 //! Who set the theme showing, so a plugin stopping takes back only its own,
-//! and the theme files Sunbird's home keeps. The same rules as desktop's
+//! and the theme files Pandacord's home keeps. The same rules as desktop's
 //! `looks`: applying a file saves it for the next start, CSS a plugin passes
 //! lasts until something replaces it, and clearing forgets the saved file.
 
@@ -239,7 +239,7 @@ pub struct Listed {
    pub params:      Vec<Param>,
 }
 
-/// Installed Sunbird stylesheets and JSON manifests.
+/// Installed Pandacord stylesheets and JSON manifests.
 pub fn list() -> Vec<Listed> {
    list_themes(&themes_dir())
       .into_iter()

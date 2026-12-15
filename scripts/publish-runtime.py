@@ -2,7 +2,7 @@
 
 The launcher and the runtime read `version.json`, then download the loader and launcher from
 `plugins/` and check them against the CRC-32s it lists. Serve the folder this writes over https
-(GitHub Pages does) at the address in `SITE` in `crates/inject/src/main.rs` and `LOADER_SITE` in
+(GitHub Pages does) at the address in `SITE` in `crates/inject/src/main.rs` and `ASSETS` in
 `crates/runtime/src/update.rs`.
 
     python scripts/publish-runtime.py --dll phoenix.dll --launcher phoenix-inject.exe --out site
@@ -15,7 +15,7 @@ import zlib
 from pathlib import Path
 
 LOADER_ASSET = "phoenix-windows-x86_64.dll"
-LAUNCHER_ASSET = "sunbird-windows-x86_64.exe"
+LAUNCHER_ASSET = "pandacord-windows-x86_64.exe"
 
 
 def crc32(data: bytes) -> int:
@@ -51,6 +51,11 @@ def main() -> None:
         "plugins": {},
     }
     (args.out / "version.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf8", newline="\n")
+    # Pandacord's plugins come from repositories, so the site lists none of its own.
+    (plugins / "index.json").write_text("[]\n", encoding="utf8", newline="\n")
+    # The Discord builds this runtime is tested with.
+    builds = Path(__file__).resolve().parent.parent / "web" / "discord.json"
+    (args.out / "discord.json").write_bytes(builds.read_bytes())
     (args.out / ".nojekyll").write_text("", encoding="utf8")
     (args.out / "index.html").write_text(
         "<!doctype html><meta charset=utf-8><title>Pandacord runtime</title>"

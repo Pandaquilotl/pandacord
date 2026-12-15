@@ -357,7 +357,7 @@ fn swap(staged: &Path, app: &Path) -> misstep::Result<()> {
       }
       let old = if dest.is_file() {
          let mut old = dest.clone().into_os_string();
-         old.push(".sunbird-old");
+         old.push(".pandacord-old");
          let old = PathBuf::from(old);
          let _ = fs::remove_file(&old);
          fs::rename(&dest, &old)?;
@@ -438,7 +438,7 @@ mod tests {
 
    #[test]
    fn finds_phoenix_installs_only() {
-      let local = std::env::temp_dir().join(format!("sunbird-installs-{}", std::process::id()));
+      let local = std::env::temp_dir().join(format!("pandacord-installs-{}", std::process::id()));
       let official = local.join("DiscordPhoenix").join("app");
       let script = local.join("Programs").join("Discord Phoenix");
       let squirrel = local.join("DiscordCanary");
@@ -509,7 +509,7 @@ mod tests {
 
    #[test]
    fn finds_channel_installs_newest_build() {
-      let local = std::env::temp_dir().join(format!("sunbird-channels-{}", std::process::id()));
+      let local = std::env::temp_dir().join(format!("pandacord-channels-{}", std::process::id()));
       let canary = local.join("DiscordCanary");
       let (old, new) = (canary.join("phoenix-2.0.101209"), canary.join("phoenix-2.0.101223"));
       let electron = canary.join("app-1.0.1413");
@@ -555,7 +555,7 @@ mod tests {
 
    #[test]
    fn swaps_in_a_staged_build() {
-      let root = std::env::temp_dir().join(format!("sunbird-swap-{}", std::process::id()));
+      let root = std::env::temp_dir().join(format!("pandacord-swap-{}", std::process::id()));
       let (staged, app) = (root.join("staged"), root.join("app"));
       fs::create_dir_all(staged.join("modules")).unwrap();
       fs::create_dir_all(&app).unwrap();
@@ -571,13 +571,13 @@ mod tests {
          "added"
       );
       assert_eq!(fs::read_to_string(app.join("kept.txt")).unwrap(), "kept");
-      assert!(!app.join("Discord.exe.sunbird-old").exists());
+      assert!(!app.join("Discord.exe.pandacord-old").exists());
       fs::remove_dir_all(root).unwrap();
    }
 
    #[test]
    fn replaces_a_renamed_client() {
-      let root = std::env::temp_dir().join(format!("sunbird-rename-{}", std::process::id()));
+      let root = std::env::temp_dir().join(format!("pandacord-rename-{}", std::process::id()));
       let (home, app) = (root.join("home"), root.join("app"));
       let staged = home.join("discord").join("99.0.0.0");
       fs::create_dir_all(&staged).unwrap();
@@ -610,7 +610,7 @@ mod tests {
 
    #[test]
    fn manual_build_bypasses_downgrade_guard() {
-      let root = std::env::temp_dir().join(format!("sunbird-manual-{}", std::process::id()));
+      let root = std::env::temp_dir().join(format!("pandacord-manual-{}", std::process::id()));
       let (home, app) = (root.join("home"), root.join("app"));
       let staged = home.join("discord").join(MANUAL);
       fs::create_dir_all(&staged).unwrap();

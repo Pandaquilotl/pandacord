@@ -1,5 +1,5 @@
 //! `web/discord.json`'s pin for this OS (`distros["<os>-<arch>"]`): the
-//! Discord build this Sunbird release is tested with, and `previous`, the
+//! Discord build this Pandacord release is tested with, and `previous`, the
 //! build that pin replaced. The check workflow runs `sigscan check` on both,
 //! so on any other build some features may be off. Each update channel's
 //! build publishes its own copy beside its `version.json`
@@ -36,13 +36,13 @@ const OS: &str = if cfg!(windows) {
 } else {
    "linux"
 };
-/// This Sunbird's release.
-pub const SUNBIRD: &str = env!("CARGO_PKG_VERSION");
-/// Points the pins at a server on this machine for testing, as `SUNBIRD_SITE`
+/// This Pandacord's release.
+pub const PANDACORD: &str = env!("CARGO_PKG_VERSION");
+/// Points the pins at a server on this machine for testing, as `PANDACORD_SITE`
 /// does for the launchers. A `{channel}` in it is replaced by the channel's
 /// name, so a test can serve each channel its own pins; without one, every
 /// channel reads the same file.
-const LOCAL_BUILDS: &str = "SUNBIRD_DISCORD_BUILDS";
+const LOCAL_BUILDS: &str = "PANDACORD_DISCORD_BUILDS";
 
 #[derive(serde::Deserialize)]
 struct Builds {
@@ -99,7 +99,7 @@ impl Pins {
       })
    }
 
-   /// The builds this Sunbird is tested with, newest first.
+   /// The builds this Pandacord is tested with, newest first.
    pub fn tested(&self) -> Vec<&str> {
       let mut tested = Vec::new();
       if let Some(pin) = &self.pin {
@@ -129,7 +129,7 @@ impl Pins {
             .any(|version| parts(version) == installed)
    }
 
-   /// The Updater tab's line on `installed` and the builds Sunbird is tested
+   /// The Updater tab's line on `installed` and the builds Pandacord is tested
    /// with, empty when `discord.json` pins nothing for this OS.
    pub fn summary(&self, installed: Option<&str>) -> String {
       let tested = self.tested();
@@ -145,18 +145,18 @@ impl Pins {
       };
       match installed {
          Some(installed) if self.is_tested(installed) => {
-            format!("Discord {installed} is installed, a build Sunbird {SUNBIRD} is tested with.")
+            format!("Discord {installed} is installed, a build Pandacord {PANDACORD} is tested with.")
          },
          Some(installed) => {
             let kept = phoenix_runtime::update::kept_loader().map_or_else(String::new, |kept| {
-               format!(" Sunbird runs its {} loader on it.", kept.release)
+               format!(" Pandacord runs its {} loader on it.", kept.release)
             });
             format!(
-               "Discord {installed} is installed. Sunbird {SUNBIRD} is tested with {list}, so \
+               "Discord {installed} is installed. Pandacord {PANDACORD} is tested with {list}, so \
                 some features may be off.{kept}"
             )
          },
-         None => format!("Sunbird {SUNBIRD} is tested with Discord {list}."),
+         None => format!("Pandacord {PANDACORD} is tested with Discord {list}."),
       }
    }
 }
@@ -204,7 +204,7 @@ pub fn should_prompt(last: Option<&str>, pinned: &str) -> bool {
    last.and_then(parts).is_none_or(|last| pinned > last)
 }
 
-/// True once per pinned build for `record`, a file in Sunbird's home holding
+/// True once per pinned build for `record`, a file in Pandacord's home holding
 /// the last pin shown. It is written first, so a failure past this never
 /// asks on every start.
 pub fn once_per_pin(record: &str, pinned: &str) -> bool {
@@ -305,7 +305,7 @@ mod tests {
       let pins = pins(Some("0.1.0.2498"));
       assert_eq!(
          pins.summary(Some("0.1.0.2498")),
-         format!("Discord 0.1.0.2498 is installed, a build Sunbird {SUNBIRD} is tested with.")
+         format!("Discord 0.1.0.2498 is installed, a build Pandacord {PANDACORD} is tested with.")
       );
       assert!(
          pins
@@ -314,7 +314,7 @@ mod tests {
       );
       assert_eq!(
          pins.summary(None),
-         format!("Sunbird {SUNBIRD} is tested with Discord 2.0.100825 and 0.1.0.2498.")
+         format!("Pandacord {PANDACORD} is tested with Discord 2.0.100825 and 0.1.0.2498.")
       );
       assert_eq!(Pins::default().summary(None), "");
    }

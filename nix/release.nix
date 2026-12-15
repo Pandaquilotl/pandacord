@@ -32,11 +32,11 @@ let
   date = commit.lastModifiedDate;
   part = start: length: builtins.substring start length date;
   stamp = {
-    SUNBIRD_VERSION = "${part 0 4}.${part 4 2}.${part 6 2}.${part 8 4}-${
+    PANDACORD_VERSION = "${part 0 4}.${part 4 2}.${part 6 2}.${part 8 4}-${
       builtins.substring 0 9 commit.rev
     }";
   }
-  // lib.optionalAttrs prerelease { SUNBIRD_PRERELEASE = toString commit.lastModified; };
+  // lib.optionalAttrs prerelease { PANDACORD_PRERELEASE = toString commit.lastModified; };
 
   release =
     craneLib: args: install:
@@ -72,7 +72,7 @@ let
           cargo.common
           // cargo.ndk target clangTarget
           // {
-            pname = "sunbird-android-${abi}";
+            pname = "pandacord-android-${abi}";
             cargoExtraArgs = "--locked --target ${target} -p phoenix-loader";
             # `cargo ndk --link-builtins`.
             preConfigure = ''
@@ -97,13 +97,13 @@ let
         cargo.common
         // cargo.windows arch cargo.crtStatic
         // {
-          pname = "sunbird-windows-${arch}";
+          pname = "pandacord-windows-${arch}";
           cargoExtraArgs = "--locked ${members.flags cargo.windowsApps}";
         }
       )
       ''
         install -Dm644 ${dir}/phoenix.dll $out/phoenix-windows-${arch}.dll
-        install -Dm755 ${dir}/phoenix-inject.exe $out/sunbird-windows-${arch}.exe
+        install -Dm755 ${dir}/phoenix-inject.exe $out/pandacord-windows-${arch}.exe
       '';
 
   # Linked against glibc 2.35, Ubuntu 22.04's, so the loader starts anywhere Discord's AppImage does.
@@ -142,7 +142,7 @@ let
       {
         inherit (cargo.common) src version;
         cargoVendorDir = cargo.vendor craneLib;
-        pname = "sunbird-linux-${arch}";
+        pname = "pandacord-linux-${arch}";
         strictDeps = true;
         # sunhook-sys compiles with `clang` by name, and zig links.
         nativeBuildInputs = [
@@ -189,21 +189,21 @@ let
   steppingStone =
     abi: hash:
     pkgs.fetchurl {
-      url = "https://github.com/sunbird-tools/sunbird/releases/download/v0.5.1/libphoenix-${abi}.so";
+      url = "https://github.com/xBandaku/pandacord/releases/download/v0.5.1/libphoenix-${abi}.so";
       inherit hash;
     };
 
   committed = lib.fileset.toSource {
     root = ../.;
     fileset = lib.fileset.unions [
-      ../scripts/sunbird-linux.sh
-      ../scripts/sunbird-macos.sh
+      ../scripts/pandacord-linux.sh
+      ../scripts/pandacord-macos.sh
       ../scripts/install-discord.sh
       (lib.fileset.fileFilter (file: lib.hasPrefix "frida-" file.name) ../web/plugins)
     ];
   };
 
-  natives = pkgs.runCommand "sunbird-site-natives" { } ''
+  natives = pkgs.runCommand "pandacord-site-natives" { } ''
     mkdir $out
     cp ${committed}/scripts/* ${committed}/web/plugins/frida-* $out/
     ${lib.concatMapStrings (part: "cp ${part}/* $out/\n") (
@@ -218,7 +218,7 @@ let
     cp ${steppingStone "armv7" "sha256-zF87o8oHdmEAGUA32FpBUT0opbu7eVZHQxnFOYh6fZg="} $out/libphoenix-armv7.so
     ${lib.optionalString prerelease ''
       # The Windows launcher updates itself only from the latest release, which is always stable.
-      rm $out/sunbird-windows-*.exe
+      rm $out/pandacord-windows-*.exe
     ''}
   '';
 
@@ -233,7 +233,7 @@ let
         release: entries:
         let
           archive = pkgs.fetchurl {
-            url = "https://github.com/sunbird-tools/sunbird/releases/download/${release}/site.tar.gz";
+            url = "https://github.com/xBandaku/pandacord/releases/download/${release}/site.tar.gz";
             inherit (lib.head entries) sha256;
           };
         in
@@ -247,13 +247,13 @@ let
           cp work/${release}/plugins/* work/${release}/version.json $out/${release}/
         '';
     in
-    pkgs.runCommand "sunbird-old-loaders" { } (
+    pkgs.runCommand "pandacord-old-loaders" { } (
       "mkdir $out\n" + lib.concatStrings (lib.mapAttrsToList unpack releases)
     );
 
   site = packages.plugins.override { inherit natives loaders; };
 in
-pkgs.runCommand "sunbird-site${lib.optionalString prerelease "-prerelease"}"
+pkgs.runCommand "pandacord-site${lib.optionalString prerelease "-prerelease"}"
   {
     nativeBuildInputs = [ pkgs.gnutar ];
     passthru = {
@@ -273,7 +273,7 @@ pkgs.runCommand "sunbird-site${lib.optionalString prerelease "-prerelease"}"
       # Google Safe Browsing flagged the whole site for serving the unsigned launchers, so they ship as
       # release assets, with the Linux loaders, whose release URLs never change bytes for Nix fetches.
       mkdir $out/assets
-      mv web/plugins/sunbird-windows-*.exe $out/assets/
+      mv web/plugins/pandacord-windows-*.exe $out/assets/
       cp web/plugins/libphoenix-linux-*.so $out/assets/
     ''}
     tar --sort=name --mtime=@${toString commit.lastModified} --owner=0 --group=0 --numeric-owner \

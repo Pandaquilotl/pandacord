@@ -121,10 +121,10 @@ pub fn main_sections(plugins: &[PluginInfo]) -> Vec<Tree> {
       .collect()
 }
 
-/// One card for what can update: Sunbird and its plugins, and on Android
+/// One card for what can update: Pandacord and its plugins, and on Android
 /// Discord itself.
 fn updates_section() -> Option<Tree> {
-   let mut items = sunbird_item().into_iter().collect::<Vec<_>>();
+   let mut items = pandacord_item().into_iter().collect::<Vec<_>>();
    if let Some(discord) = discord_item() {
       if !items.is_empty() {
          items.push(divider());
@@ -139,7 +139,7 @@ fn updates_section() -> Option<Tree> {
    Some(column(0.0, vec![header, card(items)]))
 }
 
-fn sunbird_item() -> Option<Tree> {
+fn pandacord_item() -> Option<Tree> {
    let found = phoenix_runtime::update::found();
    let status = phoenix_runtime::update::status();
    let busy = phoenix_runtime::update::busy();
@@ -150,7 +150,7 @@ fn sunbird_item() -> Option<Tree> {
       return Some(column(12.0, vec![
          heading(
             badge(Color::Muted.argb(), 44.0, ICON_RELOAD),
-            "Sunbird",
+            "Pandacord",
             phoenix_runtime::update::VERSION,
             None,
          ),
@@ -159,7 +159,7 @@ fn sunbird_item() -> Option<Tree> {
    };
    let title = update.loader.as_ref().map_or_else(
       || "Plugin updates".to_owned(),
-      |version| format!("Sunbird {version}"),
+      |version| format!("Pandacord {version}"),
    );
    // The IPA is signed, so iOS takes a new loader only from a reinstall.
    let reinstall = cfg!(target_os = "ios") && update.loader.is_some();
@@ -221,7 +221,7 @@ fn channel_section() -> Option<Tree> {
    let chosen = update::channel();
    let subtitle = match (chosen, Channel::of_build()) {
       (Channel::Stable, Channel::Stable) => {
-         "Get Sunbird builds from the prerelease branch before they reach a release. They can \
+         "Get Pandacord builds from the prerelease branch before they reach a release. They can \
           break, and switching back is one tap."
       },
       (Channel::Prerelease, Channel::Prerelease) => {
@@ -268,7 +268,7 @@ fn discord_item() -> Option<Tree> {
             (
                format!("Discord {}", build.version_name),
                format!(
-                  "Checked for Sunbird \u{00B7} {} MB",
+                  "Checked for Pandacord \u{00B7} {} MB",
                   crate::discord_update::download_size(&build) >> 20
                ),
                None,
@@ -466,6 +466,6 @@ pub fn install_sections(
       line.set(Prop::LINE_HEIGHT, Some(Value::F64(18.0)));
       sections.push(section("", vec![line]));
    }
-   sections.push(section("From Sunbird", listed_rows(plugins, installing, hide_installed)));
+   sections.push(section("From Pandacord", listed_rows(plugins, installing, hide_installed)));
    sections
 }

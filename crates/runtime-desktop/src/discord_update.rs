@@ -4,7 +4,7 @@
 //! unpacked beside Discord, and the launcher puts it in place on the next
 //! start: on Windows into Discord's folder (`crates/inject/src/discord.rs`), on
 //! Linux in place of the folder `scripts/install-discord.sh` made
-//! (`scripts/sunbird-linux.sh`), the only Linux install that can be updated in
+//! (`scripts/pandacord-linux.sh`), the only Linux install that can be updated in
 //! place. The launchers keep their loader while Discord is older than the pin,
 //! so with updates on a start downloads the pin by itself
 //! ([`offer_on_start`]), an in-app loader update stages it first
@@ -205,7 +205,7 @@ pub enum State {
 /// pin. An older loader asks only once, so a launcher holding it after that
 /// answer would never update Pandacord again.
 #[used]
-static FETCHES_DISCORD: &str = "sunbird-fetches-discord;";
+static FETCHES_DISCORD: &str = "pandacord-fetches-discord;";
 
 static STATE: Mutex<State> = Mutex::new(State::Unchecked);
 static MANIFESTS: Mutex<ManifestState> = Mutex::new(ManifestState::Unchecked);
@@ -996,7 +996,7 @@ pub fn describe(state: &State) -> (String, Option<f32>) {
          (
             format!(
                "{summary} Pandacord updates Discord when it was installed with `curl -fsSL \
-                https://assets.sunbird.tools/plugins/install-discord.sh | sh`. An AppImage \
+                https://xbandaku.github.io/pandacord-runtime/plugins/install-discord.sh | sh`. An AppImage \
                 can't be updated in place."
             )
             .trim_start()

@@ -33,7 +33,7 @@ interface Packed {
   manifest: { description: string; version?: string; warning?: string; unlisted?: boolean; platform?: Phoenix.Manifest['platform'] };
 }
 
-// web/discord.json's `loaders`, a Discord build that this Sunbird no longer runs on mapped to the last release
+// web/discord.json's `loaders`, a Discord build that this Pandacord no longer runs on mapped to the last release
 // that did (and the sha256 of its site.tar.gz, for nix/release.nix to fetch), as version.json's `discord_loaders`: the build's release, that release's loader version, and the CRC-32
 // of each desktop loader in it by platform (`linux-x86_64`, `macos-arm64`, `windows-x86_64`). The loaders come from
 // the release's site.tar.gz, which scripts/old-loaders.sh unpacks into web/loaders/<release>/ for the site to serve
@@ -170,7 +170,7 @@ if (existsSync(so)) {
   const loader_crcs = Object.fromEntries(loaders.map((name) => [name, crc32(readFileSync(`${out}${name}`))]));
   // The desktop launchers compare these with their own copy and replace themselves before starting Discord.
   const launcher_crcs = Object.fromEntries(
-    ['sunbird-linux.sh', 'sunbird-macos.sh', 'sunbird-windows-x86_64.exe', 'sunbird-windows-aarch64.exe']
+    ['pandacord-linux.sh', 'pandacord-macos.sh', 'pandacord-windows-x86_64.exe', 'pandacord-windows-aarch64.exe']
       .filter((name) => existsSync(`${out}${name}`))
       .map((name) => [name, crc32(readFileSync(`${out}${name}`))]),
   );

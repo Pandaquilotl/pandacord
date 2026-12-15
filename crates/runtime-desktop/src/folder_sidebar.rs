@@ -381,7 +381,7 @@ pub unsafe fn column(
 
 fn build(drawn: Vec<RawAnyElement>) -> Option<RawDiv> {
    let mut column = gpui::v_stack(0.0)?;
-   if !modal::set_div_id(&mut column, "sunbird-folder-sidebar") {
+   if !modal::set_div_id(&mut column, "pandacord-folder-sidebar") {
       return None;
    }
    gpui::style_div(&mut column, |s| {

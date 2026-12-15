@@ -254,9 +254,9 @@ mod tests {
 
    #[test]
    fn installs_where_the_launcher_finds_discord() {
-      let local = std::env::temp_dir().join(format!("sunbird-install-{}", std::process::id()));
+      let local = std::env::temp_dir().join(format!("pandacord-install-{}", std::process::id()));
       let app = local.join(r"DiscordPhoenix\app");
-      let work = local.join(r"DiscordPhoenix\app.sunbird-install");
+      let work = local.join(r"DiscordPhoenix\app.pandacord-install");
       let staged = work.join("app");
       fs::create_dir_all(&staged).unwrap();
       fs::write(staged.join("DiscordDevelopment.exe"), "new").unwrap();

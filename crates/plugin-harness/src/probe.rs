@@ -1,4 +1,4 @@
-//! Checks a running client through its debug shell: that Sunbird's hooks
+//! Checks a running client through its debug shell: that Pandacord's hooks
 //! landed, that its plugins started, and that the rows of its cache the
 //! plugins read still parse as the rows the harness's Discord writes.
 //!
@@ -105,7 +105,7 @@ pub fn ask(shell: &str, token: &str, method: &str, path: &str, body: &[u8]) -> R
    stream.set_read_timeout(Some(WAIT)).map_err(failed)?;
    write!(
       stream,
-      "{method} {path} HTTP/1.1\r\nHost: {shell}\r\nX-Sunbird-Token: {token}\r\nContent-Length: \
+      "{method} {path} HTTP/1.1\r\nHost: {shell}\r\nX-Pandacord-Token: {token}\r\nContent-Length: \
        {}\r\nConnection: close\r\n\r\n",
       body.len()
    )

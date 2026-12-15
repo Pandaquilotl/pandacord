@@ -92,11 +92,11 @@ static NOTICE: Mutex<Option<Notice>> = Mutex::new(None);
 pub(super) fn report(result: Result<String, String>) {
    let notice = match result {
       Ok(done) => {
-         log::info!("sunbird themes: {done}");
+         log::info!("pandacord themes: {done}");
          Notice::Done(done)
       },
       Err(err) => {
-         log::warn!("sunbird themes: {err}");
+         log::warn!("pandacord themes: {err}");
          phoenix_ui_desktop::toast(&err);
          Notice::Failed(err)
       },
@@ -835,25 +835,25 @@ fn toolbar(b: &Builder, supported: bool) -> RawDiv {
    let mut actions = b.h_row(6.0, false);
    for (id, label, variant, action) in [
       (
-         "sunbird-theme-browse",
+         "pandacord-theme-browse",
          "Browse",
          BtnVariant::Primary,
          Action::ToggleThemeBrowser,
       ),
       (
-         "sunbird-theme-import-file",
+         "pandacord-theme-import-file",
          "+ File",
          BtnVariant::Secondary,
          Action::ImportThemeFile,
       ),
       (
-         "sunbird-theme-import-url",
+         "pandacord-theme-import-url",
          "+ URL",
          BtnVariant::Secondary,
          Action::ImportThemeUrl,
       ),
       (
-         "sunbird-theme-folder",
+         "pandacord-theme-folder",
          "Open Folder",
          BtnVariant::Secondary,
          Action::OpenThemesFolder,
@@ -926,7 +926,7 @@ fn card(b: &Builder, theme: ThemeFile, active: Option<&str>, supported: bool) ->
       controls = b.push_div(
          controls,
          b.switch_row(
-            &format!("sunbird-theme-{}", theme.file),
+            &format!("pandacord-theme-{}", theme.file),
             "",
             None,
             active == Some(theme.file.as_str()),

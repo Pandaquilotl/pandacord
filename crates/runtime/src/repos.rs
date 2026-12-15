@@ -8,7 +8,7 @@
 //! `sha256` the download must match. `owner/repo` stands for that GitHub
 //! repo's latest release `external.json`.
 //!
-//! `repos.json` in Sunbird's home lists the repositories, and
+//! `repos.json` in Pandacord's home lists the repositories, and
 //! `plugin-sources.json` the repository each installed plugin came from, so
 //! its updates come from there and never from the official site.
 
@@ -69,7 +69,7 @@ pub enum RepoError {
    /// URL.
    #[error("{0}")]
    Fetch(String),
-   #[error("{0} lists no plugins Sunbird can install")]
+   #[error("{0} lists no plugins Pandacord can install")]
    Empty(String),
    #[error("the runtime has not started")]
    NotStarted,
@@ -300,7 +300,7 @@ fn io_error(path: &Path) -> impl FnOnce(io::Error) -> RepoError + '_ {
    }
 }
 
-/// A JSON file in Sunbird's home, or `T`'s default when it is missing or
+/// A JSON file in Pandacord's home, or `T`'s default when it is missing or
 /// does not parse.
 fn read_json<T: serde::de::DeserializeOwned + Default>(path: &Path) -> T {
    match std::fs::read(path) {
@@ -673,7 +673,7 @@ pub(crate) fn updates(installed: &[(String, String)]) -> Vec<Newer> {
 mod tests {
    use super::*;
 
-   const INDEX: &str = "https://example.com/sunbird/index.json";
+   const INDEX: &str = "https://example.com/pandacord/index.json";
 
    #[test]
    fn calls_only_the_shipped_defaults_built_in() {
@@ -762,13 +762,13 @@ mod tests {
       assert_eq!(
          listed[0].download,
          Some(Download {
-            url:    "https://example.com/sunbird/translate.js".to_owned(),
+            url:    "https://example.com/pandacord/translate.js".to_owned(),
             sha256: None,
          })
       );
       assert_eq!(
          listed[1].download.as_ref().unwrap().url,
-         "https://example.com/sunbird/shader.wasm"
+         "https://example.com/pandacord/shader.wasm"
       );
 
       let hash = "AB".repeat(32);
@@ -781,7 +781,7 @@ mod tests {
       assert_eq!(
          listed[0].download,
          Some(Download {
-            url:    "https://example.com/sunbird/dist/pin.wasm?raw=1".to_owned(),
+            url:    "https://example.com/pandacord/dist/pin.wasm?raw=1".to_owned(),
             sha256: Some(hash.to_ascii_lowercase()),
          })
       );
@@ -817,7 +817,7 @@ mod tests {
    #[test]
    fn keeps_lists_and_sources_on_disk() {
       let dir = std::env::temp_dir().join(format!(
-         "sunbird-repos-{}-{}",
+         "pandacord-repos-{}-{}",
          std::process::id(),
          std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)

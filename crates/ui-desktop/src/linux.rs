@@ -40,7 +40,7 @@ use crate::{
 /// The servers known to update a notification in place with the `value`
 /// hint: dunst and swaync draw it as a bar, Plasma (6.7) shows only the
 /// changing status text. GNOME Shell ignores the hint, and the rest are
-/// unknown, so they get Sunbird's own bar instead.
+/// unknown, so they get Pandacord's own bar instead.
 const PROGRESS_SERVERS: [&str; 3] = ["Plasma", "dunst", "swaync"];
 
 /// A shown notification: its id on the server, and the `notify-send` still
@@ -98,7 +98,7 @@ fn notify_caps() -> NotifyCaps {
          .iter()
          .all(|flag| help.contains(flag))
       {
-         log::info!("notifications: notify-send has no buttons or ids, Sunbird's pages show them");
+         log::info!("notifications: notify-send has no buttons or ids, Pandacord's pages show them");
          return NotifyCaps::default();
       }
       let call = |method: &str| {
@@ -134,7 +134,7 @@ fn notify_caps() -> NotifyCaps {
 /// `notify-send` with `flags`, in place of `tag`'s notification if it shows.
 fn notify_send(tag: &str, flags: Vec<String>, title: &str, body: &str) -> Command {
    let mut send = Command::new("notify-send");
-   send.args(["--app-name=Sunbird", "--print-id"]).args(flags);
+   send.args(["--app-name=Pandacord", "--print-id"]).args(flags);
    if let Some(id) = replace(tag) {
       send.arg(format!("--replace-id={id}"));
    }
@@ -168,7 +168,7 @@ fn ask(ask: &Ask<'_>) -> bool {
    let tag = ask.tag.to_owned();
    let held = Arc::clone(&waiting);
    thread::Builder::new()
-      .name("sunbird-ask".to_owned())
+      .name("pandacord-ask".to_owned())
       .spawn(move || {
          let mut lines = BufReader::new(stdout).lines().map_while(Result::ok);
          if let Some(id) = lines.next().and_then(|line| line.trim().parse().ok()) {
@@ -231,8 +231,8 @@ try:
 except (ValueError, ImportError):
     gi.require_version("AppIndicator3", "0.1")
     from gi.repository import AppIndicator3 as AI
-tray = AI.Indicator.new("sunbird", sys.argv[1], AI.IndicatorCategory.APPLICATION_STATUS)
-tray.set_title("Sunbird")
+tray = AI.Indicator.new("pandacord", sys.argv[1], AI.IndicatorCategory.APPLICATION_STATUS)
+tray.set_title("Pandacord")
 menu = Gtk.Menu()
 for at, label in enumerate(sys.argv[2:]):
     item = Gtk.MenuItem(label=label) if label else Gtk.SeparatorMenuItem()
@@ -271,7 +271,7 @@ fn spawn_reaped(command: &mut Command) -> Result<(), Error> {
       }
    })?;
    let _ = thread::Builder::new()
-      .name("sunbird-reap".to_owned())
+      .name("pandacord-reap".to_owned())
       .spawn(move || child.wait());
    Ok(())
 }
@@ -296,13 +296,13 @@ fn data_home() -> Option<PathBuf> {
       .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")))
 }
 
-/// `$XDG_CONFIG_HOME/autostart/sunbird.desktop`, or under `~/.config`.
+/// `$XDG_CONFIG_HOME/autostart/pandacord.desktop`, or under `~/.config`.
 fn autostart_entry() -> Option<PathBuf> {
    env::var_os("XDG_CONFIG_HOME")
       .filter(|dir| !dir.is_empty())
       .map(PathBuf::from)
       .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
-      .map(|config| config.join("autostart/sunbird.desktop"))
+      .map(|config| config.join("autostart/pandacord.desktop"))
 }
 
 const fn platform(message: String) -> Error {
@@ -324,7 +324,7 @@ impl DesktopHost for Host {
       .or_else(|| dialog("kdialog", &["--title", title, "--sorry", body]));
       if shown.is_none() {
          let _ = dialog("notify-send", &[
-            "--app-name=Sunbird",
+            "--app-name=Pandacord",
             "--urgency=critical",
             "--",
             title,
@@ -346,12 +346,12 @@ impl DesktopHost for Host {
       .unwrap_or(false)
    }
 
-   /// `SUNBIRD` names a launcher a distribution package installed.
+   /// `PANDACORD` names a launcher a distribution package installed.
    fn launcher() -> Option<PathBuf> {
-      env::var_os("SUNBIRD")
+      env::var_os("PANDACORD")
          .map(PathBuf::from)
          .into_iter()
-         .chain(data_home().map(|home| home.join("sunbird/sunbird")))
+         .chain(data_home().map(|home| home.join("pandacord/pandacord")))
          .find(|launcher| launcher.is_file())
    }
 
@@ -366,12 +366,12 @@ impl DesktopHost for Host {
          };
       }
       let launcher = Self::launcher()
-         .ok_or_else(|| platform("the Sunbird launcher is not installed".to_owned()))?;
-      // `sunbird-linux.sh` refuses homes with spaces or quotes, so the path
+         .ok_or_else(|| platform("the Pandacord launcher is not installed".to_owned()))?;
+      // `pandacord-linux.sh` refuses homes with spaces or quotes, so the path
       // needs no escaping inside the quotes.
       let text = format!(
-         "[Desktop Entry]\nType=Application\nName=Sunbird\nComment=Discord with \
-          Sunbird\nExec=\"{}\"\nIcon=discord\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
+         "[Desktop Entry]\nType=Application\nName=Pandacord\nComment=Discord with \
+          Pandacord\nExec=\"{}\"\nIcon=discord\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
          launcher.display()
       );
       if let Some(dir) = entry.parent() {
@@ -434,7 +434,7 @@ impl DesktopHost for Host {
 
    fn notify(title: &str, body: &str) {
       let mut send = Command::new("notify-send");
-      send.args(["--app-name=Sunbird", "--", title, body]);
+      send.args(["--app-name=Pandacord", "--", title, body]);
       if let Err(err) = spawn_reaped(&mut send) {
          log::debug!("notify: {err}");
       }
@@ -456,23 +456,23 @@ impl DesktopHost for Host {
       static STARTED: Once = Once::new();
       STARTED.call_once(|| {
          if let Err(err) = start_indicator() {
-            log::info!("tray: {err}, press Ctrl+Shift+X in Discord for Sunbird DevTools");
+            log::info!("tray: {err}, press Ctrl+Shift+X in Discord for Pandacord DevTools");
          }
       });
    }
 }
 
-/// Sunbird's tray icon, written beside the launcher in
-/// `$XDG_DATA_HOME/sunbird`. Its file name is what the tray host looks up:
+/// Pandacord's tray icon, written beside the launcher in
+/// `$XDG_DATA_HOME/pandacord`. Its file name is what the tray host looks up:
 /// Plasma draws Discord's app icon for anything named `com.discord.libdiscord`,
 /// whatever the file holds.
-const TRAY_ICON: &[u8] = include_bytes!("tools.sunbird.Sunbird.png");
+const TRAY_ICON: &[u8] = include_bytes!("io.github.xbandaku.Pandacord.png");
 
-/// Sunbird's own icon, else Discord's from its `AppImage` or package, else
+/// Pandacord's own icon, else Discord's from its `AppImage` or package, else
 /// Discord's icon name.
 fn icon() -> String {
-   if let Some(dir) = data_home().map(|data| data.join("sunbird")) {
-      let png = dir.join("tools.sunbird.Sunbird.png");
+   if let Some(dir) = data_home().map(|data| data.join("pandacord")) {
+      let png = dir.join("io.github.xbandaku.Pandacord.png");
       let current = std::fs::read(&png).is_ok_and(|bytes| bytes == TRAY_ICON);
       let written = if current {
          Ok(())
@@ -526,7 +526,7 @@ fn start_indicator() -> Result<(), Error> {
       });
    };
    thread::Builder::new()
-      .name("sunbird-tray".to_owned())
+      .name("pandacord-tray".to_owned())
       .spawn(move || {
          for line in BufReader::new(stdout).lines().map_while(Result::ok) {
             if let Some(action) = line
@@ -542,7 +542,7 @@ fn start_indicator() -> Result<(), Error> {
          if child.wait().is_ok_and(|status| !status.success()) {
             log::info!(
                "tray: needs python3 with GTK 3 and AppIndicator bindings; press Ctrl+Shift+X in \
-                Discord for Sunbird DevTools"
+                Discord for Pandacord DevTools"
             );
          }
       })
