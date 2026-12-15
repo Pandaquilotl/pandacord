@@ -140,7 +140,21 @@ fn read_index() -> Result<Vec<Entry>, String> {
    if bytes.len() > MAX_INDEX_BYTES {
       return Err("Ultracord's theme list is larger than expected, so it was not read".to_owned());
    }
-   serde_json::from_slice(&bytes).map_err(|err| format!("Reading Ultracord's theme list: {err}"))
+   parse_index(&bytes)
+}
+
+/// The themes `bytes` lists. An entry of the wrong shape costs only itself.
+fn parse_index(bytes: &[u8]) -> Result<Vec<Entry>, String> {
+   let entries = serde_json::from_slice::<Vec<serde_json::Value>>(bytes)
+      .map_err(|err| format!("Reading Ultracord's theme list: {err}"))?;
+   Ok(entries
+      .into_iter()
+      .filter_map(|entry| {
+         serde_json::from_value(entry)
+            .inspect_err(|err| log::warn!("pandacord theme browser: left out a theme: {err}"))
+            .ok()
+      })
+      .collect())
 }
 
 /// Downloads and imports the listed theme `name`, then reports how it went on
@@ -168,9 +182,42 @@ fn install_entry(entry: &Entry) -> Result<String, String> {
          MAX_THEME_BYTES / 1024
       ));
    }
-   let bytes = themes::fetch_https(&entry.url)?;
-   verify(&bytes, &entry.sha256)?;
-   themes::save(&entry.url, &bytes)
+   let (bytes, url) =
+      fetch_current(entry, |entry| themes::fetch_https(&entry.url), || relist(&entry.name))?;
+   themes::save(&url, &bytes)
+}
+
+/// `entry`'s file and its URL, through `get`.
+///
+/// The list is read once, so a theme updated since then no longer matches it.
+/// On a mismatch `relist` reads the list again, and its entry counts when it
+/// names another checksum to check.
+fn fetch_current(
+   entry: &Entry,
+   get: impl Fn(&Entry) -> Result<Vec<u8>, String>,
+   relist: impl FnOnce() -> Option<Entry>,
+) -> Result<(Vec<u8>, String), String> {
+   let bytes = get(entry)?;
+   let Err(err) = verify(&bytes, &entry.sha256) else {
+      return Ok((bytes, entry.url.clone()));
+   };
+   let current = relist()
+      .filter(|current| current.sha256 != entry.sha256)
+      .ok_or(err)?;
+   let bytes = get(&current)?;
+   verify(&bytes, &current.sha256)?;
+   Ok((bytes, current.url))
+}
+
+/// Reads the list again, for the tab too, and returns its theme `name`.
+fn relist(name: &str) -> Option<Entry> {
+   let entries = read_index()
+      .inspect_err(|err| log::warn!("pandacord theme browser: {err}"))
+      .ok()?;
+   let found = entries.iter().find(|entry| entry.name == name).cloned();
+   *LISTING.lock().unwrap_or_else(PoisonError::into_inner) = Listing::Ready(entries);
+   crate::settings::refresh();
+   found
 }
 
 /// Refuses a download that is not the file the index describes, so a changed or
@@ -343,6 +390,37 @@ mod tests {
       assert_eq!(entries[0].title(), "Synthwave");
       assert_eq!(entries[0].tags, ["retro", "animated"]);
       assert_eq!(entries[0].file(), "synthwave.theme.css");
+   }
+
+   #[test]
+   fn an_entry_of_the_wrong_shape_leaves_the_others() {
+      let body = br#"[{"name": "good", "url": "https://a.test/good.theme.css"}, {"name": "no-url"},
+         {"name": "odd", "url": "https://a.test/odd.theme.css", "size": "big"}, 7]"#;
+      let entries = parse_index(body).unwrap();
+      assert_eq!(entries.len(), 1);
+      assert_eq!(entries[0].name, "good");
+      assert!(parse_index(b"<html>").is_err());
+   }
+
+   #[cfg(any(windows, target_os = "linux"))]
+   #[test]
+   fn a_theme_updated_since_the_list_was_read_still_installs() {
+      let abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+      let at = |sha256: &str| {
+         Entry {
+            sha256: sha256.to_owned(),
+            ..parse_index(SAMPLE.as_bytes()).unwrap().remove(1)
+         }
+      };
+      // The server has only the newest file.
+      let get = |_: &Entry| Ok(b"abc".to_vec());
+      let never = || -> Option<Entry> { panic!("read the list again for nothing") };
+      assert!(fetch_current(&at(abc), get, never).is_ok());
+      assert_eq!(fetch_current(&at("old"), get, || Some(at(abc))).unwrap().0, b"abc");
+      // Nothing unchecked gets through.
+      for listed in [Some(at("old")), Some(at("odd")), Some(at("")), None] {
+         assert!(fetch_current(&at("old"), get, || listed).is_err());
+      }
    }
 
    #[test]
