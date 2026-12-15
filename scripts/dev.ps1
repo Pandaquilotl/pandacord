@@ -79,8 +79,10 @@ function Forward-DebugShell {
 # adb reads out of Pandacord's home under the app's files dir.
 function Get-DebugHeaders {
    if (-not $Desktop) {
-      $token = adb exec-out run-as com.discord cat files/phoenix/plugins/debug-shell-token 2>$null
-      if ($token) { return @{ "X-Pandacord-Token" = ($token | Out-String).Trim() } }
+      $token = (adb exec-out run-as com.discord cat files/phoenix/debug-shell-token 2>$null | Out-String).Trim()
+      if ($token -match '^[0-9a-f]{32}$') { return @{ "X-Pandacord-Token" = $token } }
+      # run-as and cat print their errors where the token would be.
+      Write-Warning "No debug shell token from the phone, so it will refuse requests. $token"
       return @{}
    }
    # The loader writes the token under the running install's data folder:
