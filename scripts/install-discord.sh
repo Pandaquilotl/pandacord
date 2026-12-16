@@ -7,15 +7,10 @@
 #   curl -fsSL https://xbandaku.github.io/pandacord-runtime/plugins/install-discord.sh | sh
 #   curl -fsSL https://xbandaku.github.io/pandacord-runtime/plugins/install-discord.sh | sh -s -- [--update] [--no-pandacord] [dir]
 #   curl -fsSL https://xbandaku.github.io/pandacord-runtime/plugins/install-discord.sh | sh -s -- --uninstall [dir]
-#   curl -fsSL https://xbandaku.github.io/pandacord-runtime/plugins/install-discord.sh | sh -s -- --channel prerelease
 #
 # --update skips the menu and installs the recommended build when it differs
 # from the installed one, leaving Pandacord as it is. --uninstall removes the
 # folder and Pandacord, and keeps Discord's data and login.
-#
-# --channel stable|prerelease (or PANDACORD_CHANNEL) recommends the build that
-# Pandacord channel is tested with and installs Pandacord on it. Without one, an
-# install keeps the channel its launcher.conf names.
 #
 # Needs curl, tar, and `brotli` or node to unpack Discord's package. PANDACORD_SITE
 # points the pins and the Pandacord install at a local server for testing.
@@ -26,19 +21,13 @@ main() {
    pandacord=1
    update=
    uninstall=
-   channel=${PANDACORD_CHANNEL:-}
    while :; do
       case ${1:-} in
          --no-pandacord) pandacord= ;;
          --update) update=1 pandacord= ;;
          --uninstall) uninstall=1 ;;
-         --channel=*) channel=${1#--channel=} ;;
-         --channel)
-            channel=${2:-}
-            [ $# -ge 2 ] && shift
-            ;;
          --*)
-            echo "Unknown option '$1'. Usage: sh -s -- [--update] [--no-pandacord] [--channel stable|prerelease] [dir]" >&2
+            echo "Unknown option '$1'. Usage: sh -s -- [--update] [--no-pandacord] [dir]" >&2
             echo "Or to remove everything: sh -s -- --uninstall [dir]" >&2
             exit 1
             ;;
@@ -50,14 +39,6 @@ main() {
       echo "--update and --uninstall can't be used together." >&2
       exit 1
    fi
-   case $channel in
-      '' | stable | prerelease) ;;
-      *)
-         echo "There is no Pandacord channel named '$channel'. Use stable or prerelease." >&2
-         exit 1
-         ;;
-   esac
-
    case $(uname -s) in
       Linux) os=linux platform=linux ;;
       Darwin) os=macos platform=osx ;;
@@ -105,21 +86,14 @@ main() {
       dir=$(cd "$dir" 2>/dev/null && pwd -P || printf %s "$dir")
    fi
 
-   # The channel an existing Pandacord install updates from (`launcher.conf`, as
-   # pandacord-linux.sh and pandacord-macos.sh read it).
+   # Where an existing Pandacord install keeps its launcher.conf.
    case $os in
       linux) conf=${LIBDISCORD_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/discord-phoenix} ;;
       macos) conf=${LIBDISCORD_DATA_DIR:-$HOME/Library/Application Support/libdiscord} ;;
       windows) conf=$(cygpath -u "$LOCALAPPDATA")/DiscordPhoenix ;;
    esac
-   if [ -z "$channel" ]; then
-      channel=$(sed -n 's/^ *channel *= *//p' "$conf/pandacord/launcher.conf" 2>/dev/null | tail -n 1 | tr -d ' \r')
-   fi
-   [ "$channel" = prerelease ] || channel=stable
-   # Each channel's build publishes the pins its release is tested with.
-   # Stable's archives from before that have none, so stable then takes main's.
+   # The pins Pandacord's release is tested with.
    builds=$site/discord.json
-   [ "$channel" = stable ] || builds=$site/$channel/discord.json
    # Marks what this script installed, the only thing it replaces or removes,
    # with the version.
    stamp=.install-discord
@@ -184,13 +158,9 @@ main() {
             exit 1
             ;;
       esac
-      # Both channels publish their own installer artifacts, so the
-      # download and (for a refresh) its CRC come from the same base.
-      base=$site
-      [ "$channel" = stable ] || base=$site/$channel
       tmp_script=$(mktemp) ||
          { echo "Couldn't download Pandacord's installer from $site" >&2; exit 1; }
-      if ! curl -fsSL -o "$tmp_script" "$base/plugins/pandacord-$os.sh"; then
+      if ! curl -fsSL -o "$tmp_script" "$site/plugins/pandacord-$os.sh"; then
          echo "Couldn't download Pandacord's installer from $site" >&2
          rm -f "$tmp_script"
          exit 1
@@ -200,19 +170,19 @@ main() {
          # launcher applies to its own replacement: the version.json CRC
          # for this installer, over the exact bytes about to run.
          want_crc=
-         if version_json=$(curl -fsSL "$base/version.json" 2>/dev/null); then
+         if version_json=$(curl -fsSL "$site/version.json" 2>/dev/null); then
             want_crc=$(printf '%s\n' "$version_json" |
                sed -n "s/.*\"pandacord-$os.sh\": *\([0-9]*\).*/\1/p" | head -n 1)
          fi
          have_crc=$(gzip -c <"$tmp_script" | tail -c8 | od -An -N4 -tu4 | tr -d ' \n' 2>/dev/null)
          if [ -z "$want_crc" ] || [ "$have_crc" != "$want_crc" ]; then
-            echo "Couldn't verify Pandacord's installer from $base/version.json; not refreshing the launcher." >&2
+            echo "Couldn't verify Pandacord's installer from $site/version.json; not refreshing the launcher." >&2
             rm -f "$tmp_script"
             exit 1
          fi
       fi
       status=0
-      PANDACORD_CHANNEL=$channel PANDACORD_APP=${PANDACORD_APP:-} sh -s -- "$@" <"$tmp_script" || status=$?
+      PANDACORD_APP=${PANDACORD_APP:-} sh -s -- "$@" <"$tmp_script" || status=$?
       rm -f "$tmp_script"
       return $status
    }
@@ -530,7 +500,7 @@ $1"
    }
    trap cleanup EXIT
    pins=$(curl -fsSL "$builds" 2>/dev/null) || {
-      [ "$channel" = stable ] && builds=https://xbandaku.github.io/pandacord-runtime/discord.json &&
+      builds=https://xbandaku.github.io/pandacord-runtime/discord.json &&
          pins=$(curl -fsSL "$builds")
    } || pins=
    # Each pin nests the build it replaced, whose fields would otherwise win.
@@ -543,7 +513,7 @@ $1"
       allowed "$url" && pinned=1 &&
          echo "$version (recommended, Pandacord supported)|$version|$url|$(echo "$pin" | field sha256)|$(echo "$pin" | field size)" >>"$list"
    fi
-   # Discord's release channels, kept apart from the Pandacord `channel`.
+   # Discord's release channels.
    for release in stable ptb canary development; do
       manifest=$(curl -fsS "https://discord.com/api/updates/distributions/phoenix/manifests/latest?channel=$release&platform=$platform&arch=$cdn_arch" 2>/dev/null) || continue
       full=$(echo "$manifest" | sed -n 's/.*"full": *{\([^}]*\)}.*/\1/p')

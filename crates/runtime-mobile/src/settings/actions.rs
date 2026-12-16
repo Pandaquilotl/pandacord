@@ -204,7 +204,6 @@ fn press(pressed: Press) {
       Press::ToggleRemoteShell => {
          phoenix_runtime::set_remote_shell_enabled(!phoenix_runtime::remote_shell_enabled());
       },
-      Press::ToggleChannel => toggle_channel(),
       Press::ToggleHideInstalled => {
          let mut settings = settings();
          settings.hide_installed = !settings.hide_installed;
@@ -306,26 +305,6 @@ fn theme_status(result: Result<String, String>) {
       },
    };
    settings().theme_status = Some(status);
-}
-
-/// Saves the other update channel and asks it for updates, which offer its
-/// loader even when it is older than this one.
-fn toggle_channel() {
-   use phoenix_runtime::update::{
-      self,
-      Channel,
-   };
-   let next = match update::channel() {
-      Channel::Stable => Channel::Prerelease,
-      Channel::Prerelease => Channel::Stable,
-   };
-   match update::select_channel(next) {
-      Ok(()) => update::check_now(),
-      Err(err) => {
-         log::error!("switching to {}: {err}", next.name());
-         let _ = crate::picker::toast(&format!("Couldn't switch channels: {err}"));
-      },
-   }
 }
 
 /// Pandacord's and its plugins' updates, and on Android Discord's.

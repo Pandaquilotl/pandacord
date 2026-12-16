@@ -1,9 +1,8 @@
 //! `web/discord.json`'s pin for this OS (`distros["<os>-<arch>"]`): the
 //! Discord build this Pandacord release is tested with, and `previous`, the
 //! build that pin replaced. The check workflow runs `sigscan check` on both,
-//! so on any other build some features may be off. Each update channel's
-//! build publishes its own copy beside its `version.json`
-//! ([`phoenix_runtime::update::discord_builds`]).
+//! so on any other build some features may be off. The site has a copy beside
+//! its `version.json` ([`phoenix_runtime::update::discord_builds`]).
 
 use std::{
    collections::HashMap,
@@ -12,8 +11,6 @@ use std::{
       PoisonError,
    },
 };
-
-use phoenix_runtime::update::Channel;
 
 /// This OS's key in `distros`.
 pub const KEY: &str = match (
@@ -39,9 +36,7 @@ const OS: &str = if cfg!(windows) {
 /// This Pandacord's release.
 pub const PANDACORD: &str = env!("CARGO_PKG_VERSION");
 /// Points the pins at a server on this machine for testing, as `PANDACORD_SITE`
-/// does for the launchers. A `{channel}` in it is replaced by the channel's
-/// name, so a test can serve each channel its own pins; without one, every
-/// channel reads the same file.
+/// does for the launchers.
 const LOCAL_BUILDS: &str = "PANDACORD_DISCORD_BUILDS";
 
 #[derive(serde::Deserialize)]
@@ -150,34 +145,16 @@ impl Pins {
 
 static LAST: Mutex<Option<Pins>> = Mutex::new(None);
 
-/// Reads the running channel's `discord.json`, a few hundred bytes. Blocks on
-/// the network.
+/// Reads the site's `discord.json`, a few hundred bytes. Blocks on the network.
 pub fn fetch() -> Result<Pins, String> {
-   let pins = fetch_for(phoenix_runtime::update::channel())?;
-   *LAST.lock().unwrap_or_else(PoisonError::into_inner) = Some(pins.clone());
-   Ok(pins)
-}
-
-/// Reads `channel`'s `discord.json`, which [`last`] doesn't keep. Blocks on
-/// the network.
-pub fn fetch_for(channel: Channel) -> Result<Pins, String> {
    let body = match local_origin() {
-      Some(_) => {
-         let url = std::env::var(LOCAL_BUILDS).unwrap_or_default();
-         phoenix_runtime::fetch::get(&local_url(&url, channel))
-      },
-      None => phoenix_runtime::update::discord_builds_of(channel),
+      Some(_) => phoenix_runtime::fetch::get(&std::env::var(LOCAL_BUILDS).unwrap_or_default()),
+      None => phoenix_runtime::update::discord_builds(),
    }
    .map_err(|err| err.to_string())?;
-   Pins::parse(&body)
-}
-
-/// What a [`LOCAL_BUILDS`] URL has in place of the channel's name.
-const CHANNEL_SLOT: &str = "{channel}";
-
-/// A [`LOCAL_BUILDS`] URL for `channel`.
-fn local_url(url: &str, channel: Channel) -> String {
-   url.replace(CHANNEL_SLOT, channel.name())
+   let pins = Pins::parse(&body)?;
+   *LAST.lock().unwrap_or_else(PoisonError::into_inner) = Some(pins.clone());
+   Ok(pins)
 }
 
 /// Whether to offer `pinned` to someone last offered `last`: the first time,
@@ -320,25 +297,6 @@ mod tests {
       // never offered.
       assert!(should_prompt(Some("garbage"), "2.0.100825"));
       assert!(!should_prompt(None, "2.0.x"));
-   }
-
-   #[test]
-   fn serves_each_channel_its_own_local_pins() {
-      assert_eq!(
-         local_url(
-            &format!("http://127.0.0.1:8123/{CHANNEL_SLOT}/discord.json"),
-            Channel::Prerelease
-         ),
-         "http://127.0.0.1:8123/prerelease/discord.json"
-      );
-      assert_eq!(
-         local_url("http://127.0.0.1:8123/discord.json", Channel::Prerelease),
-         "http://127.0.0.1:8123/discord.json"
-      );
-      assert_eq!(
-         origin_of(&format!("http://127.0.0.1:8123/{CHANNEL_SLOT}.json")).as_deref(),
-         Some("http://127.0.0.1:8123")
-      );
    }
 
    #[test]

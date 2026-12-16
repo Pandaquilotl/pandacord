@@ -7,15 +7,9 @@
 #   curl -fsSL https://xbandaku.github.io/pandacord-runtime/plugins/pandacord-linux.sh | sh -s -- /path/to/Discord.AppImage
 #   curl -fsSL https://xbandaku.github.io/pandacord-runtime/plugins/pandacord-linux.sh | sh -s -- --no-runtime
 #   curl -fsSL https://xbandaku.github.io/pandacord-runtime/plugins/pandacord-linux.sh | sh -s -- --uninstall
-#   curl -fsSL https://xbandaku.github.io/pandacord-runtime/plugins/pandacord-linux.sh | sh -s -- --channel prerelease
 #
 # The launcher runs a newer copy of this with --launcher-only, which rewrites
 # the launcher and the desktop entries and keeps the loader it has.
-#
-# --channel stable|prerelease (or PANDACORD_CHANNEL) picks where Pandacord updates
-# from and saves it in launcher.conf, where Pandacord's settings switch it too.
-# The launcher takes PANDACORD_CHANNEL as well, so a prerelease that won't start
-# goes back with `PANDACORD_CHANNEL=stable ~/.local/share/pandacord/pandacord`.
 #
 # PANDACORD_SITE points it at a local server for testing.
 set -eu
@@ -44,27 +38,14 @@ fi
 
 no_runtime=''
 launcher_only=''
-channel=${PANDACORD_CHANNEL:-}
 while :; do
    case ${1:-} in
       --no-runtime | --gate-only) no_runtime=1 ;;
       --launcher-only) launcher_only=1 ;;
-      --channel=*) channel=${1#--channel=} ;;
-      --channel)
-         channel=${2:-}
-         [ $# -ge 2 ] && shift
-         ;;
       *) break ;;
    esac
    shift
 done
-case $channel in
-   '' | stable | prerelease) ;;
-   *)
-      echo "There is no Pandacord channel named '$channel'. Use stable or prerelease." >&2
-      exit 1
-      ;;
-esac
 # A refresh keeps the menu entry starting without the runtime if it did.
 if [ -n "$launcher_only" ] && grep -qs '^Exec=.* --no-runtime' "$entry" "$menu_entry"; then
    no_runtime=1
@@ -278,36 +259,10 @@ older() {
 # Pandacord's settings write this into the runtime's home; a loader that is
 # already here is kept when they turn updates off. --update always checks.
 conf="\${LIBDISCORD_DATA_DIR:-\${XDG_DATA_HOME:-\$HOME/.local/share}/discord-phoenix}/pandacord/launcher.conf"
-# The update channel is launcher.conf's, or PANDACORD_CHANNEL's (the installer's
-# --channel), which is saved there for Pandacord's settings and later starts. It
-# is unset after, so a restart follows a switch made in the settings since.
-channel=\$(sed -n 's/^ *channel *= *//p' "\$conf" 2>/dev/null | tail -n 1 | tr -d ' \\r')
-[ "\$channel" = prerelease ] || channel=stable
-case \${PANDACORD_CHANNEL:-} in
-   '') ;;
-   stable | prerelease)
-      if [ "\$PANDACORD_CHANNEL" != "\$channel" ]; then
-         mkdir -p "\${conf%/*}" &&
-            { grep -v '^ *channel *=' "\$conf" 2>/dev/null; echo "channel=\$PANDACORD_CHANNEL"; } >"\$conf.\$\$" &&
-            mv -f "\$conf.\$\$" "\$conf"
-      fi
-      channel=\$PANDACORD_CHANNEL
-      ;;
-   *) echo "Ignoring PANDACORD_CHANNEL=\$PANDACORD_CHANNEL, which is neither stable nor prerelease." >&2 ;;
-esac
-unset PANDACORD_CHANNEL
-base=\$site
-[ "\$channel" = prerelease ] && base=\$site/prerelease
-# Prerelease loaders carry -pre. in their version, so a loader from the other
-# channel is replaced even with updates off.
-case \$(cat "\$home/version" 2>/dev/null) in
-   *-pre.*) have=prerelease ;;
-   *) have=stable ;;
-esac
 manifest= version= kept=
-if [ "\${1:-}" = --update ] || [ ! -f "\$home/libphoenix.so" ] || [ "\$have" != "\$channel" ] ||
+if [ "\${1:-}" = --update ] || [ ! -f "\$home/libphoenix.so" ] ||
    ! grep -qx 'auto_update=false' "\$conf" 2>/dev/null; then
-   manifest=\$(fetch --max-time 5 "\$base/version.json")
+   manifest=\$(fetch --max-time 5 "\$site/version.json")
    version=\$(printf '%s\\n' "\$manifest" | sed -n 's/.*"loader": *"\([^"]*\)".*/\1/p')
 fi
 # A changed installer on the site rewrites this launcher, and the new one
@@ -317,7 +272,7 @@ if [ -n "\$crc" ] && [ "\${1:-}" != --update ] && [ -z "\${PANDACORD_SELF_UPDATE
    ! grep -qx 'auto_update=false' "\$conf" 2>/dev/null &&
    [ "\$crc" != "\$(cat "\$home/installer.crc" 2>/dev/null)" ]; then
    tmp=\$(mktemp "\$home/installer.XXXXXX")
-   if fetch --max-time 30 -o "\$tmp" "\$base/plugins/pandacord-linux.sh" &&
+   if fetch --max-time 30 -o "\$tmp" "\$site/plugins/pandacord-linux.sh" &&
       [ "\$(head -c 9 "\$tmp")" = '#!/bin/sh' ] && [ "\$(crc32 "\$tmp")" = "\$crc" ] &&
       PANDACORD_SITE=\$site sh "\$tmp" --launcher-only "\$discord" >/dev/null 2>&1; then
       rm -f "\$tmp"
@@ -361,8 +316,8 @@ else
 fi
 case \$build in *[!0-9.]* | .* | *.) build= ;; esac
 # A build the newest loader no longer runs on gets the last one that did,
-# which the site keeps at its root for every channel.
-from=\$base/plugins/\$loader
+# which the site keeps.
+from=\$site/plugins/\$loader
 want=\$(printf '%s\\n' "\$manifest" | sed -n "s/.*\"\$loader\": *\([0-9]*\).*/\1/p")
 old=
 [ -n "\$build" ] && [ -n "\$version" ] && old=\$(mapped "\$build" "\$platform")
@@ -378,17 +333,17 @@ case \$old in
       esac
       ;;
 esac
-# A Discord older than the channel's pin keeps the loader it has until
+# A Discord older than the site's pin keeps the loader it has until
 # Pandacord's Updater tab stages that pin, so the start that swaps it in brings
 # the new loader too. Only a loader marked as downloading the pin by itself
 # (runtime-desktop/src/discord_update.rs) is kept, since an older one asks
 # only once, and only a folder install-discord.sh made can be staged.
 # Offline the newest loader comes as before.
-if [ "\$from" = "\$base/plugins/\$loader" ] && [ -n "\$version" ] && [ -n "\$build" ] &&
-   [ "\$have" = "\$channel" ] && grep -qaF 'pandacord-fetches-discord;' "\$home/libphoenix.so" 2>/dev/null &&
+if [ "\$from" = "\$site/plugins/\$loader" ] && [ -n "\$version" ] && [ -n "\$build" ] &&
+   grep -qaF 'pandacord-fetches-discord;' "\$home/libphoenix.so" 2>/dev/null &&
    [ "\$root" != "\$discord" ] && [ -f "\$root/.install-discord" ] &&
    [ "\$version" != "\$(cat "\$home/version" 2>/dev/null)" ]; then
-   pin=\$(fetch --max-time 5 "\$base/discord.json" | pinned "\$platform")
+   pin=\$(fetch --max-time 5 "\$site/discord.json" | pinned "\$platform")
    case \$pin in *[!0-9.]* | .* | *.) pin= ;; esac
    if [ -n "\$pin" ] && older "\$build" "\$pin"; then
       echo "Keeping Pandacord \$(cat "\$home/version") until Discord \$pin is downloaded." >&2
@@ -613,8 +568,8 @@ fi
 
 # First download now, so a missing network shows up here rather than as a
 # Discord without Pandacord.
-echo "Downloading Pandacord${channel:+ ($channel)}..."
-if PANDACORD_CHANNEL=$channel "$home/pandacord" --update; then
+echo "Downloading Pandacord..."
+if "$home/pandacord" --update; then
    echo "Pandacord is installed. Open \"Pandacord\" from your app menu to start Discord with it."
 else
    echo "Couldn't complete the Pandacord loader update. Run the installer again to retry." >&2
