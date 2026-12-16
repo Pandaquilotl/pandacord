@@ -35,6 +35,7 @@
 !crates/plugin-harness/tests/
 !crates/plugin-harness/tests/plugins/
 !crates/plugin-harness/tests/plugins/*.rs
+!crates/inject/pandacord.ico
 !crates/inject/testdata/
 !crates/inject/testdata/*.bin
 !crates/runtime/phoenix.d.ts

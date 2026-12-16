@@ -481,14 +481,17 @@ else
 fi
 exec_args=
 [ -n "$no_runtime" ] && exec_args=" --no-runtime"
-# The logo in .github/assets on a filled square, so it shows on light and
-# dark panels. Only the menu needs it, so an unwritable icon folder never
-# stops the entries or the loader download.
+# The panda of the Windows launcher (crates/inject/pandacord.ico), on a tile so
+# it shows on light and dark panels. Only the menu needs it, so an unwritable
+# icon folder never stops the entries or the loader download.
 if mkdir -p "${icon%/*}" 2>/dev/null && cat 2>/dev/null >"$icon" <<'EOF'
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
-  <rect x="4" y="4" width="112" height="112" rx="26" fill="#2b2d31"/>
-  <circle cx="74" cy="36" r="17" fill="#f2b04e"/>
-  <path d="M16 82 C 35 56, 52 56, 63 74 C 74 56, 91 54, 105 66" fill="none" stroke="#f2f2f0" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+<clipPath id="t"><rect width="120" height="120" rx="27"/></clipPath>
+<g clip-path="url(#t)"><rect width="120" height="120" fill="#a5ca78"/>
+<g fill="#171a17"><circle cx="26" cy="36" r="18"/><circle cx="94" cy="36" r="18"/></g>
+<ellipse cx="60" cy="84" rx="50" ry="56" fill="#fff"/>
+<g fill="#171a17"><ellipse cx="38" cy="74" rx="13" ry="17" transform="rotate(28 38 74)"/><ellipse cx="82" cy="74" rx="13" ry="17" transform="rotate(-28 82 74)"/><ellipse cx="60" cy="96" rx="9" ry="6"/></g>
+<g fill="#fff"><circle cx="41" cy="72" r="5"/><circle cx="79" cy="72" r="5"/></g></g>
 </svg>
 EOF
 then
