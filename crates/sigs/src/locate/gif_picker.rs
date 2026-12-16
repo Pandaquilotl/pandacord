@@ -52,8 +52,8 @@ const SHARED: usize = 1000;
 /// that row to the header's first `Div::child` after it, so on arm64 a row
 /// joining the bar's output with the input counts after the bar too. x86 2498
 /// joins one as well, which Discord draws under the input. Windows 2.0.101321
-/// hands the joined row to the header in the bar's own arm, and the next
-/// `Div::child` adds the favorites title in the other one.
+/// builds the bar in one arm and the favorites title in the next, and adds the
+/// row after both, so the second is the next that runs after the bar's own.
 fn header_row(ix: &Index<'_>, render: &Func<'_>, bar: usize) -> Found<usize> {
    const RSI: Reg = 6;
    const RDI: Reg = 7;
@@ -119,15 +119,7 @@ fn header_row(ix: &Index<'_>, render: &Func<'_>, bar: usize) -> Found<usize> {
             && let Some(src) = stack(at, arg)
             && rows.made.contains(&src)
          {
-            let next = calls
-               .iter()
-               .find(|&&(site, callee)| callee == child && site > step.at)
-               .map(|&(site, _)| site);
-            let alone = || {
-               next.is_some_and(|next| jumps_past(steps[at + 1..].iter().map(|step| step.op), next))
-            };
-            let joined = rows.joined.contains(&src) && (ix.isa == Isa::Aarch64 || alone());
-            return (at < bar_at || joined)
+            return (at < bar_at || (ix.isa == Isa::Aarch64 && rows.joined.contains(&src)))
                .then_some(step.at)
                .filter(|&site| (render.start..render.end).contains(&site));
          }
@@ -146,26 +138,32 @@ fn header_row(ix: &Index<'_>, render: &Func<'_>, bar: usize) -> Found<usize> {
    if let Some(site) = input_row() {
       return Ok(site);
    }
-   calls[after + 1..]
+   let mut sites = calls[after + 1..]
       .iter()
       .filter(|&&(_, callee)| callee == child)
-      .nth(1)
-      .map(|&(site, _)| site)
+      .map(|&(site, _)| site);
+   let first = sites.next().and_then(&call_at);
+   let next = first.map_or(0, |at| {
+      resumes_at(steps[at + 1..].iter().map(|step| (step.at, step.op)))
+   });
+   sites
+      .find(|&site| site >= next)
       .ok_or_else(|| "no GIF header row after the search bar".to_owned())
 }
 
-/// Whether the first jump in `ops` is unconditional and lands after `site`, so
-/// `site` is in another arm.
-fn jumps_past(ops: impl IntoIterator<Item = Op>, site: usize) -> bool {
-   ops.into_iter()
-      .find_map(|op| {
+/// Where the code in `steps` goes on once its arm ends: the target when its
+/// first jump is an unconditional one forward, else 0.
+fn resumes_at(steps: impl IntoIterator<Item = (usize, Op)>) -> usize {
+   steps
+      .into_iter()
+      .find_map(|(at, op)| {
          match op {
-            Op::Jump(target) => Some(target > site),
-            Op::Branch(_) | Op::Ret => Some(false),
+            Op::Jump(target) if target > at => Some(target),
+            Op::Jump(_) | Op::Branch(_) | Op::Ret => Some(0),
             _ => None,
          }
       })
-      .unwrap_or(false)
+      .unwrap_or(0)
 }
 
 /// The render's first load of the search input's id.
@@ -414,13 +412,13 @@ mod tests {
    use super::*;
 
    #[test]
-   fn a_call_is_in_another_arm_when_the_code_jumps_past_it() {
-      let call = Op::Call(0x9000);
-      assert!(jumps_past([call, Op::Jump(0x300)], 0x200));
-      // Into the code before it, or only sometimes past it.
-      assert!(!jumps_past([call, Op::Jump(0x180)], 0x200));
-      assert!(!jumps_past([Op::Branch(0x180), Op::Jump(0x300)], 0x200));
-      assert!(!jumps_past([call, Op::Ret, Op::Jump(0x300)], 0x200));
-      assert!(!jumps_past([call], 0x200));
+   fn an_arm_resumes_where_it_jumps_forward() {
+      let call = (0x100, Op::Call(0x9000));
+      assert_eq!(resumes_at([call, (0x105, Op::Jump(0x300))]), 0x300);
+      // Back, only sometimes, or not at all: the next call stays the next one.
+      assert_eq!(resumes_at([call, (0x105, Op::Jump(0x80))]), 0);
+      assert_eq!(resumes_at([(0x100, Op::Branch(0x180)), (0x105, Op::Jump(0x300))]), 0);
+      assert_eq!(resumes_at([call, (0x105, Op::Ret)]), 0);
+      assert_eq!(resumes_at([call]), 0);
    }
 }
