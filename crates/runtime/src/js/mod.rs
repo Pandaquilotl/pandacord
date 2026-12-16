@@ -61,6 +61,7 @@ use rquickjs::{
       Opt,
       Rest,
    },
+   qjs,
 };
 
 pub use crate::js::source_error::{
@@ -340,6 +341,26 @@ pub fn compile<'js>(ctx: &Ctx<'js>, source: &str) -> rquickjs::Result<Function<'
       .call(("phoenix", source))
 }
 
+/// Runs the first queued promise job of `ctx`'s runtime. `false` when none is
+/// queued, and what the job threw when it failed.
+///
+/// `Ctx::drain_jobs` runs the whole queue at once, while [`Engine::drain`] has
+/// to look at the clock between jobs and keep the ones it has no time for.
+fn step<'js>(ctx: &Ctx<'js>) -> Result<bool, CaughtError<'js>> {
+   let mut ran = std::ptr::null_mut();
+   // SAFETY: a `Ctx` only exists while its runtime is alive and locked, and
+   // `ran` is written before the call returns.
+   let status = unsafe {
+      qjs::JS_ExecutePendingJob(qjs::JS_GetRuntime(ctx.as_raw().as_ptr()), &raw mut ran)
+   };
+   match status {
+      0 => Ok(false),
+      1 => Ok(true),
+      // The exception is kept by the runtime, whichever realm the job ran in.
+      _ => Err(CaughtError::from_error(ctx, rquickjs::Error::Exception)),
+   }
+}
+
 #[expect(clippy::needless_pass_by_value, reason = "used as a map_err callback")]
 #[must_use]
 pub fn js_error(err: CaughtError<'_>) -> Error {
@@ -414,7 +435,7 @@ impl Engine {
    fn drain(&self) {
       self.budget.restart();
       while !self.budget.spent() {
-         match self.runtime.execute_pending_job() {
+         match self.context.with(|ctx| step(&ctx).map_err(|err| err.to_string())) {
             Ok(true) => {},
             Ok(false) => {
                self.overruns.set(0);
@@ -444,10 +465,10 @@ impl Engine {
       self.runtime.set_memory_limit(1);
       let mut failed = 0_u64;
       loop {
-         match self.runtime.execute_pending_job() {
+         match self.context.with(|ctx| step(&ctx).map_err(drop)) {
             Ok(true) => {},
             Ok(false) => break,
-            Err(_) => failed += 1,
+            Err(()) => failed += 1,
          }
       }
       self.runtime.set_memory_limit(HEAP_LIMIT);
@@ -1294,6 +1315,94 @@ mod tests {
          .install("p", "throw new Error('disabled code ran');".into(), true)
          .unwrap();
       assert!(matches!(engine.plugins["p"].state, PluginState::Off));
+   }
+
+   /// Runs `body` as a plugin callback would run, with `ran` and `after`
+   /// counting their calls.
+   fn run(engine: &Engine, body: &str, ran: &Arc<AtomicU64>, after: &Arc<AtomicU64>) {
+      engine.with(|ctx| {
+         let count = |calls: &Arc<AtomicU64>| {
+            let calls = Arc::clone(calls);
+            Function::new(ctx.clone(), move || {
+               calls.fetch_add(1, Ordering::Relaxed);
+            })
+            .unwrap()
+         };
+         let body = ctx
+            .eval::<Function<'_>, _>(format!("(ran, after) => {{ {body} }}"))
+            .unwrap();
+         body.call::<_, ()>((count(ran), count(after))).unwrap();
+      });
+   }
+
+   fn counted() -> (Engine, Arc<AtomicU64>, Arc<AtomicU64>) {
+      (
+         Engine::new(&GatewayRegistry::default()).expect("engine initializes"),
+         Arc::default(),
+         Arc::default(),
+      )
+   }
+
+   #[test]
+   fn a_job_that_throws_leaves_the_rest_to_run() {
+      let (engine, ran, after) = counted();
+      run(
+         &engine,
+         "queueMicrotask(() => { ran(); throw new Error('boom'); }); queueMicrotask(after);",
+         &ran,
+         &after,
+      );
+      assert_eq!(ran.load(Ordering::Relaxed), 1);
+      assert_eq!(after.load(Ordering::Relaxed), 1);
+      assert!(!engine.runtime.is_job_pending());
+      assert_eq!(engine.overruns.get(), 0);
+   }
+
+   #[test]
+   fn a_job_that_spins_is_cut_off_and_the_next_one_waits() {
+      let (engine, ran, after) = counted();
+      let start = Instant::now();
+      run(
+         &engine,
+         "queueMicrotask(() => { ran(); for (;;); }); queueMicrotask(after);",
+         &ran,
+         &after,
+      );
+      assert!(start.elapsed() < BUDGET * 5);
+      assert_eq!(ran.load(Ordering::Relaxed), 1);
+      assert_eq!(after.load(Ordering::Relaxed), 0);
+      assert_eq!(engine.overruns.get(), 1);
+      engine.with(|_| {});
+      assert_eq!(after.load(Ordering::Relaxed), 1);
+      assert_eq!(engine.overruns.get(), 0);
+   }
+
+   #[test]
+   fn a_queue_that_never_ends_is_dropped_after_a_few_calls() {
+      let (engine, ran, after) = counted();
+      run(
+         &engine,
+         "const again = () => { ran(); Promise.resolve().then(again); }; again(); again();",
+         &ran,
+         &after,
+      );
+      for call in 1..OVERRUNS {
+         assert_eq!(engine.overruns.get(), call);
+         assert!(engine.runtime.is_job_pending());
+         engine.with(|_| {});
+      }
+      assert!(!engine.runtime.is_job_pending());
+      assert_eq!(engine.overruns.get(), 0);
+      let runs = ran.load(Ordering::Relaxed);
+      // The heap is whole again, so plugins go on working.
+      run(
+         &engine,
+         "Promise.resolve('x'.repeat(100000)).then(after);",
+         &ran,
+         &after,
+      );
+      assert_eq!(after.load(Ordering::Relaxed), 1);
+      assert_eq!(ran.load(Ordering::Relaxed), runs);
    }
 
    #[test]

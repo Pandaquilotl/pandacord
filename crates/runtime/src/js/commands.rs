@@ -419,7 +419,7 @@ mod tests {
       let runtime = Runtime::new().unwrap();
       let context = Context::full(&runtime).unwrap();
       let result = context.with(work);
-      while runtime.execute_pending_job().unwrap_or(false) {}
+      context.with(|ctx| ctx.drain_jobs()).unwrap();
       result
    }
 
