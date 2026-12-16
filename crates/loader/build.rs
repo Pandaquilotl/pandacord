@@ -6,5 +6,6 @@ fn main() {
       "phoenix.dll",
       "Pandacord runtime for Discord Phoenix",
       None,
+      None,
    );
 }

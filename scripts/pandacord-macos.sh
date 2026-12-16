@@ -486,20 +486,40 @@ else
    rm -f "$home/installer.crc"
 fi
 
-# Pandacord's mark, the dashboard's sun, drawn with AppKit so no image ships.
+# The panda of the Windows launcher (crates/inject/pandacord.ico), drawn with
+# AppKit so no image ships.
 make_icon() {
    work=$(mktemp -d)
    /usr/bin/osascript -l JavaScript - "$work/icon.png" >/dev/null 2>&1 <<'JS' || { rm -rf "$work"; return 1; }
 function run(argv) {
    ObjC.import('AppKit');
-   const size = 1024, center = size / 2, unit = (size / 32) * 0.86;
+   const size = 1024, unit = (size / 120) * 0.86, edge = size * 0.07;
    const rep = $.NSBitmapImageRep.alloc.initWithBitmapDataPlanesPixelsWidePixelsHighBitsPerSampleSamplesPerPixelHasAlphaIsPlanarColorSpaceNameBytesPerRowBitsPerPixel(
       null, size, size, 8, 4, true, false, $.NSDeviceRGBColorSpace, 0, 0);
    $.NSGraphicsContext.saveGraphicsState;
    $.NSGraphicsContext.setCurrentContext($.NSGraphicsContext.graphicsContextWithBitmapImageRep(rep));
-   [[14, 0x1e1f22], [12, 0xf59e0b], [5, 0xfff3b0]].forEach(([r, rgb]) => {
-      $.NSColor.colorWithSRGBRedGreenBlueAlpha((rgb >> 16 & 255) / 255, (rgb >> 8 & 255) / 255, (rgb & 255) / 255, 1).setFill;
-      $.NSBezierPath.bezierPathWithOvalInRect($.NSMakeRect(center - r * unit, center - r * unit, 2 * r * unit, 2 * r * unit)).fill;
+   const fill = (rgb) => $.NSColor.colorWithSRGBRedGreenBlueAlpha((rgb >> 16 & 255) / 255, (rgb >> 8 & 255) / 255, (rgb & 255) / 255, 1).setFill;
+   // The drawing is 120 units square and counts down from its top.
+   const move = $.NSAffineTransform.transform;
+   move.translateXByYBy(edge, size - edge);
+   move.scaleXByYBy(unit, -unit);
+   move.concat;
+   const tile = $.NSBezierPath.bezierPathWithRoundedRectXRadiusYRadius($.NSMakeRect(0, 0, 120, 120), 27, 27);
+   fill(0xa5ca78);
+   tile.fill;
+   tile.addClip;
+   [
+      [26, 36, 18, 18, 0, 0x171a17], [94, 36, 18, 18, 0, 0x171a17], [60, 84, 50, 56, 0, 0xffffff],
+      [38, 74, 13, 17, 28, 0x171a17], [82, 74, 13, 17, -28, 0x171a17], [60, 96, 9, 6, 0, 0x171a17],
+      [41, 72, 5, 5, 0, 0xffffff], [79, 72, 5, 5, 0, 0xffffff],
+   ].forEach(([x, y, rx, ry, turn, rgb]) => {
+      const oval = $.NSBezierPath.bezierPathWithOvalInRect($.NSMakeRect(-rx, -ry, 2 * rx, 2 * ry));
+      const place = $.NSAffineTransform.transform;
+      place.translateXByYBy(x, y);
+      place.rotateByDegrees(turn);
+      oval.transformUsingAffineTransform(place);
+      fill(rgb);
+      oval.fill;
    });
    $.NSGraphicsContext.restoreGraphicsState;
    rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $()).writeToFileAtomically(argv[0], true);

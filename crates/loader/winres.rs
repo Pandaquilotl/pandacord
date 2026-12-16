@@ -1,5 +1,5 @@
-//! Links a Windows `VERSIONINFO`, and optionally a manifest, into the binary
-//! being built. Defender scores unversioned binaries that inject into another
+//! Links a Windows `VERSIONINFO`, and optionally an icon and a manifest, into
+//! the binary being built. Defender scores unversioned binaries that inject into another
 //! process as droppers. Shared by the loader's and the launcher's build
 //! scripts.
 
@@ -16,13 +16,27 @@ pub enum Kind {
    Dll,
 }
 
+const RT_ICON: u16 = 3;
+const RT_GROUP_ICON: u16 = 14;
 const RT_VERSION: u16 = 16;
 const RT_MANIFEST: u16 = 24;
+
+struct Resource {
+   kind: u16,
+   id:   u16,
+   data: Vec<u8>,
+}
 
 /// Does nothing off Windows. MSVC links the `.res` file, and GNU `ld`, which
 /// takes resources only as a COFF object, gets one written here, so no build
 /// depends on `windres` being installed.
-pub fn embed(kind: Kind, file_name: &str, description: &str, manifest: Option<&str>) {
+pub fn embed(
+   kind: Kind,
+   file_name: &str,
+   description: &str,
+   icon: Option<&[u8]>,
+   manifest: Option<&str>,
+) {
    println!("cargo:rerun-if-changed=build.rs");
    println!("cargo:rerun-if-changed=../loader/winres.rs");
    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
@@ -43,10 +57,19 @@ pub fn embed(kind: Kind, file_name: &str, description: &str, manifest: Option<&s
       ("ProductVersion", &version),
    ]);
 
-   // Sorted by type, as a resource directory must be.
-   let mut resources = vec![(RT_VERSION, info)];
+   // Sorted by type and ID, as a resource directory must be.
+   let mut resources = icon.map_or_default(icons);
+   resources.push(Resource {
+      kind: RT_VERSION,
+      id:   1,
+      data: info,
+   });
    if let Some(manifest) = manifest {
-      resources.push((RT_MANIFEST, manifest.as_bytes().to_vec()));
+      resources.push(Resource {
+         kind: RT_MANIFEST,
+         id:   1,
+         data: manifest.as_bytes().to_vec(),
+      });
    }
 
    let out = PathBuf::from(env::var("OUT_DIR").expect("cargo sets OUT_DIR"));
@@ -67,24 +90,53 @@ pub fn embed(kind: Kind, file_name: &str, description: &str, manifest: Option<&s
    println!("{link}={}", path.display());
 }
 
+/// The images of an `.ico` file, each a resource of its own, and the group that
+/// lists them. An entry of the group is the file's, with the image's ID in
+/// place of its offset.
+fn icons(ico: &[u8]) -> Vec<Resource> {
+   const HEADER: usize = 6;
+   const ENTRY: usize = 16;
+   let size = |bytes: [u8; 4]| usize::try_from(u32::from_le_bytes(bytes)).expect("under 4 GiB");
+   let count = usize::from(u16::from_le_bytes([ico[4], ico[5]]));
+   let mut group = ico[..HEADER].to_vec();
+   let mut resources = Vec::new();
+   let (images, _) = ico[HEADER..HEADER + count * ENTRY].as_chunks::<ENTRY>();
+   for (id, &[ref kept @ .., a, b, c, d, e, f, g, h]) in (1u16..).zip(images) {
+      let (len, at) = (size([a, b, c, d]), size([e, f, g, h]));
+      group.extend_from_slice(kept);
+      group.extend_from_slice(&[a, b, c, d]);
+      group.extend(id.to_le_bytes());
+      resources.push(Resource {
+         kind: RT_ICON,
+         id,
+         data: ico[at..at + len].to_vec(),
+      });
+   }
+   resources.push(Resource {
+      kind: RT_GROUP_ICON,
+      id:   1,
+      data: group,
+   });
+   resources
+}
+
 /// A `.res` file holding `resources`.
-fn res(resources: &[(u16, Vec<u8>)]) -> Vec<u8> {
+fn res(resources: &[Resource]) -> Vec<u8> {
    // The empty entry every `.res` file starts with.
    let mut res: Vec<u8> = [0u32, 32, 0xFFFF, 0xFFFF]
       .iter()
       .flat_map(|word| word.to_le_bytes())
       .collect();
    res.resize(32, 0);
-   for (kind, data) in resources {
-      resource(&mut res, *kind, data);
+   for resource in resources {
+      entry(&mut res, resource);
    }
    res
 }
 
-/// A COFF object with one `.rsrc` section holding `resources`, each with ID 1
-/// and language en-US, as `windres -O coff` writes it. `resources` are
-/// sorted by type.
-fn coff(arch: &str, resources: &[(u16, Vec<u8>)]) -> Vec<u8> {
+/// A COFF object with one `.rsrc` section holding `resources`, each in language
+/// en-US, as `windres -O coff` writes it. `resources` are sorted by type and ID.
+fn coff(arch: &str, resources: &[Resource]) -> Vec<u8> {
    const HEADER: usize = 20;
    const SECTION: usize = 40;
    const DIRECTORY: usize = 16;
@@ -103,47 +155,50 @@ fn coff(arch: &str, resources: &[(u16, Vec<u8>)]) -> Vec<u8> {
 
    let count = resources.len();
    let directory = |entries: usize| DIRECTORY + entries * ENTRY;
-   // The type directory, then a name and a language directory per type,
-   // then the data entries, then the data.
-   let names_at = directory(count);
-   let languages_at = names_at + count * directory(1);
+   let types: Vec<&[Resource]> = resources
+      .chunk_by(|left, right| left.kind == right.kind)
+      .collect();
+   // The type directory, then a name directory per type, then a language
+   // directory per resource, then the data entries, then the data.
+   let names_at = directory(types.len());
+   let languages_at = names_at + types.iter().map(|ids| directory(ids.len())).sum::<usize>();
    let entries_at = languages_at + count * directory(1);
    let mut data_at = entries_at + count * DATA_ENTRY;
    let mut section = Vec::new();
-   let header = |section: &mut Vec<u8>, entries: u16| {
-      section.extend([0u8; 12]);
-      section.extend(0u16.to_le_bytes());
-      section.extend(entries.to_le_bytes());
-   };
    let u32_at = |at: usize| u32::try_from(at).expect("a resource section under 4 GiB");
-   let entries = u16::try_from(count).expect("a few resources");
 
-   header(&mut section, entries);
-   for (index, (kind, _)) in resources.iter().enumerate() {
-      section.extend(u32::from(*kind).to_le_bytes());
-      section.extend((u32_at(names_at + index * directory(1)) | SUBDIRECTORY).to_le_bytes());
+   directory_header(&mut section, types.len());
+   let mut ids_at = names_at;
+   for ids in &types {
+      section.extend(u32::from(ids[0].kind).to_le_bytes());
+      section.extend((u32_at(ids_at) | SUBDIRECTORY).to_le_bytes());
+      ids_at += directory(ids.len());
+   }
+   let mut next_at = languages_at;
+   for ids in &types {
+      directory_header(&mut section, ids.len());
+      for resource in *ids {
+         section.extend(u32::from(resource.id).to_le_bytes());
+         section.extend((u32_at(next_at) | SUBDIRECTORY).to_le_bytes());
+         next_at += directory(1);
+      }
    }
    for index in 0..count {
-      header(&mut section, 1);
-      section.extend(1u32.to_le_bytes());
-      section.extend((u32_at(languages_at + index * directory(1)) | SUBDIRECTORY).to_le_bytes());
-   }
-   for index in 0..count {
-      header(&mut section, 1);
+      directory_header(&mut section, 1);
       section.extend(0x0409u32.to_le_bytes());
       section.extend(u32_at(entries_at + index * DATA_ENTRY).to_le_bytes());
    }
    // Each entry's address is an RVA the linker fills in through a relocation
    // against the section, from the offset written here.
    let mut relocations = Vec::new();
-   for (_, data) in resources {
+   for Resource { data, .. } in resources {
       relocations.push(u32_at(section.len()));
       section.extend(u32_at(data_at).to_le_bytes());
       section.extend(u32_at(data.len()).to_le_bytes());
       section.extend([0u8; 8]);
       data_at = (data_at + data.len()).next_multiple_of(8);
    }
-   for (_, data) in resources {
+   for Resource { data, .. } in resources {
       section.extend_from_slice(data);
       section.resize(section.len().next_multiple_of(8), 0);
    }
@@ -192,18 +247,25 @@ fn coff(arch: &str, resources: &[(u16, Vec<u8>)]) -> Vec<u8> {
    out
 }
 
+/// The start of a resource directory of `entries` entries, all named by ID.
+fn directory_header(section: &mut Vec<u8>, entries: usize) {
+   let entries = u16::try_from(entries).expect("a few resources");
+   section.extend([0u8; 14]);
+   section.extend(entries.to_le_bytes());
+}
+
 fn pad(bytes: &mut Vec<u8>) {
    bytes.resize(bytes.len().next_multiple_of(4), 0);
 }
 
-/// A `.res` entry with ID 1 and language en-US.
-fn resource(res: &mut Vec<u8>, kind: u16, data: &[u8]) {
+/// A `.res` entry in language en-US.
+fn entry(res: &mut Vec<u8>, Resource { kind, id, data }: &Resource) {
    let size = u32::try_from(data.len()).expect("a resource under 4 GiB");
    let header = [
       size,
       32,
-      0xFFFF | u32::from(kind) << 16,
-      0xFFFF | 1 << 16,
+      0xFFFF | u32::from(*kind) << 16,
+      0xFFFF | u32::from(*id) << 16,
       0,
       0x0409_0030,
       0,
