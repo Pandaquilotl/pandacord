@@ -1649,6 +1649,29 @@ pub const LOCATORS: &[Locator] = &[
    },
    #[cfg(desktop_locators)]
    Locator {
+      name:     "account actions",
+      families: DESKTOP,
+      run:      |ix| {
+         match user_panel::account_actions(ix)? {
+            user_panel::AccountActions::DivId => Ok("Div::id (account-input-pair)".to_owned()),
+            user_panel::AccountActions::Node {
+               pair,
+               append,
+               child_node,
+               component,
+            } => {
+               let pair = hookable(ix, pair)?;
+               let child_node = hookable(ix, child_node)?;
+               Ok(format!(
+                  "pair {pair}, append {append:#x} -> child_node {child_node}, component \
+                   {component:x?}"
+               ))
+            },
+         }
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
       name:     "sound volume",
       families: DESKTOP,
       run:      |ix| {
