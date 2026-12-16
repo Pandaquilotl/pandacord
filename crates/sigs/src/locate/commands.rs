@@ -308,7 +308,8 @@ pub struct BuiltinCode {
    /// `collect(out, iter) -> Vec<Command>`, `iter` opening with the table's
    /// start and end.
    pub collect:      Callee,
-   /// `convert(out, state, entry, intl, intl_vtable) -> Command`.
+   /// `convert(out, state, entry, intl, intl_vtable) -> Command`, or from
+   /// 2.0.101321 on Windows `convert(out, entry, intl, intl_vtable, u32, bool)`.
    pub convert:      Callee,
    /// `matcher(out, state, channel, text, len, intl, intl_vtable) ->
    /// Option<Matched>`, `Matched` being the command, the section's `String`,
@@ -355,7 +356,7 @@ pub fn builtin_code(ix: &Index<'_>, table: &BuiltinTable) -> Found<BuiltinCode> 
       .one("built-in command by id")?;
    for (func, most, what) in [
       (collect.start, 2, "collect"),
-      (convert.start, 5, "convert"),
+      (convert.start, 7, "convert"),
       (matcher.func, 7, "matcher"),
       (by_id.start, 7, "lookup by id"),
    ] {
