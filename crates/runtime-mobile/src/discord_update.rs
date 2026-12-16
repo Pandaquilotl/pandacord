@@ -1,6 +1,5 @@
 //! Updates Discord itself to a build CI checked against the release the site
-//! serves (`.github/workflows/discord.yml`), which lists it in
-//! `web/discord.json` with each split's SHA-256.
+//! serves, which `web/discord.json` lists with each split's SHA-256.
 //!
 //! The splits this phone needs come from the tracker the file names, each
 //! checked against its hash, and merge with the site's loader and the
