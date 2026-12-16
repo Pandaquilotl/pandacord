@@ -52,6 +52,17 @@ pub fn set(held: impl IntoIterator<Item = u8>) {
    FACTOR.store(lowest.to_bits(), Ordering::Release);
 }
 
+/// `percent` as loud as Discord's own sounds play now.
+#[expect(
+   clippy::cast_possible_truncation,
+   clippy::cast_sign_loss,
+   reason = "a percentage times at most 1.0"
+)]
+pub fn scaled(percent: u8) -> u8 {
+   let factor = f32::from_bits(FACTOR.load(Ordering::Acquire));
+   (f32::from(percent.min(100)) * factor).round() as u8
+}
+
 #[cfg(all(windows, target_arch = "x86_64"))]
 #[unsafe(naked)]
 extern "C" fn shim() {

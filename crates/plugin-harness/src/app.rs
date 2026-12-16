@@ -369,6 +369,20 @@ pub enum Change {
    /// The account's settings change, as [`App::hide_game_activity`] makes
    /// them.
    Settings,
+   /// The account finishes quest `quest`.
+   QuestFinished { quest: u64 },
+}
+
+#[derive(Serialize)]
+struct QuestUpdate {
+   user_status: QuestStatus,
+}
+
+#[derive(Serialize)]
+struct QuestStatus {
+   user_id:      String,
+   quest_id:     String,
+   completed_at: String,
 }
 
 #[derive(Serialize)]
@@ -457,6 +471,7 @@ struct RelationshipChange {
 
 impl Change {
    /// The gateway frame that carries it.
+   #[expect(clippy::too_many_lines, reason = "one arm for each change")]
    fn frame(self) -> String {
       let relationship = |user: u64, kind, user_ignored| {
          serde_json::to_string(&RelationshipChange {
@@ -556,6 +571,16 @@ impl Change {
             };
             ("USER_SETTINGS_PROTO_UPDATE", serde_json::to_string(&update))
          },
+         Self::QuestFinished { quest } => {
+            let update = QuestUpdate {
+               user_status: QuestStatus {
+                  user_id:      ACCOUNT.to_string(),
+                  quest_id:     quest.to_string(),
+                  completed_at: timestamp(SystemTime::now()),
+               },
+            };
+            ("QUESTS_USER_STATUS_UPDATE", serde_json::to_string(&update))
+         },
       };
       let data = data.expect("a change's fields are strings, numbers and bools");
       format!(r#"{{"t":"{event}","d":{data}}}"#)
@@ -629,6 +654,10 @@ struct Upload {
 pub enum Read {
    /// The quests offered to the account.
    Quests,
+   /// The quests the account claimed.
+   ClaimedQuests,
+   /// The ad for `placement`, as Discord numbers the places it draws one.
+   QuestAd { placement: u8 },
    /// `user`'s profile.
    Profile { user: u64 },
    /// The badges `user` has and could earn.
@@ -1195,6 +1224,10 @@ impl App {
    pub fn reads<R: DeserializeOwned>(&self, read: Read, answer: &impl Serialize) -> R {
       let url = match read {
          Read::Quests => "https://discord.com/api/v9/quests/@me".to_owned(),
+         Read::ClaimedQuests => "https://discord.com/api/v9/quests/@me/claimed".to_owned(),
+         Read::QuestAd { placement } => {
+            format!("https://discord.com/api/v9/quests/decision?placement={placement}")
+         },
          Read::Profile { user } => format!("https://discord.com/api/v9/users/{user}/profile"),
          Read::Badges { user } => format!("https://discord.com/api/v9/users/{user}/badges"),
       };
@@ -1226,6 +1259,36 @@ impl App {
          Routine::Metrics => self.observed("https://discord.com/api/v9/metrics/v2", b"{}".to_vec()),
       };
       sent.is_some()
+   }
+
+   /// Whether usage event `kind` with `properties`, which the client reports
+   /// after the user does something it counts, reaches Discord unchanged.
+   ///
+   /// # Panics
+   ///
+   /// When `properties` is not JSON.
+   #[must_use]
+   pub fn counts<T: Serialize>(&self, kind: &str, properties: &T) -> bool {
+      #[derive(Serialize)]
+      struct Event<'a, T> {
+         r#type:     &'a str,
+         properties: &'a T,
+      }
+      #[derive(Serialize)]
+      struct Events<'a, T> {
+         events: [Event<'a, T>; 1],
+      }
+
+      let events = Events {
+         events: [Event {
+            r#type: kind,
+            properties,
+         }],
+      };
+      let body = serde_json::to_vec(&events).expect("a usage event is JSON");
+      self
+         .observed("https://discord.com/api/v9/science", body.clone())
+         .is_some_and(|sent| sent == body)
    }
 
    /// Uploads `files` the way the client does before it posts their
