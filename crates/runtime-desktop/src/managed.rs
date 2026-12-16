@@ -16,7 +16,6 @@ use std::{
 };
 
 use phoenix_runtime::update::{
-   Channel,
    LoaderUpdates,
    VERSION,
 };
@@ -206,7 +205,7 @@ pub fn loaded_path() -> Result<PathBuf, String> {
 pub enum Applied {
    /// None was waiting for this start.
    Nothing,
-   /// This start runs it, or a newer loader from the same channel.
+   /// This start runs it, or a newer loader.
    Took,
    /// This start still runs another loader than update `version`.
    Kept { version: String, why: Kept },
@@ -216,9 +215,8 @@ pub enum Applied {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Kept {
    /// The launcher put loader `by` where the update was. With auto update on
-   /// it installs the site's loader for its channel and the Discord build on
-   /// every start; with it off, only when `launcher.conf` names another
-   /// channel than the installed loader's.
+   /// it installs the site's loader for the Discord build on every start; with
+   /// it off, only when it finds none.
    Replaced {
       by:          String,
       auto_update: bool,
@@ -237,9 +235,7 @@ impl Kept {
          } => {
             format!(
                "Pandacord's launcher replaced it with {by} when Discord restarted, the loader the \
-                site lists for the {} channel and this Discord build (auto update is on in \
-                launcher.conf)",
-               Channel::of_version(by).label()
+                site lists for this Discord build (auto update is on in launcher.conf)"
             )
          },
          Self::Replaced {
@@ -248,8 +244,7 @@ impl Kept {
          } => {
             format!(
                "Pandacord's launcher replaced it with {by} when Discord restarted. Auto update is \
-                off in launcher.conf, so the launcher only does that when the channel there \
-                differs from the installed loader's"
+                off in launcher.conf, so the launcher only does that when the loader is missing"
             )
          },
          Self::NotLoaded { running } => {
@@ -273,10 +268,8 @@ fn diagnose(
    let Some(version) = marker.map(str::trim).filter(|version| !version.is_empty()) else {
       return Applied::Nothing;
    };
-   // Versions sort by date as strings, and only within a channel: a stable
-   // build is a prefix of a prerelease one from the same commit.
-   let newer = running > version && Channel::of_version(running) == Channel::of_version(version);
-   if running == version || newer {
+   // Versions sort by date as strings.
+   if running >= version {
       return Applied::Took;
    }
    let why = match stamp.map(str::trim) {
@@ -447,7 +440,6 @@ mod tests {
       const OLD: &str = "2026.12.01.0900-0123456";
       const NEW: &str = "2026.12.08.0900-def5678";
       const NEWER: &str = "2026.12.09.0900-fedcba9";
-      const PRE: &str = "2026.12.08.0900-def5678-pre.42";
       for auto_update in [true, false] {
          // Nothing installed in-app.
          assert_eq!(
@@ -479,18 +471,6 @@ mod tests {
                version: NEW.to_owned(),
                why:     Kept::Replaced {
                   by: OLD.to_owned(),
-                  auto_update,
-               },
-            }
-         );
-         // A switch to stable from a prerelease of the same commit is no
-         // newer build, though it sorts after it.
-         assert_eq!(
-            diagnose(Some(NEW), Some(PRE), PRE, auto_update),
-            Applied::Kept {
-               version: NEW.to_owned(),
-               why:     Kept::Replaced {
-                  by: PRE.to_owned(),
                   auto_update,
                },
             }

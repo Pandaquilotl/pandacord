@@ -293,7 +293,6 @@ impl Settings {
             | Press::Choose(..)
             | Press::ToggleStaff
             | Press::ToggleRemoteShell
-            | Press::ToggleChannel
             | Press::ToggleTheme(_)
             | Press::ToggleHideInstalled),
          ) => self.rerender_all(Some(press)),
