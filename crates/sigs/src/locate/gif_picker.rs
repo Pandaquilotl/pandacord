@@ -51,7 +51,9 @@ const SHARED: usize = 1000;
 /// 2.0.100825 adds the input to the bar's own output after the bar and hands
 /// that row to the header's first `Div::child` after it, so on arm64 a row
 /// joining the bar's output with the input counts after the bar too. x86 2498
-/// joins one as well, which Discord draws under the input.
+/// joins one as well, which Discord draws under the input. Windows 2.0.101321
+/// builds the bar in one arm and the favorites title in the next, and adds the
+/// row after both, so the second is the next that runs after the bar's own.
 fn header_row(ix: &Index<'_>, render: &Func<'_>, bar: usize) -> Found<usize> {
    const RSI: Reg = 6;
    const RDI: Reg = 7;
@@ -136,12 +138,32 @@ fn header_row(ix: &Index<'_>, render: &Func<'_>, bar: usize) -> Found<usize> {
    if let Some(site) = input_row() {
       return Ok(site);
    }
-   calls[after + 1..]
+   let mut sites = calls[after + 1..]
       .iter()
       .filter(|&&(_, callee)| callee == child)
-      .nth(1)
-      .map(|&(site, _)| site)
+      .map(|&(site, _)| site);
+   let first = sites.next().and_then(&call_at);
+   let next = first.map_or(0, |at| {
+      resumes_at(steps[at + 1..].iter().map(|step| (step.at, step.op)))
+   });
+   sites
+      .find(|&site| site >= next)
       .ok_or_else(|| "no GIF header row after the search bar".to_owned())
+}
+
+/// Where the code in `steps` goes on once its arm ends: the target when its
+/// first jump is an unconditional one forward, else 0.
+fn resumes_at(steps: impl IntoIterator<Item = (usize, Op)>) -> usize {
+   steps
+      .into_iter()
+      .find_map(|(at, op)| {
+         match op {
+            Op::Jump(target) if target > at => Some(target),
+            Op::Jump(_) | Op::Branch(_) | Op::Ret => Some(0),
+            _ => None,
+         }
+      })
+      .unwrap_or(0)
 }
 
 /// The render's first load of the search input's id.
@@ -383,4 +405,20 @@ pub fn gif_send(ix: &Index<'_>) -> Found<usize> {
       })?;
    let update = span.callers().one("GIF send update")?;
    update.callers().one("GIF send").map(|func| func.start)
+}
+
+#[cfg(test)]
+mod tests {
+   use super::*;
+
+   #[test]
+   fn an_arm_resumes_where_it_jumps_forward() {
+      let call = (0x100, Op::Call(0x9000));
+      assert_eq!(resumes_at([call, (0x105, Op::Jump(0x300))]), 0x300);
+      // Back, only sometimes, or not at all: the next call stays the next one.
+      assert_eq!(resumes_at([call, (0x105, Op::Jump(0x80))]), 0);
+      assert_eq!(resumes_at([(0x100, Op::Branch(0x180)), (0x105, Op::Jump(0x300))]), 0);
+      assert_eq!(resumes_at([call, (0x105, Op::Ret)]), 0);
+      assert_eq!(resumes_at([call]), 0);
+   }
 }
