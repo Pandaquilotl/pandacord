@@ -77,7 +77,9 @@ use crate::{
 type Word = MaybeUninit<usize>;
 const WORD: usize = size_of::<usize>();
 type CollectFn = unsafe extern "C" fn(*mut u8, *mut usize) -> *mut u8;
-type ConvertFn = unsafe extern "C" fn(*mut u8, Word, *const u8, Word, Word) -> *mut u8;
+/// Every argument a build passes after the slot. 2.0.101321 for Windows dropped
+/// the state ahead of the entry and added two after the intl pair.
+type ConvertFn = unsafe extern "C" fn(*mut u8, Word, Word, Word, Word, Word, Word) -> *mut u8;
 type LookupFn = unsafe extern "C" fn(*mut u8, Word, Word, *const u8, usize, Word, Word) -> *mut u8;
 type SubmitFn = unsafe extern "C" fn(*mut u8, Word, u64, *const u8, usize, Word) -> *mut u8;
 type ExecuteFn =
@@ -146,6 +148,7 @@ static IDS_FIT: AtomicU8 = AtomicU8::new(UNSURE);
 static COLLECT: OnceLock<CollectFn> = OnceLock::new();
 static MATCHER: OnceLock<LookupFn> = OnceLock::new();
 static BY_ID: OnceLock<LookupFn> = OnceLock::new();
+static CONVERT: OnceLock<ConvertFn> = OnceLock::new();
 static SUBMIT: OnceLock<SubmitFn> = OnceLock::new();
 static EXECUTE: OnceLock<ExecuteFn> = OnceLock::new();
 static RUNNER: OnceLock<RunnerFn> = OnceLock::new();
@@ -166,6 +169,8 @@ thread_local! {
    static CLEAR: Cell<bool> = const { Cell::new(false) };
    static SUBMITS: Cell<u64> = const { Cell::new(0) };
    static RAN: RefCell<Option<Ran>> = const { RefCell::new(None) };
+   /// The plugin command's entry [`converting`] puts in place of `/shrug`'s.
+   static INSTEAD: Cell<Option<usize>> = const { Cell::new(None) };
 }
 
 /// Phoenix resolves a submitted draft up to three times (compose, analytics,
@@ -192,7 +197,6 @@ struct State {
    choices:  Option<BuiltinChoices>,
    layout:   Option<OptionLayout>,
    sections: Option<BuiltinSections>,
-   convert:  ConvertFn,
    clear:    DraftClear,
    ok_tag:   Option<usize>,
    /// `/shrug`'s id, which every plugin command's entry starts out with.
@@ -318,15 +322,6 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
       .get(ix)
       .inspect_err(|err| log::warn!("built-in commands: {err}, so they list as Built-In"))
       .ok();
-   let convert = if code.convert.slot_x8 {
-      crate::sret_wrap(code.convert.func)
-   } else {
-      Ok(code.convert.func)
-   };
-   let convert = match convert {
-      Ok(convert) => convert,
-      Err(err) => return off(&err),
-   };
    let clear = match DraftClear::new(run.clear) {
       Ok(clear) => clear,
       Err(err) => return off(&err),
@@ -361,9 +356,6 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
       choices,
       layout,
       sections,
-      // SAFETY: the located convert, which `ConvertFn` spells with its slot
-      // first.
-      convert: unsafe { std::mem::transmute::<usize, ConvertFn>(convert) },
       ok_tag,
       shrug: format!("-{kind}"),
    });
@@ -526,6 +518,7 @@ unsafe fn hook_runs(
          hook!(image, code.collect => collect, &COLLECT),
          hook!(image, code.matcher => matcher, &MATCHER),
          hook!(image, code.by_id => by_id, &BY_ID),
+         hook!(image, code.convert => converting, &CONVERT),
          hook!(image, submit => submit_detour, &SUBMIT),
          hook!(image, run.execute => execute, &EXECUTE),
          hook!(image, run.runner => runner, &RUNNER),
@@ -1321,14 +1314,19 @@ fn named(text: &str) -> Option<(usize, &'static Entry, &str)> {
    })
 }
 
-/// Makes the command of the plugin command at `entry` in `out`.
+/// Makes the command of the plugin command at `entry` in `out`, by having
+/// Discord look `/shrug` up by its id and [`converting`] swap the entry, so what
+/// else a build's convert takes comes from Discord. Without that swap `out`
+/// holds no plugin command, and this is false.
 ///
 /// # Safety
 ///
-/// `out` holds a command, and `state`, `intl` and `intl_vtable` are a lookup's.
+/// `out` has room for a command, and `state`, `channel`, `intl` and
+/// `intl_vtable` are a lookup's.
 unsafe fn convert(
    out: *mut u8,
    state: Word,
+   channel: Word,
    entry: usize,
    command: &Entry,
    intl: Word,
@@ -1337,12 +1335,54 @@ unsafe fn convert(
    let Some(located) = STATE.get() else {
       return false;
    };
-   // SAFETY: forwarded from the caller, and `entry` is a plugin command's,
-   // shaped as Discord's.
-   unsafe {
-      (located.convert)(out, state, entry as *const u8, intl, intl_vtable);
-      made(located, out, command)
+   let (id, len) = (located.shrug.as_ptr(), located.shrug.len());
+   INSTEAD.set(Some(entry));
+   // SAFETY: forwarded from the caller, with `/shrug`'s id.
+   unsafe { orig(&BY_ID)(out, state, channel, id, len, intl, intl_vtable) };
+   if INSTEAD.take().is_some() {
+      return false;
    }
+   // SAFETY: the lookup filled `out` with the command converted from `entry`.
+   unsafe { made(located, out, command) };
+   true
+}
+
+/// Converts the plugin command [`convert`] asks for in place of `/shrug`.
+unsafe extern "C" fn converting(
+   out: *mut u8,
+   mut a1: Word,
+   mut a2: Word,
+   a3: Word,
+   a4: Word,
+   a5: Word,
+   a6: Word,
+) -> *mut u8 {
+   if let Some(entry) = INSTEAD.get()
+      && let Some(located) = STATE.get()
+      && swap_entry(&located.table, &mut a1, &mut a2, entry)
+   {
+      INSTEAD.set(None);
+   }
+   // SAFETY: forwards the convert's arguments, the entry swapped for one shaped
+   // as Discord's.
+   unsafe { orig(&CONVERT)(out, a1, a2, a3, a4, a5, a6) }
+}
+
+/// Puts `entry` where a convert was passed `/shrug`'s: its first argument, or
+/// its second on builds that pass the state first.
+fn swap_entry(table: &BuiltinTable, first: &mut Word, second: &mut Word, entry: usize) -> bool {
+   let at = table.shrug - table.table;
+   let shrug = |word: &Word| {
+      // SAFETY: both are pointers on every build: the entry and the intl, or the
+      // state and the entry.
+      let word = unsafe { word.assume_init() };
+      word == table.shrug || table.copies.iter().any(|copy| word == copy + at)
+   };
+   let Some(word) = [first, second].into_iter().find(|word| shrug(word)) else {
+      return false;
+   };
+   *word = Word::new(entry);
+   true
 }
 
 /// # Safety
@@ -1393,10 +1433,14 @@ unsafe extern "C" fn matcher(
       return unsafe { orig(out, state, channel, text, len, intl, intl_vtable) };
    };
    let tail = located.code.command_size;
+   // SAFETY: `out` holds a whole match, and the rest are the matcher's.
+   if !unsafe { convert(out, state, channel, entry, command, intl, intl_vtable) } {
+      // SAFETY: forwards the matcher's arguments.
+      return unsafe { orig(out, state, channel, text, len, intl, intl_vtable) };
+   }
    // SAFETY: `out` holds a whole match: the command, the section's `String`
    // it owns, the flag byte and the rest of `text`, which outlives it.
    unsafe {
-      convert(out, state, entry, command, intl, intl_vtable);
       for (index, word) in section.into_iter().enumerate() {
          write_word(out, tail + index * WORD, word);
       }
@@ -1467,7 +1511,10 @@ unsafe extern "C" fn by_id(
       return unsafe { orig(out, state, channel, id, len, intl, intl_vtable) };
    };
    // SAFETY: `out` holds an optional command, which this fills.
-   unsafe { convert(out, state, entry, command, intl, intl_vtable) };
+   if !unsafe { convert(out, state, channel, entry, command, intl, intl_vtable) } {
+      // SAFETY: forwards the lookup's arguments, whose id names no built-in.
+      return unsafe { orig(out, state, channel, id, len, intl, intl_vtable) };
+   }
    out
 }
 
@@ -2200,6 +2247,33 @@ mod tests {
          value[1],
          value[2],
       ]
+   }
+
+   #[test]
+   fn a_plugin_entry_replaces_shrugs_wherever_a_build_passes_it() {
+      let table = BuiltinTable {
+         table:   0x1000,
+         count:   17,
+         stride:  88,
+         name_at: 16,
+         key_at:  32,
+         shrug:   0x1160,
+         names:   Vec::new(),
+         copies:  vec![0x9000],
+      };
+      let swapped = |first: usize, second: usize| {
+         let mut words = [Word::new(first), Word::new(second)];
+         let [a, b] = &mut words;
+         let found = swap_entry(&table, a, b, 0x42);
+         // SAFETY: both were set above.
+         (found, words.map(|word| unsafe { word.assume_init() }))
+      };
+      // The entry first, as 2.0.101321 for Windows passes it, or after the state.
+      assert_eq!(swapped(0x1160, 0x5000), (true, [0x42, 0x5000]));
+      assert_eq!(swapped(0x5000, 0x1160), (true, [0x5000, 0x42]));
+      assert_eq!(swapped(0x5000, 0x9160), (true, [0x5000, 0x42]));
+      // Another built-in's entry stays.
+      assert_eq!(swapped(0x1000, 0x5000), (false, [0x1000, 0x5000]));
    }
 
    #[test]
