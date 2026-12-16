@@ -51,7 +51,9 @@ const SHARED: usize = 1000;
 /// 2.0.100825 adds the input to the bar's own output after the bar and hands
 /// that row to the header's first `Div::child` after it, so on arm64 a row
 /// joining the bar's output with the input counts after the bar too. x86 2498
-/// joins one as well, which Discord draws under the input.
+/// joins one as well, which Discord draws under the input. Windows 2.0.101321
+/// hands the joined row to the header in the bar's own arm, and the next
+/// `Div::child` adds the favorites title in the other one.
 fn header_row(ix: &Index<'_>, render: &Func<'_>, bar: usize) -> Found<usize> {
    const RSI: Reg = 6;
    const RDI: Reg = 7;
@@ -117,7 +119,15 @@ fn header_row(ix: &Index<'_>, render: &Func<'_>, bar: usize) -> Found<usize> {
             && let Some(src) = stack(at, arg)
             && rows.made.contains(&src)
          {
-            return (at < bar_at || (ix.isa == Isa::Aarch64 && rows.joined.contains(&src)))
+            let next = calls
+               .iter()
+               .find(|&&(site, callee)| callee == child && site > step.at)
+               .map(|&(site, _)| site);
+            let alone = || {
+               next.is_some_and(|next| jumps_past(steps[at + 1..].iter().map(|step| step.op), next))
+            };
+            let joined = rows.joined.contains(&src) && (ix.isa == Isa::Aarch64 || alone());
+            return (at < bar_at || joined)
                .then_some(step.at)
                .filter(|&site| (render.start..render.end).contains(&site));
          }
@@ -142,6 +152,20 @@ fn header_row(ix: &Index<'_>, render: &Func<'_>, bar: usize) -> Found<usize> {
       .nth(1)
       .map(|&(site, _)| site)
       .ok_or_else(|| "no GIF header row after the search bar".to_owned())
+}
+
+/// Whether the first jump in `ops` is unconditional and lands after `site`, so
+/// `site` is in another arm.
+fn jumps_past(ops: impl IntoIterator<Item = Op>, site: usize) -> bool {
+   ops.into_iter()
+      .find_map(|op| {
+         match op {
+            Op::Jump(target) => Some(target > site),
+            Op::Branch(_) | Op::Ret => Some(false),
+            _ => None,
+         }
+      })
+      .unwrap_or(false)
 }
 
 /// The render's first load of the search input's id.
@@ -383,4 +407,20 @@ pub fn gif_send(ix: &Index<'_>) -> Found<usize> {
       })?;
    let update = span.callers().one("GIF send update")?;
    update.callers().one("GIF send").map(|func| func.start)
+}
+
+#[cfg(test)]
+mod tests {
+   use super::*;
+
+   #[test]
+   fn a_call_is_in_another_arm_when_the_code_jumps_past_it() {
+      let call = Op::Call(0x9000);
+      assert!(jumps_past([call, Op::Jump(0x300)], 0x200));
+      // Into the code before it, or only sometimes past it.
+      assert!(!jumps_past([call, Op::Jump(0x180)], 0x200));
+      assert!(!jumps_past([Op::Branch(0x180), Op::Jump(0x300)], 0x200));
+      assert!(!jumps_past([call, Op::Ret, Op::Jump(0x300)], 0x200));
+      assert!(!jumps_past([call], 0x200));
+   }
 }
