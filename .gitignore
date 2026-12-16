@@ -1,7 +1,5 @@
 *
 
-!.cade
-!.coderabbit.yaml
 !.editorconfig
 !.gitattributes
 !.gitignore
@@ -24,8 +22,6 @@
 !.github/workflows/
 !.github/workflows/*.yml
 !.github/dependabot.yml
-!.github/assets/
-!.github/assets/*.svg
 
 !crates/
 !crates/*/
@@ -66,13 +62,6 @@
 !wit/
 !wit/*.wit
 
-!frida/
-!frida/*.js
-!frida/*.mjs
-!frida/*.sh
-!frida/package.json
-!frida/package-lock.json
-
 !nix/
 !nix/*.nix
 !nix/*.nu
@@ -106,13 +95,3 @@
 !web/discord.json
 !web/tools/
 !web/tools/*.ts
-!web/plugins/
-!web/plugins/frida-*.js
-!web/plugins/frida-gadget-*.so.gz
-!web/plugins/platform-indicators/
-!web/plugins/platform-indicators/*.svg
-!web/plugins/platform-indicators/*.png
-
-!plugins-js/
-!plugins-js/*.js
-!plugins-js/LICENSE-GPL-3.0

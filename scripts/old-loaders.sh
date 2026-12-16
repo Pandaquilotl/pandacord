@@ -6,11 +6,9 @@
 #
 # web/discord.json's `loaders` maps a Discord build this Pandacord no longer
 # runs on to the last release that did. Unpacked into web/loaders, they are
-# what web/tools/bundle-plugins.ts lists in version.json's `discord_loaders`,
-# and scripts/assemble-site.sh, which deploy-site.yml runs, unpacks the ones
-# both channels' version.json list into the site's loaders/, where the
-# launchers fetch them. They never go into
-# site.tar.gz, which would carry each release twice more on a site GitHub
+# what web/tools/bundle-plugins.ts lists in version.json's `discord_loaders`.
+# The site serves them from loaders/, where the launchers fetch them. They
+# never go into site.tar.gz, which would carry each release twice more on a site GitHub
 # Pages caps at 1 GB.
 #
 # Each comes from the release's site.tar.gz (circus attaches one to every

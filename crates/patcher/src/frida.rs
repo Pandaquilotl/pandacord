@@ -15,7 +15,7 @@ const SCRIPT: &str = "libfrg.js.so";
 /// Every file [`files`] adds to the native library directory.
 pub const FILES: [&str; 3] = [GADGET, CONFIG, SCRIPT];
 
-/// The gadget's script, `bootstrap` (frida/bootstrap.js) with `plugins`.
+/// The gadget's script, `bootstrap` with `plugins`.
 ///
 /// The bootstrap copies the plugins into the app's files and runs them next to
 /// plugins added in the app. The gadget's own load errors go nowhere on

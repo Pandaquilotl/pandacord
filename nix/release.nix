@@ -199,13 +199,12 @@ let
       ../scripts/pandacord-linux.sh
       ../scripts/pandacord-macos.sh
       ../scripts/install-discord.sh
-      (lib.fileset.fileFilter (file: lib.hasPrefix "frida-" file.name) ../web/plugins)
     ];
   };
 
   natives = pkgs.runCommand "pandacord-site-natives" { } ''
     mkdir $out
-    cp ${committed}/scripts/* ${committed}/web/plugins/frida-* $out/
+    cp ${committed}/scripts/* $out/
     ${lib.concatMapStrings (part: "cp ${part}/* $out/\n") (
       lib.attrValues (lib.filterAttrs (name: _: !lib.hasPrefix "macos" name && name != "ios") parts)
     )}
