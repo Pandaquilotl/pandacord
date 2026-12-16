@@ -1,0 +1,82 @@
+@font-face { font-family: "Dela Gothic One"; src: url(fonts/dela-gothic-one.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: "Albert Sans"; src: url(fonts/albert-sans.woff2) format("woff2"); font-weight: 400 800; font-display: swap; }
+:root { --ink: #171a17; --snow: #fff; --mist: #cfe3b4; --shoot: #a5ca78; --leaf: #23583a; --paper: #f3f8ec; --gap: clamp(1.25rem, 5vw, 5rem); }
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--mist); color: var(--ink); font: 400 1.125rem/1.55 "Albert Sans", system-ui, sans-serif; }
+h1, h2, .mark { font-family: "Dela Gothic One", "Albert Sans", sans-serif; font-weight: 400; text-wrap: balance; }
+h1 { font-size: clamp(2.5rem, 5.200vw, 4.750rem); line-height: 1.08; margin: 0 0 1.500rem; }
+h2 { font-size: clamp(1.750rem, 3.200vw, 2.750rem); line-height: 1.15; margin: 0 0 1rem; }
+h3 { font-size: 1.250rem; line-height: 1.3; margin: 0 0 .350rem; }
+p { margin: 0 0 1rem; max-width: 62ch; }
+a { color: inherit; text-underline-offset: .200em; }
+:focus-visible { outline: 3px solid var(--leaf); outline-offset: 3px; border-radius: 4px; }
+.small { font-size: 1rem; }
+
+.top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .500rem 2rem; padding: 1.250rem var(--gap); }
+.mark { display: flex; align-items: center; gap: .600rem; font-size: 1.300rem; text-decoration: none; }
+nav { display: flex; gap: 1.500rem; font-weight: 600; }
+nav a { text-decoration: none; padding: .400rem 0; }
+nav a:hover { text-decoration: underline; }
+
+.hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; gap: var(--gap); padding: 1.500rem var(--gap) 5rem; }
+.pitch { align-self: center; }
+.pitch > p:not(.small) { font-size: 1.300rem; max-width: 34ch; }
+.download { display: inline-block; margin: .750rem 0 1.250rem; padding: 1rem 1.750rem; background: var(--ink); color: var(--snow); font-weight: 700; font-size: 1.200rem; text-decoration: none; border-radius: 999px; }
+.download:hover { background: var(--leaf); }
+
+.stage { min-width: 0; }
+.panda { display: block; width: min(76%, 24rem); margin: 0 auto -1px; }
+.ink { fill: var(--ink); }
+#eyes { transition: transform .250s ease-out; }
+.chat { position: relative; background: var(--ink); color: var(--snow); border-radius: 22px; padding: 2.250rem 1.500rem 1.500rem; }
+.paw { position: absolute; top: -20px; width: 74px; height: 44px; background: var(--ink); border-radius: 37px 37px 20px 20px; box-shadow: 0 0 0 4px var(--snow); clip-path: inset(-4px -4px 20px -4px); }
+.paw.left { left: 12%; } .paw.right { right: 12%; }
+.chat label, .chat legend, .label { font-weight: 600; font-size: 1rem; margin: 0 0 .400rem; padding: 0; }
+textarea { display: block; width: 100%; resize: vertical; background: #2b302b; color: var(--snow); border: 0; border-radius: 10px; padding: .800rem 1rem; font: inherit; }
+.chat :focus-visible { outline-color: var(--shoot); }
+fieldset { border: 0; margin: 1.250rem 0; padding: 0; display: flex; flex-wrap: wrap; gap: .500rem; }
+fieldset label { margin: 0; cursor: pointer; }
+fieldset input { position: absolute; opacity: 0; }
+fieldset span { display: block; padding: .450rem .900rem; border: 2px solid #59625a; border-radius: 999px; font-weight: 600; }
+fieldset input:checked + span { background: var(--shoot); border-color: var(--shoot); color: var(--ink); }
+fieldset input:focus-visible + span { outline: 3px solid var(--snow); outline-offset: 2px; }
+output { display: block; min-height: 3.400em; font-size: 1.200rem; line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; }
+.stage > .small { margin: .900rem 0 0; }
+
+.plugins { background: var(--paper); padding: 5rem var(--gap); }
+.find { display: grid; grid-template-columns: minmax(0, 26rem) 1fr; align-items: center; gap: .400rem 1.250rem; margin: 2rem 0 1rem; }
+.find label { grid-column: 1 / -1; font-weight: 600; }
+.find input { width: 100%; font: inherit; padding: .750rem 1rem; border: 2px solid var(--ink); border-radius: 10px; background: var(--snow); color: inherit; }
+.find p { margin: 0; }
+#list { list-style: none; margin: 0; padding: 0; columns: 24rem; column-gap: 3.500rem; }
+#list li { break-inside: avoid; padding: .850rem 0; }
+#list b { font-weight: 700; font-size: 1.150rem; }
+#list p { margin: .100rem 0 0; font-size: 1.050rem; }
+#list small { display: block; font-size: .950rem; color: #4a5a4b; }
+#more { font: inherit; font-weight: 700; margin-top: 1.250rem; padding: .750rem 1.500rem; background: none; border: 2px solid var(--ink); border-radius: 999px; color: inherit; cursor: pointer; }
+#more:hover { background: var(--ink); color: var(--snow); }
+
+.looks { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: var(--gap); align-items: center; padding: 5rem var(--gap); background: var(--leaf); color: var(--snow); }
+.looks :focus-visible { outline-color: var(--snow); }
+figure { margin: 0; background: #202024; padding: 1rem; border-radius: 14px; }
+figure img { display: block; width: 100%; height: auto; }
+
+.install { padding: 5rem var(--gap) 4rem; }
+.install ol { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2.500rem; list-style: none; counter-reset: step; margin: 2rem 0; padding: 0; }
+.install li { counter-increment: step; }
+.install li::before { content: counter(step); font: 400 3.250rem/1 "Dela Gothic One", sans-serif; display: block; margin-bottom: .750rem; }
+.before { margin: 0 var(--gap) 5rem; padding: 2.500rem clamp(1.250rem, 4vw, 3rem); background: var(--snow); border-radius: 22px; }
+.before ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 1rem; }
+.before li { max-width: 72ch; }
+
+footer { background: var(--ink); color: var(--snow); padding: 2.500rem var(--gap); font-size: 1rem; }
+footer p:last-child { margin: 0; display: flex; flex-wrap: wrap; gap: .500rem 1.500rem; }
+footer :focus-visible { outline-color: var(--shoot); }
+
+@media (max-width: 860px) {
+  .hero, .looks, .install ol { grid-template-columns: minmax(0, 1fr); }
+  .hero { padding-bottom: 3.500rem; }
+  .find { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } #eyes { transition: none; } }

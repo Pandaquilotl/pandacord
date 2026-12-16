@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pandacord: plugins and themes for Discord Phoenix</title>
+<meta name="description" content="Pandacord adds plugins and themes to Discord Phoenix, Discord's native Windows app. Free and open source.">
+<link rel="icon" href="panda.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/dela-gothic-one.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="mark" href="#top"><img src="panda.svg" alt="" width="40" height="40">Pandacord</a>
+  <nav><a href="#plugins">Plugins</a><a href="#install">Install</a><a href="https://github.com/xBandaku/pandacord">GitHub</a></nav>
+</header>
+
+<main id="top">
+<section class="hero">
+  <div class="pitch">
+    <h1>Plugins and themes for the new Discord</h1>
+    <p>Pandacord adds them to Discord Phoenix, Discord's native Windows app. It's free and open source.</p>
+    <a class="download" href="https://xbandaku.github.io/pandacord-runtime/plugins/pandacord-windows-x86_64.exe" download>Download for Windows</a>
+    <p class="small">A 1 MB launcher that downloads the rest. <a href="#before">Read this before you install</a>.</p>
+  </div>
+
+  <div class="stage">
+    <svg class="panda" viewBox="0 0 400 250" aria-hidden="true">
+      <circle cx="92" cy="72" r="54" class="ink"/><circle cx="308" cy="72" r="54" class="ink"/>
+      <ellipse cx="200" cy="196" rx="168" ry="158" fill="#fff"/>
+      <ellipse cx="130" cy="168" rx="39" ry="50" transform="rotate(28 130 168)" class="ink"/>
+      <ellipse cx="270" cy="168" rx="39" ry="50" transform="rotate(-28 270 168)" class="ink"/>
+      <g id="eyes"><circle cx="138" cy="164" r="14" fill="#fff"/><circle cx="262" cy="164" r="14" fill="#fff"/></g>
+      <ellipse cx="200" cy="220" rx="22" ry="14" class="ink"/>
+    </svg>
+    <div class="chat">
+      <i class="paw left"></i><i class="paw right"></i>
+      <label for="say">Type a message</label>
+      <textarea id="say" rows="3" spellcheck="false">i dont get it, whats this? https://youtu.be/dQw4w9WgXcQ?si=tracksyou</textarea>
+      <fieldset id="switches"><legend>Switch plugins on</legend></fieldset>
+      <p class="label" id="sent-label">What gets sent</p>
+      <output id="sent" for="say" aria-labelledby="sent-label"></output>
+    </div>
+    <p class="small">These are the real plugins, running on this page. Nothing you type leaves it.</p>
+  </div>
+</section>
+
+<section id="plugins" class="plugins">
+  <h2><span id="total">127</span> plugins to pick from</h2>
+  <p class="lede">Most are rewritten from Vencord and Equicord plugins. Turn each one on or off in Discord's settings, or write your own in JavaScript or WebAssembly.</p>
+  <div class="find">
+    <label for="search">Find a plugin</label>
+    <input id="search" type="search" placeholder="Try translate, voice or emoji" autocomplete="off">
+    <p id="count" aria-live="polite"></p>
+  </div>
+  <ul id="list"></ul>
+  <button id="more" type="button" hidden></button>
+  <noscript><p>See the <a href="https://github.com/xBandaku/pandacord-plugins">plugin list on GitHub</a>.</p></noscript>
+</section>
+
+<section class="looks">
+  <div>
+    <h2>It lives in Discord's own settings</h2>
+    <p>Pandacord adds its pages to the settings you already use. Install a plugin from the catalog, or pick a theme from the theme browser, without leaving Discord.</p>
+    <p>If a plugin ever crashes Discord, restart without plugins from the same place. Your choices are kept.</p>
+  </div>
+  <figure><img src="themes.png" width="720" height="580" loading="lazy" alt="The Themes page in Discord's settings, with three installed themes and buttons to browse or add more"></figure>
+</section>
+
+<section id="install" class="install">
+  <h2>Install it</h2>
+  <ol>
+    <li><h3>Open the download</h3><p>Windows may say it doesn't recognize the app, because it isn't signed. Choose More info, then Run anyway, if you're happy to continue.</p></li>
+    <li><h3>Let it get Discord Phoenix</h3><p>If you don't have it, Pandacord offers to install it. Your normal Discord stays where it is.</p></li>
+    <li><h3>Start Pandacord from the Start menu</h3><p>Open Discord's settings and scroll to Pandacord Settings. Your first plugins are in the Plugin Catalog.</p></li>
+  </ol>
+  <p>You need a 64-bit Windows PC. There's no Mac, Linux or phone version yet.</p>
+</section>
+
+<section id="before" class="before">
+  <h2>Before you install</h2>
+  <ul>
+    <li><strong>Discord doesn't allow modified clients.</strong> Using one could get your account limited or banned. Use a spare account if losing yours would hurt.</li>
+    <li><strong>Many plugins are experimental.</strong> The list above shows which ones haven't been tested on live Discord yet.</li>
+    <li><strong>Plugins run inside your Discord.</strong> Only add other people's plugins if you trust who made them.</li>
+  </ul>
+</section>
+</main>
+
+<footer>
+  <p>Pandacord isn't made or endorsed by Discord. It's a modified version of <a href="https://github.com/sunbird-tools/sunbird">Sunbird</a>, under the <a href="https://github.com/xBandaku/pandacord/blob/main/LICENSE">EUPL 1.2</a>, and isn't endorsed by its authors.</p>
+  <p><a href="https://github.com/xBandaku/pandacord">App source</a> <a href="https://github.com/xBandaku/pandacord-plugins">Plugin source</a> <a href="https://github.com/xBandaku/pandacord/issues">Report a problem</a></p>
+</footer>
+<script src="site.js"></script>
+</body>
+</html>

@@ -1,0 +1,3032 @@
+[
+  {
+    "name": "anonymise-file-names",
+    "description": "Replaces the names of files you upload with random or fixed ones.",
+    "version": "0.1.0",
+    "author": "fawn",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "fawn",
+        "id": "336678828233588736"
+      }
+    ],
+    "tags": [
+      "privacy",
+      "chat"
+    ],
+    "format": "js",
+    "sha256": "47aab6bb47394dfa7f7f219997faaec29a80085dab15d377ddf8231210e8e9d1"
+  },
+  {
+    "name": "at-someone",
+    "description": "Turns @someone in your message into a mention of a random person who talked in the channel.",
+    "version": "0.1.2",
+    "author": "Joona",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "Joona",
+        "id": "297410829589020673"
+      }
+    ],
+    "tags": [
+      "chat",
+      "fun"
+    ],
+    "format": "js",
+    "sha256": "d1eb29bd754bc9053ee7687fcd3e021bf92bef5c21a3b5f97db205378ffabf04"
+  },
+  {
+    "name": "auto-dnd-while-playing",
+    "description": "Shows you as Do Not Disturb to others while you play a game.",
+    "version": "0.1.0",
+    "author": "thororen",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "thororen",
+        "id": "848339671629299742"
+      }
+    ],
+    "tags": [
+      "status",
+      "games"
+    ],
+    "format": "js",
+    "sha256": "9523ad168c62db7f0a7f55a4625f0bbe2b172f2ea571e08307813e384ee12688"
+  },
+  {
+    "name": "base-decoder",
+    "description": "Adds Decode Base64 to the menu of messages that contain Base64 text.",
+    "version": "0.1.1",
+    "author": "ThePirateStoner",
+    "platform": "desktop",
+    "original_authors": [
+      {
+        "name": "ThePirateStoner",
+        "id": "1196220620376121381"
+      }
+    ],
+    "tags": [
+      "chat",
+      "developer"
+    ],
+    "format": "js",
+    "sha256": "03afcd8f0ae23350deb4da524b40f523ecd116de7bec90bf1f10de6fd8219904"
+  },
+  {
+    "name": "better-folders",
+    "description": "Shows the servers of open folders in a column of their own.",
+    "version": "0.1.0",
+    "author": "Juby210, AutumnVN, Nuckyz",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "Juby210",
+        "id": "324622488644616195"
+      },
+      {
+        "name": "AutumnVN",
+        "id": "393694671383166998"
+      },
+      {
+        "name": "Nuckyz",
+        "id": "235834946571337729"
+      }
+    ],
+    "tags": [
+      "servers",
+      "appearance"
+    ],
+    "format": "js",
+    "sha256": "5bb5d3202141d094779bace4aa28b23cbab8aabe19b8b9bf80b96ecef9b63b53"
+  },
+  {
+    "name": "better-invites",
+    "description": "Shows who made a server invite, when it runs out and how big the server is.",
+    "version": "0.1.2",
+    "author": "i am me, thororen",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "i am me",
+        "id": "984392761929256980"
+      },
+      {
+        "name": "thororen",
+        "id": "848339671629299742"
+      }
+    ],
+    "tags": [
+      "chat",
+      "servers"
+    ],
+    "format": "js",
+    "sha256": "c34bdb67b9c2215123693e3332404c81713c3f90100cd93e52136d25e4275956"
+  },
+  {
+    "name": "better-mutual-servers",
+    "description": "Lists the servers you share with someone, with their nickname, roles and join date there.",
+    "version": "0.1.1",
+    "author": "Z1xus",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "Z1xus",
+        "id": "377450600797044746"
+      }
+    ],
+    "tags": [
+      "profiles",
+      "servers"
+    ],
+    "format": "js",
+    "sha256": "cf3d674ca71d2e762e99fccfdcec1a7e16fad2a4e66d7d5cfd69e3e83ceee7aa"
+  },
+  {
+    "name": "better-poll-details",
+    "description": "Shows the votes of a poll before you vote.",
+    "version": "0.1.0",
+    "author": "lethied",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "lethied",
+        "id": "892246841016590386"
+      }
+    ],
+    "tags": [
+      "chat"
+    ],
+    "format": "js",
+    "sha256": "d0af6500cba9c7201c1b624deb36ac5b15f232c9f3bd2457a851fc293824ae2f"
+  },
+  {
+    "name": "better-time-mention",
+    "description": "Turns \"@time 24m\" or \"@time 15:00 UTC+2\" in your messages into a timestamp.",
+    "version": "0.1.0",
+    "author": "creations",
+    "platform": "desktop",
+    "original_authors": [
+      {
+        "name": "creations",
+        "id": "209830981060788225"
+      }
+    ],
+    "tags": [
+      "chat",
+      "time"
+    ],
+    "format": "js",
+    "sha256": "538205648d4113ef6a8785d45597e3475abe29db5e289c856e30b2e189276e40"
+  },
+  {
+    "name": "block-keywords",
+    "description": "Hides messages that contain words you choose.",
+    "version": "0.1.3",
+    "author": "catcraft, secp192k1",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "catcraft",
+        "id": "290162449213292546"
+      },
+      {
+        "name": "secp192k1",
+        "id": "477497542205243392"
+      }
+    ],
+    "tags": [
+      "chat",
+      "privacy"
+    ],
+    "format": "js",
+    "sha256": "a6cce01bd80edbe29ae361d7cae69de9a6e8f5a380ec1039f6b6511206582d22"
+  },
+  {
+    "name": "bypass-status",
+    "description": "Still tells you about chosen people, channels and servers while you are on Do Not Disturb.",
+    "version": "0.1.2",
+    "author": "Inbestigator",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "Inbestigator",
+        "id": "761777382041714690"
+      }
+    ],
+    "tags": [
+      "notifications"
+    ],
+    "format": "js",
+    "sha256": "49e5ea6156aba37b4dc29aa9bc6ab261aa3b4b4de54a0241b28637cdf11b72d4"
+  },
+  {
+    "name": "call-timer",
+    "description": "Shows how long you have been in a voice call, above your account at the bottom left.",
+    "version": "0.1.3",
+    "author": "V",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "V",
+        "id": "343383572805058560"
+      }
+    ],
+    "tags": [
+      "voice"
+    ],
+    "format": "js",
+    "sha256": "43ccbb8f06e730d4f3d7acb8b450c2daef0514f1b9a8b39b0353a4d84e2a7541"
+  },
+  {
+    "name": "channel-badges",
+    "description": "Marks private, age-restricted and slow channels in the channel list.",
+    "version": "0.1.0",
+    "author": "creations, thororen",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "creations",
+        "id": "209830981060788225"
+      },
+      {
+        "name": "thororen",
+        "id": "848339671629299742"
+      }
+    ],
+    "tags": [
+      "servers",
+      "appearance"
+    ],
+    "format": "js",
+    "sha256": "b0294f132924967676e6fe0ab8f922fc41d65b7bd5ace719f912fc9b2a7c6131"
+  },
+  {
+    "name": "clear-urls",
+    "description": "Removes tracking codes from links you send.",
+    "version": "0.1.1",
+    "author": "adryd, thororen",
+    "platform": "desktop",
+    "original_authors": [
+      {
+        "name": "adryd"
+      },
+      {
+        "name": "thororen",
+        "id": "848339671629299742"
+      }
+    ],
+    "tags": [
+      "privacy",
+      "links"
+    ],
+    "format": "js",
+    "sha256": "b87ac154d6ccb20afc1a3a23d36af361df3f30c0f6748ea97a4b2929bf36989e"
+  },
+  {
+    "name": "client-side-block",
+    "description": "Hides messages from people you choose, on this device only, without blocking them on Discord.",
+    "version": "0.1.3",
+    "author": "Samwich, KamiRu",
+    "platform": "desktop",
+    "original_authors": [
+      {
+        "name": "Samwich",
+        "id": "976176454511509554"
+      },
+      {
+        "name": "KamiRu",
+        "id": "819191621676695563"
+      }
+    ],
+    "tags": [
+      "privacy",
+      "chat"
+    ],
+    "format": "js",
+    "sha256": "0201f7d88548d5ea4a9c827c0e945eca9d44c533f4790cc43d891d0f6363fc5b"
+  },
+  {
+    "name": "client-theme",
+    "description": "Colors all of Discord in shades of one color you pick.",
+    "version": "0.1.0",
+    "author": "Nuckyz",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "Nuckyz",
+        "id": "235834946571337729"
+      }
+    ],
+    "tags": [
+      "appearance"
+    ],
+    "format": "js",
+    "sha256": "2e064fe9b65c5298bb4c6b109f3900682f2c0ca359599c2f1d0d110f99a18faf"
+  },
+  {
+    "name": "collapsible-ui",
+    "description": "Hides the channel list with a button or Alt+B, for more room to read.",
+    "version": "0.1.0",
+    "author": "Benjii",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "Benjii",
+        "id": "463702169443368970"
+      }
+    ],
+    "tags": [
+      "appearance"
+    ],
+    "format": "js",
+    "sha256": "04e04218a55db8d5a446ec68c4287e0621c74adc8fa79528acef9d822a459615"
+  },
+  {
+    "name": "content-warning",
+    "description": "Covers messages that contain words you choose. Click one to read it.",
+    "version": "0.1.3",
+    "author": "camila314",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "camila314",
+        "id": "738592270617542716"
+      }
+    ],
+    "tags": [
+      "chat",
+      "privacy"
+    ],
+    "format": "js",
+    "sha256": "66be002a7ce4cc5484bb2d2996ce668b90733e036af4d2ccc2361ba8e7609214"
+  },
+  {
+    "name": "copy-emoji-markdown",
+    "description": "Copies the custom emojis in a message as text you can paste into your own.",
+    "version": "0.1.1",
+    "author": "Happy enderman, Vishnya",
+    "platform": "desktop",
+    "original_authors": [
+      {
+        "name": "Happy enderman",
+        "id": "1083437693347827764"
+      },
+      {
+        "name": "Vishnya",
+        "id": "282541644484575233"
+      }
+    ],
+    "tags": [
+      "chat",
+      "emojis"
+    ],
+    "format": "js",
+    "sha256": "ebfda3c323315d9a720f14f9418400d68353a72ba8cf975a8d7fa77263b83d04"
+  },
+  {
+    "name": "copy-file-contents",
+    "description": "Copies the text inside an attached text file.",
+    "version": "0.1.2",
+    "author": "Obsidian, Nuckyz",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "Obsidian",
+        "id": "683171006717755446"
+      },
+      {
+        "name": "Nuckyz",
+        "id": "235834946571337729"
+      }
+    ],
+    "tags": [
+      "chat",
+      "text"
+    ],
+    "format": "js",
+    "sha256": "35950b3542ffd0dc005aba998e8d0ac52fe9ad843f51ec678b0c9720cbd81b79"
+  },
+  {
+    "name": "copy-profile-colors",
+    "description": "Copies the colors of someone's profile from their menu.",
+    "version": "0.1.0",
+    "author": "Crxa, Cortex, gir0fa",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "Crxa",
+        "id": "711604934201704469"
+      },
+      {
+        "name": "Cortex",
+        "id": "913205935319691335"
+      },
+      {
+        "name": "gir0fa",
+        "id": "1282734265955520545"
+      }
+    ],
+    "tags": [
+      "profiles"
+    ],
+    "format": "js",
+    "sha256": "88366a1c4ba8d0c70615d849ef0d5c31e3aca5c29e0c7e03b85ef817f3a7eaa8"
+  },
+  {
+    "name": "copy-user-mention",
+    "description": "Adds Copy Mention to people's menus. Paste it in a message to mention them.",
+    "version": "0.1.1",
+    "author": "Cortex, castdrian",
+    "platform": "desktop",
+    "original_authors": [
+      {
+        "name": "Cortex",
+        "id": "913205935319691335"
+      },
+      {
+        "name": "castdrian",
+        "id": "224617799434108928"
+      }
+    ],
+    "tags": [
+      "friends",
+      "tools"
+    ],
+    "format": "js",
+    "sha256": "72cac6eae73bed679e27a94108911f1734cfcfdd674b5d9a52783ba456e7e893"
+  },
+  {
+    "name": "copy-user-urls",
+    "description": "Adds Copy User URL to people's menus.",
+    "version": "0.1.1",
+    "author": "castdrian",
+    "platform": "desktop",
+    "original_authors": [
+      {
+        "name": "castdrian",
+        "id": "224617799434108928"
+      }
+    ],
+    "tags": [
+      "friends",
+      "tools"
+    ],
+    "format": "js",
+    "sha256": "a1138dc81e129982777d9be65026788d1e957c1c8c915007232678a7a117845c"
+  },
+  {
+    "name": "custom-commands",
+    "description": "Makes your own slash commands that send text you saved.",
+    "version": "0.1.1",
+    "author": "V, Luny",
+    "platform": "desktop",
+    "original_authors": [
+      {
+        "name": "V",
+        "id": "343383572805058560"
+      },
+      {
+        "name": "Luny",
+        "id": "821472922140803112"
+      }
+    ],
+    "tags": [
+      "chat",
+      "commands"
+    ],
+    "format": "js",
+    "sha256": "cc0c6f583a6a2b073a63e74cca371a4234660f09bee1d87aabed865130038ab4"
+  },
+  {
+    "name": "custom-idle",
+    "description": "Keeps you shown as online when Discord would mark you as idle for being away.",
+    "version": "0.1.0",
+    "author": "newwares",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "newwares",
+        "id": "421405303951851520"
+      }
+    ],
+    "tags": [
+      "privacy",
+      "status"
+    ],
+    "format": "js",
+    "sha256": "20b7191ba6c55c4f0262c3faaab6828084a0c1ae553f5b1fb40193636daa5231"
+  },
+  {
+    "name": "custom-user-colors",
+    "description": "Gives people a color you choose, for their name and messages.",
+    "version": "0.1.2",
+    "author": "mochie",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "mochie",
+        "id": "1043599230247374869"
+      }
+    ],
+    "tags": [
+      "appearance",
+      "chat"
+    ],
+    "format": "js",
+    "sha256": "e6aababd5f46e87d4d976bba651473bae15cacf6fcb51f1ed343cc17b5146e33"
+  },
+  {
+    "name": "dearrow",
+    "description": "Shows honest titles under YouTube links, as voted for by DeArrow users.",
+    "version": "0.1.2",
+    "author": "V",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "V",
+        "id": "343383572805058560"
+      }
+    ],
+    "tags": [
+      "chat",
+      "media"
+    ],
+    "format": "js",
+    "sha256": "442539cd80847d5f51e71a48e785e556a123a9a05060941e677988ffb38f6a48"
+  },
+  {
+    "name": "declutter",
+    "description": "Hides Discord's shop, Nitro, quest and gift buttons.",
+    "version": "0.1.1",
+    "author": "Leon135, prism, Kyuuhachi, SomeAspy",
+    "platform": "desktop",
+    "original_authors": [
+      {
+        "name": "Leon135",
+        "id": "309275452231385088"
+      },
+      {
+        "name": "prism",
+        "id": "390884143749136386"
+      },
+      {
+        "name": "Kyuuhachi",
+        "id": "236588665420251137"
+      },
+      {
+        "name": "SomeAspy",
+        "id": "516750892372852754"
+      }
+    ],
+    "tags": [
+      "interface"
+    ],
+    "format": "js",
+    "sha256": "7ef97271ad65395660b231109700b9f6c7dd18f29adb777130ec5227716fe44c"
+  },
+  {
+    "name": "disable-call-idle",
+    "description": "Keeps you in a call when you are alone in a DM call or inactive in a server.",
+    "version": "0.1.1",
+    "author": "Nuckyz",
+    "platform": "desktop",
+    "original_authors": [
+      {
+        "name": "Nuckyz",
+        "id": "235834946571337729"
+      }
+    ],
+    "tags": [
+      "voice"
+    ],
+    "format": "js",
+    "sha256": "5591547a2695cc4858f366aade45c2c293787c66e8a85eaef5b47364708ef3fd"
+  },
+  {
+    "name": "download-all-attachments",
+    "description": "Opens every file attached to a message in your browser, to save them in one go.",
+    "version": "0.1.1",
+    "author": "dhopcs, sprxsheep",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "dhopcs",
+        "id": "206309860038410240"
+      },
+      {
+        "name": "sprxsheep",
+        "id": "130964561900732416"
+      }
+    ],
+    "tags": [
+      "chat",
+      "media"
+    ],
+    "format": "js",
+    "sha256": "199c7463492928577c2246fc5f30c2f79bff01e9188e83759adc2f848493ea7e"
+  },
+  {
+    "name": "duplicate-category",
+    "description": "Copies a category with all of its channels and permissions.",
+    "version": "0.1.1",
+    "author": "lethied",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "lethied",
+        "id": "892246841016590386"
+      }
+    ],
+    "tags": [
+      "servers"
+    ],
+    "format": "js",
+    "sha256": "9128a1512d7b7061eb00ea1eff862427cb0b55e7e852e5d72df31a8b971245ac"
+  },
+  {
+    "name": "export-messages",
+    "description": "Copies the newest messages of a channel as plain text.",
+    "version": "0.1.0",
+    "author": "veygax, dat_insanity",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "veygax",
+        "id": "1119938236245094521"
+      },
+      {
+        "name": "dat_insanity"
+      }
+    ],
+    "tags": [
+      "chat"
+    ],
+    "format": "js",
+    "sha256": "ad5f6d100dfc7b96908b9ee8220709b541f69f5633c452a4986029ab045b4471"
+  },
+  {
+    "name": "find-reply",
+    "description": "Jumps from a message to the replies it got.",
+    "version": "0.1.2",
+    "author": "newwares",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "newwares",
+        "id": "421405303951851520"
+      }
+    ],
+    "tags": [
+      "chat"
+    ],
+    "format": "js",
+    "sha256": "0798ca2826c4cd22b95d613b552b2d7a0d60619dfea63e11b3f77a901fa4ae96"
+  },
+  {
+    "name": "font-loader",
+    "description": "Replaces Discord's fonts with ones installed on your computer.",
+    "version": "0.1.0",
+    "author": "vMohammad",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "vMohammad",
+        "id": "840854894881538079"
+      }
+    ],
+    "tags": [
+      "appearance"
+    ],
+    "format": "js",
+    "sha256": "d0a02f1929ca6ec5ab9061739a7b9d7ea342c9e476672205b0765c7664f6a899"
+  },
+  {
+    "name": "friend-codes",
+    "description": "Adds /friendcode to create, list and revoke friend invite links, so people can add you without your username.",
+    "version": "0.1.2",
+    "author": "HypedDomi",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "HypedDomi",
+        "id": "354191516979429376"
+      }
+    ],
+    "tags": [
+      "friends",
+      "commands"
+    ],
+    "format": "js",
+    "sha256": "6ca4b57c354d4fd38323d13317a747c7ff6889bf9cff76284943933d5bb10af0"
+  },
+  {
+    "name": "friend-invites",
+    "description": "Makes, lists and cancels friend invite links with /friend-invites.",
+    "version": "0.1.0",
+    "author": "afn, Dziurwa",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "afn",
+        "id": "420043923822608384"
+      },
+      {
+        "name": "Dziurwa",
+        "id": "1001086404203389018"
+      }
+    ],
+    "tags": [
+      "friends",
+      "commands"
+    ],
+    "format": "js",
+    "sha256": "d5b289852445e4055c94b8e679c4cb15fc0aeb591f9f6a959d2eddbf730fc22f"
+  },
+  {
+    "name": "friend-tags",
+    "description": "Puts tags of your own next to people, and lists who has one with /tagged.",
+    "version": "0.1.1",
+    "author": "Samwich",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "Samwich",
+        "id": "976176454511509554"
+      }
+    ],
+    "tags": [
+      "friends",
+      "commands"
+    ],
+    "format": "js",
+    "sha256": "cf43bbed7ef784fa64496b85e73e773944a52842949025b9bacb6c64f10a47bd"
+  },
+  {
+    "name": "friendship-ranks",
+    "description": "Shows a rank next to your friends in the member list, based on how long you have been friends.",
+    "version": "0.1.1",
+    "author": "Samwich, luca.beyer",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "Samwich",
+        "id": "976176454511509554"
+      },
+      {
+        "name": "luca.beyer",
+        "id": "405090676771127317"
+      }
+    ],
+    "tags": [
+      "friends"
+    ],
+    "format": "js",
+    "sha256": "bb4fe7dea5d2cacffc046bd50f8e2b93359eb34e8e910a46fb95b79a56ef1ac3"
+  },
+  {
+    "name": "ghosted",
+    "description": "Lists the DMs in which you have not answered yet, with /ghosted.",
+    "version": "0.1.1",
+    "author": "Vei, sadan, justjxke, i am me",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "Vei",
+        "id": "239414094799699968"
+      },
+      {
+        "name": "sadan",
+        "id": "521819891141967883"
+      },
+      {
+        "name": "justjxke",
+        "id": "852558183087472640"
+      },
+      {
+        "name": "i am me",
+        "id": "984392761929256980"
+      }
+    ],
+    "tags": [
+      "friends",
+      "commands"
+    ],
+    "format": "js",
+    "sha256": "8406b3311bc65fad4f4067c3b49a59f8a2b1ee0459090163f9097cc835a0b719"
+  },
+  {
+    "name": "github-repos",
+    "description": "Adds GitHub Repos to the message menu, which lists the public repositories of the person who wrote it.",
+    "version": "0.1.2",
+    "author": "talhakf, Panniku, Benjii",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "talhakf",
+        "id": "1140716160560676976"
+      },
+      {
+        "name": "Panniku",
+        "id": "703634705152606318"
+      },
+      {
+        "name": "Benjii",
+        "id": "463702169443368970"
+      }
+    ],
+    "tags": [
+      "developer",
+      "tools"
+    ],
+    "format": "js",
+    "sha256": "b7cd092a6257a3fab58674fa24414ea6f6e5394fafd86bc5966211571d8018ef"
+  },
+  {
+    "name": "global-badges",
+    "description": "Shows badges from other Discord mods in chat. Asks badges.equicord.org about each person you see.",
+    "version": "0.1.1",
+    "author": "HypedDomi, wolfieeeeeeee, thororen, August (auggeeo)",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "HypedDomi",
+        "id": "354191516979429376"
+      },
+      {
+        "name": "wolfieeeeeeee",
+        "id": "347096063569559553"
+      },
+      {
+        "name": "thororen",
+        "id": "848339671629299742"
+      },
+      {
+        "name": "August (auggeeo)",
+        "id": "594864203102158859"
+      }
+    ],
+    "tags": [
+      "chat",
+      "profiles"
+    ],
+    "format": "js",
+    "sha256": "ad03d486ccfc48a3659391d73bce39672c0b4796b0720b5c48b0bb20cfe29d34"
+  },
+  {
+    "name": "google-that",
+    "description": "Adds /google, which sends a Google search link for whatever you type.",
+    "version": "0.1.3",
+    "author": "Samwich, krystalskullofficial",
+    "platform": "desktop",
+    "original_authors": [
+      {
+        "name": "Samwich",
+        "id": "976176454511509554"
+      },
+      {
+        "name": "krystalskullofficial",
+        "id": "929208515883569182"
+      }
+    ],
+    "tags": [
+      "chat",
+      "commands"
+    ],
+    "format": "js",
+    "sha256": "6d857cd252d5cd42b726914d89c6a3183e00cca1cc42a8cd9a801e581f5f7d83"
+  },
+  {
+    "name": "guild-picker-dumper",
+    "description": "Copies links to all of a server's emojis or stickers.",
+    "version": "0.1.0",
+    "author": "Cortex, Samwich, synthxcx, thororen",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "Cortex",
+        "id": "913205935319691335"
+      },
+      {
+        "name": "Samwich",
+        "id": "976176454511509554"
+      },
+      {
+        "name": "synthxcx",
+        "id": "1116836557396119613"
+      },
+      {
+        "name": "thororen",
+        "id": "848339671629299742"
+      }
+    ],
+    "tags": [
+      "servers",
+      "emojis"
+    ],
+    "format": "js",
+    "sha256": "943d60ba3b4bd3eab0ca6ae73d12769965b0dbd34f2b54ce92f602732e9ae39e"
+  },
+  {
+    "name": "hide-attachments",
+    "description": "Hides the attachments and embeds of single messages, only for you.",
+    "version": "0.1.0",
+    "author": "V, c0nnorgg",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "V",
+        "id": "343383572805058560"
+      },
+      {
+        "name": "c0nnorgg",
+        "id": "1088882977985003620"
+      }
+    ],
+    "tags": [
+      "chat",
+      "media"
+    ],
+    "format": "js",
+    "sha256": "988b6b54ca8f5585628825ab466fe978c9f7904a1c34efe53b43524e79558262"
+  },
+  {
+    "name": "hide-messages",
+    "description": "Adds Hide Message to the message menu. The message is hidden only for you, until Discord loads it again.",
+    "version": "0.1.1",
+    "author": "yash",
+    "platform": "desktop",
+    "original_authors": [
+      {
+        "name": "yash",
+        "id": "889150838658977874"
+      }
+    ],
+    "tags": [
+      "chat",
+      "privacy"
+    ],
+    "format": "js",
+    "sha256": "53ab24aff8751be968cacf381b4f2c1b148bdeba8314c929e3e49bf3cc2f1bae"
+  },
+  {
+    "name": "i-remember-you",
+    "description": "Keeps a list of your friends and DMs on this computer, in case you lose them.",
+    "version": "0.1.0",
+    "author": "zoodogood, Key, _.tt",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "zoodogood",
+        "id": "921403577539387454"
+      },
+      {
+        "name": "Key",
+        "id": "1230319937155760131"
+      },
+      {
+        "name": "_.tt",
+        "id": "497966466617049089"
+      }
+    ],
+    "tags": [
+      "friends",
+      "commands"
+    ],
+    "format": "js",
+    "sha256": "c572b9dc162e45b63a92ee22b26d5943fe71238ac2aad5eba7c41d2980fed935"
+  },
+  {
+    "name": "ignore-activities",
+    "description": "Hides games and other activities you choose from your status.",
+    "version": "0.1.0",
+    "author": "Nuckyz, Cookie",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "Nuckyz",
+        "id": "235834946571337729"
+      },
+      {
+        "name": "Cookie",
+        "id": "721853658941227088"
+      }
+    ],
+    "tags": [
+      "privacy",
+      "status",
+      "games"
+    ],
+    "format": "js",
+    "sha256": "05a368f124574792b631f55d826e654c031b34cebbf434e44f6fba0c96921d02"
+  },
+  {
+    "name": "ignore-calls",
+    "description": "Stops calls from people you choose from ringing. The call stays there to join.",
+    "version": "0.1.2",
+    "author": "TheArmagan, thororen",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "TheArmagan",
+        "id": "707309693449535599"
+      },
+      {
+        "name": "thororen",
+        "id": "848339671629299742"
+      }
+    ],
+    "tags": [
+      "voice",
+      "privacy"
+    ],
+    "format": "js",
+    "sha256": "82168c9039bfef890f9d87014bc4a1a48f8e85d7c8faf7b1a783872da0dcc159"
+  },
+  {
+    "name": "in-role",
+    "description": "Lists who has a role with the /inrole command.",
+    "version": "0.1.1",
+    "author": "nin0dev",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "nin0dev",
+        "id": "1395533040914141235"
+      }
+    ],
+    "tags": [
+      "servers",
+      "commands"
+    ],
+    "format": "js",
+    "sha256": "2674156108f4d35a543d6881866035bb80c473ffa17b6bed862c04df1c49ed25"
+  },
+  {
+    "name": "ingtoninator",
+    "description": "Adds \"ington\" to a random word in your messages. Off until you turn it on.",
+    "version": "0.1.1",
+    "author": "zyqunix, BioTomateDE",
+    "platform": "desktop",
+    "original_authors": [
+      {
+        "name": "zyqunix",
+        "id": "1201415921802170388"
+      },
+      {
+        "name": "BioTomateDE",
+        "id": "553499669226061844"
+      }
+    ],
+    "tags": [
+      "chat",
+      "fun"
+    ],
+    "format": "js",
+    "sha256": "d59c6609f2664ac438fa4e6d338b1f795e4117108b818782f6b60e39a6a132c4"
+  },
+  {
+    "name": "invite-defaults",
+    "description": "Picks how long new server invites last and how often they can be used.",
+    "version": "0.1.0",
+    "author": "VillainsRule",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "VillainsRule"
+      }
+    ],
+    "tags": [
+      "servers"
+    ],
+    "format": "js",
+    "sha256": "38e175c30bd90449a65c4386a894fb2eaaeda44b1211deeb8c488ca941b25c6e"
+  },
+  {
+    "name": "irc-colors",
+    "description": "Gives every person their own color in chat, for their name and messages.",
+    "version": "0.1.0",
+    "author": "Grzesiek11, jamesbt365",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "Grzesiek11",
+        "id": "368475654662127616"
+      },
+      {
+        "name": "jamesbt365",
+        "id": "158567567487795200"
+      }
+    ],
+    "tags": [
+      "appearance",
+      "chat"
+    ],
+    "format": "js",
+    "sha256": "f014441ef28ed925b311c618912097f3c4d0b9ccb2ca6e68b3f9edf2a3f8deff"
+  },
+  {
+    "name": "jump-to",
+    "description": "Jumps to the very first or the newest message of a channel.",
+    "version": "0.1.1",
+    "author": "Samwich, thororen",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "Samwich",
+        "id": "976176454511509554"
+      },
+      {
+        "name": "thororen",
+        "id": "848339671629299742"
+      }
+    ],
+    "tags": [
+      "chat"
+    ],
+    "format": "js",
+    "sha256": "3d1084ea038263f6fbfdaaea2700668990eb4e8357472d6e3c9cce3356a5d548"
+  },
+  {
+    "name": "keyword-notify",
+    "description": "Notifies you when a message contains one of your keywords.",
+    "version": "0.1.4",
+    "author": "camila314, x3rt, benjas333",
+    "platform": "desktop",
+    "original_authors": [
+      {
+        "name": "camila314",
+        "id": "738592270617542716"
+      },
+      {
+        "name": "x3rt",
+        "id": "131602100332396544"
+      },
+      {
+        "name": "benjas333",
+        "id": "456577284464443394"
+      }
+    ],
+    "tags": [
+      "notifications"
+    ],
+    "format": "js",
+    "sha256": "d3de0b5cb24fd577164b544427fa3da557b72118812506d02b5a31867e991cd3"
+  },
+  {
+    "name": "last-active",
+    "description": "Jumps to the last message you or someone else sent in a channel.",
+    "version": "0.1.2",
+    "author": "Crxa",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "Crxa",
+        "id": "711604934201704469"
+      }
+    ],
+    "tags": [
+      "chat"
+    ],
+    "format": "js",
+    "sha256": "69f94e0d495ee84c3459d2c49de106bbc7486fc01077723d0e09f939aaea0ebf"
+  },
+  {
+    "name": "member-count",
+    "description": "Shows how many members a server has, and how many are online, when you point at it.",
+    "version": "0.1.1",
+    "author": "V, Commandtechno, Apexo",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "V",
+        "id": "343383572805058560"
+      },
+      {
+        "name": "Commandtechno",
+        "id": "296776625432035328"
+      },
+      {
+        "name": "Apexo",
+        "id": "228548952687902720"
+      }
+    ],
+    "tags": [
+      "servers"
+    ],
+    "format": "js",
+    "sha256": "b5d78a87fb23ab5a7cee9e334279139c61b9396a56ad8422b71afa9599756b04"
+  },
+  {
+    "name": "message-click-actions",
+    "description": "Double-click a message to reply to it, or your own message to edit it.",
+    "version": "0.1.1",
+    "author": "V",
+    "platform": "desktop",
+    "original_authors": [
+      {
+        "name": "V",
+        "id": "343383572805058560"
+      }
+    ],
+    "tags": [
+      "chat",
+      "shortcuts"
+    ],
+    "format": "js",
+    "sha256": "9024f31f127368dc43ab2b64160de4f6d6ddf4ffe2ba2149b71a55e7cacfa45d"
+  },
+  {
+    "name": "message-colors",
+    "description": "Shows a sample of a color code like #FF0042 under the message. It shows the first color in each message.",
+    "version": "0.1.1",
+    "author": "Hen",
+    "platform": "desktop",
+    "original_authors": [
+      {
+        "name": "Hen",
+        "id": "279266228151779329"
+      }
+    ],
+    "tags": [
+      "chat",
+      "design"
+    ],
+    "format": "js",
+    "sha256": "8b9e3a12768bc6d5e0470df8f900282d72ad2228c4782fdae0cda8825ac08ce1"
+  },
+  {
+    "name": "message-latency",
+    "description": "Marks messages that took a long time to send.",
+    "version": "0.1.1",
+    "author": "arHSM",
+    "platform": "desktop",
+    "original_authors": [
+      {
+        "name": "arHSM",
+        "id": "841509053422632990"
+      }
+    ],
+    "tags": [
+      "chat",
+      "tools"
+    ],
+    "format": "js",
+    "sha256": "4b59f37cee969390e4fca097fd601e26fd949dd3bd05f1f35e73c16e3aec5765"
+  },
+  {
+    "name": "message-link-embeds",
+    "description": "Shows a preview of the linked message under messages that link to one.",
+    "version": "0.1.3",
+    "author": "sunnie, V, RyanCaoDev",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "sunnie",
+        "id": "406028027768733696"
+      },
+      {
+        "name": "V",
+        "id": "343383572805058560"
+      },
+      {
+        "name": "RyanCaoDev",
+        "id": "952235800110694471"
+      }
+    ],
+    "tags": [
+      "chat",
+      "links"
+    ],
+    "format": "js",
+    "sha256": "34936a89e4e8b23b56b1ec615424c501652aa6b6cfcf7955e8e8937108efc659"
+  },
+  {
+    "name": "message-logger",
+    "description": "Keeps deleted messages visible and shows what edited messages said before. It only covers messages seen while Discord was open.",
+    "version": "0.1.4",
+    "author": "Syncxv, Key",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "Syncxv",
+        "id": "549244932213309442"
+      },
+      {
+        "name": "Key",
+        "id": "1230319937155760131"
+      }
+    ],
+    "tags": [
+      "chat",
+      "privacy"
+    ],
+    "format": "js",
+    "sha256": "374dd910a8d6fa49e7507af3d2e258690388d7adb2a539775cb30bc5eba32381"
+  },
+  {
+    "name": "message-notifier",
+    "description": "Shows a notification whenever someone you choose sends a message.",
+    "version": "0.1.3",
+    "author": "cassie, mochie",
+    "platform": "desktop",
+    "original_authors": [
+      {
+        "name": "cassie",
+        "id": "280411966126948353"
+      },
+      {
+        "name": "mochie",
+        "id": "1043599230247374869"
+      }
+    ],
+    "tags": [
+      "notifications"
+    ],
+    "format": "js",
+    "sha256": "3d90eb0c2ba232d0012d0398cc289214d61a162ec136e7b31f2e02af146a4ee3"
+  },
+  {
+    "name": "message-translate",
+    "description": "Translates new messages by itself in the channels you turn it on for. Uses Google Translate.",
+    "version": "0.1.2",
+    "author": "creations",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "creations",
+        "id": "209830981060788225"
+      }
+    ],
+    "tags": [
+      "chat",
+      "text"
+    ],
+    "format": "js",
+    "sha256": "be5408a1bea63a89489af40c0876b2c6f7b76306cf69e661c3f1524ca93cfa79"
+  },
+  {
+    "name": "more-commands",
+    "description": "Adds kaomoji commands such as /lenny, /smug and /happy.",
+    "version": "0.1.3",
+    "author": "ArjixWasTaken, Amy, Samu, zyqunix, Shady Goat, thororen, Korbo, verticalsync., Samwich, Fafa, Jacob.Tm, voidbbg",
+    "platform": "desktop",
+    "original_authors": [
+      {
+        "name": "ArjixWasTaken",
+        "id": "674710789138939916"
+      },
+      {
+        "name": "Amy",
+        "id": "603229858612510720"
+      },
+      {
+        "name": "Samu",
+        "id": "702973430449832038"
+      },
+      {
+        "name": "zyqunix",
+        "id": "1201415921802170388"
+      },
+      {
+        "name": "Shady Goat",
+        "id": "376079696489742338"
+      },
+      {
+        "name": "thororen",
+        "id": "848339671629299742"
+      },
+      {
+        "name": "Korbo",
+        "id": "455856406420258827"
+      },
+      {
+        "name": "verticalsync.",
+        "id": "1207087393929171095"
+      },
+      {
+        "name": "Samwich",
+        "id": "976176454511509554"
+      },
+      {
+        "name": "Fafa",
+        "id": "428188716641812481"
+      },
+      {
+        "name": "Jacob.Tm",
+        "id": "302872992097107991"
+      },
+      {
+        "name": "voidbbg",
+        "id": "117126234588184582"
+      }
+    ],
+    "tags": [
+      "chat",
+      "commands",
+      "fun"
+    ],
+    "format": "js",
+    "sha256": "1a54f003369f91c3a7472b49c5a4280fe2b8e116bec82839187aaeb2bd2c1ca5"
+  },
+  {
+    "name": "more-user-tags",
+    "description": "Marks server owners, admins, moderators and webhooks next to their messages.",
+    "version": "0.1.0",
+    "author": "Cynosphere, sunnie, RyanCaoDev, LordElias, AutumnVN, Hen, meowabyte",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "Cynosphere",
+        "id": "150745989836308480"
+      },
+      {
+        "name": "sunnie",
+        "id": "406028027768733696"
+      },
+      {
+        "name": "RyanCaoDev",
+        "id": "952235800110694471"
+      },
+      {
+        "name": "LordElias",
+        "id": "319460781567639554"
+      },
+      {
+        "name": "AutumnVN",
+        "id": "393694671383166998"
+      },
+      {
+        "name": "Hen",
+        "id": "279266228151779329"
+      },
+      {
+        "name": "meowabyte",
+        "id": "105170831130234880"
+      }
+    ],
+    "tags": [
+      "chat",
+      "servers"
+    ],
+    "format": "js",
+    "sha256": "301ff2527f33e5fe6f217fd01f0ad018b5f4a4d2bcefee3908fabef86b586173"
+  },
+  {
+    "name": "mutual-group-dms",
+    "description": "Adds Mutual Groups to the message menu, which lists the group chats you share with the person who wrote it.",
+    "version": "0.1.1",
+    "author": "amia",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "amia",
+        "id": "142007603549962240"
+      }
+    ],
+    "tags": [
+      "friends",
+      "tools"
+    ],
+    "format": "js",
+    "sha256": "d8b241c804b90f2fad299c033f8b889be3462d1fa88ee93e1978622717da34e0"
+  },
+  {
+    "name": "new-guild-settings",
+    "description": "Mutes servers as you join them, and sets their other notification settings.",
+    "version": "0.1.1",
+    "author": "Glitchy, Nuckyz, carince, Mopi, GabiRP",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "Glitchy",
+        "id": "269567451199569920"
+      },
+      {
+        "name": "Nuckyz",
+        "id": "235834946571337729"
+      },
+      {
+        "name": "carince",
+        "id": "818323528755314698"
+      },
+      {
+        "name": "Mopi",
+        "id": "1022189106614243350"
+      },
+      {
+        "name": "GabiRP",
+        "id": "507955112027750401"
+      }
+    ],
+    "tags": [
+      "servers",
+      "notifications"
+    ],
+    "format": "js",
+    "sha256": "96631d6d9b442d67e80e39fd22c0e24b88f61aa706166c64145625eb4a2e5f37"
+  },
+  {
+    "name": "no-blocked-messages",
+    "description": "Drops new messages from people you blocked, so not even the \"blocked message\" line shows.",
+    "version": "0.1.1",
+    "author": "rushii, Samu, jamesbt365",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "rushii",
+        "id": "295190422244950017"
+      },
+      {
+        "name": "Samu",
+        "id": "702973430449832038"
+      },
+      {
+        "name": "jamesbt365",
+        "id": "158567567487795200"
+      }
+    ],
+    "tags": [
+      "chat",
+      "privacy"
+    ],
+    "format": "js",
+    "sha256": "eba5f1b89d90395eeb059a2eef52fb4f8f26796bcb8ada096ba5fd77f34dac70"
+  },
+  {
+    "name": "no-pending-count",
+    "description": "Hides the number badges for friend requests and message requests.",
+    "version": "0.1.1",
+    "author": "amia",
+    "platform": "desktop",
+    "original_authors": [
+      {
+        "name": "amia",
+        "id": "142007603549962240"
+      }
+    ],
+    "tags": [
+      "interface",
+      "friends"
+    ],
+    "format": "js",
+    "sha256": "5d5a85fc4015942f9719db248e32d6d1f3fd20f6b3a3e40cef943e789da658e6"
+  },
+  {
+    "name": "no-reply-mention",
+    "description": "Stops your replies from pinging the person you reply to.",
+    "version": "0.1.1",
+    "author": "DustyAngel47, rae, pylix, outfoxxed",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "DustyAngel47",
+        "id": "714583473804935238"
+      },
+      {
+        "name": "rae",
+        "id": "1398136199503282277"
+      },
+      {
+        "name": "pylix",
+        "id": "492949202121261067"
+      },
+      {
+        "name": "outfoxxed",
+        "id": "837425748435796060"
+      }
+    ],
+    "tags": [
+      "chat",
+      "notifications"
+    ],
+    "format": "js",
+    "sha256": "a3a8a03753f172ccc800b4036bc6611074f0dcdcfd80fe45878425c9c924d47b"
+  },
+  {
+    "name": "normalize-message-links",
+    "description": "Turns PTB, Canary and discordapp.com message links into normal discord.com links when you send them.",
+    "version": "0.1.2",
+    "author": "bb010g",
+    "platform": "desktop",
+    "original_authors": [
+      {
+        "name": "bb010g",
+        "id": "72791153467990016"
+      }
+    ],
+    "tags": [
+      "chat",
+      "links"
+    ],
+    "format": "js",
+    "sha256": "28bf90fa2f53d6513551f9a08c7d610146e106380881ed1d544153beb90848af"
+  },
+  {
+    "name": "pending-friend-request",
+    "description": "Cancels a friend request you sent from the menu of the person.",
+    "version": "0.1.2",
+    "author": "omaw",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "omaw",
+        "id": "1155026301791514655"
+      }
+    ],
+    "tags": [
+      "friends"
+    ],
+    "format": "js",
+    "sha256": "350602856dcfbbe0e05f17f1cb55dad974a200fb72cac22491d595a4d9b7141f"
+  },
+  {
+    "name": "permissions-viewer",
+    "description": "Shows what someone may do in a channel, and which roles allow it, with /permissions.",
+    "version": "0.1.2",
+    "author": "Nuckyz, V",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "Nuckyz",
+        "id": "235834946571337729"
+      },
+      {
+        "name": "V",
+        "id": "343383572805058560"
+      }
+    ],
+    "tags": [
+      "servers",
+      "commands"
+    ],
+    "format": "js",
+    "sha256": "74cf4008033d101d4ee116e1bdeda12333d09a498bc30a39ed3bb94e6f3c877b"
+  },
+  {
+    "name": "ping-notifications",
+    "description": "Tells you when a friend writes in a server you share.",
+    "version": "0.1.1",
+    "author": "smuki",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "smuki",
+        "id": "691517398523576331"
+      }
+    ],
+    "tags": [
+      "notifications",
+      "friends"
+    ],
+    "format": "js",
+    "sha256": "e03860da690d1f75af3b33273ed7aa9142776e5d6b9f7552e9788cd807867d85"
+  },
+  {
+    "name": "platform-indicators",
+    "description": "Shows whether people are on a computer, a phone or the web, next to their name.",
+    "version": "0.1.0",
+    "author": "kemo, sunnie, Nuckyz, V",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "kemo",
+        "id": "715746190813298788"
+      },
+      {
+        "name": "sunnie",
+        "id": "406028027768733696"
+      },
+      {
+        "name": "Nuckyz",
+        "id": "235834946571337729"
+      },
+      {
+        "name": "V",
+        "id": "343383572805058560"
+      }
+    ],
+    "tags": [
+      "profiles",
+      "status"
+    ],
+    "format": "js",
+    "sha256": "a8f96cfe77cc64eb6a7ff5291301a5390d933733a7e4a0aea3286feefb08cd41"
+  },
+  {
+    "name": "polish-wording",
+    "description": "Fixes small mistakes in messages you send, such as \"dont\" and a lowercase \"i\".",
+    "version": "0.1.1",
+    "author": "Samwich, WKoA",
+    "platform": "desktop",
+    "original_authors": [
+      {
+        "name": "Samwich",
+        "id": "976176454511509554"
+      },
+      {
+        "name": "WKoA",
+        "id": "724416180097384498"
+      }
+    ],
+    "tags": [
+      "chat",
+      "text"
+    ],
+    "format": "js",
+    "sha256": "2b3317add796199185490500cf0cce51077314e674fe3408a9b6448c83a50d89"
+  },
+  {
+    "name": "preview-message",
+    "description": "Adds /preview, which shows you how a message will look before you send it.",
+    "version": "0.1.1",
+    "author": "Syncxv",
+    "platform": "desktop",
+    "original_authors": [
+      {
+        "name": "Syncxv",
+        "id": "549244932213309442"
+      }
+    ],
+    "tags": [
+      "chat",
+      "commands"
+    ],
+    "format": "js",
+    "sha256": "3fe3d2da9cbfa0346149fac1cbbf6c46888dea6d213706d52b9e2b50b6ca9b44"
+  },
+  {
+    "name": "quick-theme-switcher",
+    "description": "Switches between your installed themes with Alt+T or /theme.",
+    "version": "0.1.0",
+    "author": "prism",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "prism",
+        "id": "390884143749136386"
+      }
+    ],
+    "tags": [
+      "appearance",
+      "commands"
+    ],
+    "format": "js",
+    "sha256": "5e463992150c0d26a82fe915b7de9b4331fa32514127bb8e72fef0f119e12eec"
+  },
+  {
+    "name": "read-all-notifications",
+    "description": "Adds a button under Home that marks every server as read.",
+    "version": "0.1.1",
+    "author": "kemo",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "kemo",
+        "id": "715746190813298788"
+      }
+    ],
+    "tags": [
+      "servers",
+      "notifications"
+    ],
+    "format": "js",
+    "sha256": "3ff1147ca5423da596fcb0c9f3376beb3cc43640b7cb6475a32e9b481d44595a"
+  },
+  {
+    "name": "relationship-notifier",
+    "description": "Tells you when a friend, server or group chat removes you while Discord is open.",
+    "version": "0.1.3",
+    "author": "nick",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "nick",
+        "id": "347884694408265729"
+      }
+    ],
+    "tags": [
+      "notifications",
+      "friends"
+    ],
+    "format": "js",
+    "sha256": "cb64c47c9b66003c53ca7ab719b7c15c1df85dc83d62f99f901ff06bf12d4292"
+  },
+  {
+    "name": "repeat-messages",
+    "description": "Adds Repeat to the message menu, which sends the same text again without pinging anyone.",
+    "version": "0.1.1",
+    "author": "\u2728Tolgchu\u2728, thororen",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "\u2728Tolgchu\u2728",
+        "id": "329671025312923648"
+      },
+      {
+        "name": "thororen",
+        "id": "848339671629299742"
+      }
+    ],
+    "tags": [
+      "chat",
+      "fun"
+    ],
+    "format": "js",
+    "sha256": "feaf8b1856183e0bbaf504f6fc15c032ace422113547aa3dd795ed6ec34b2f5d"
+  },
+  {
+    "name": "replace-google-search",
+    "description": "Looks up the text of a message on the search engine you pick.",
+    "version": "0.1.2",
+    "author": "Moxxie, Ethan",
+    "platform": "desktop",
+    "original_authors": [
+      {
+        "name": "Moxxie",
+        "id": "712653921692155965"
+      },
+      {
+        "name": "Ethan",
+        "id": "721717126523781240"
+      }
+    ],
+    "tags": [
+      "chat",
+      "search"
+    ],
+    "format": "js",
+    "sha256": "35d3ce84bbb4385fc2ae80fdf2f66f38f2b89c5955f06c9e1afce95f5c28ea78"
+  },
+  {
+    "name": "reply-timestamp",
+    "description": "Shows when the message someone replies to was sent.",
+    "version": "0.1.0",
+    "author": "Kyuuhachi",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "Kyuuhachi",
+        "id": "236588665420251137"
+      }
+    ],
+    "tags": [
+      "chat",
+      "time"
+    ],
+    "format": "js",
+    "sha256": "9d62f14bc4ccb6a568023fa04524ad2039bb5144ebb32e53dfb5218596d68a43"
+  },
+  {
+    "name": "reveal-all-spoilers",
+    "description": "Shows a message with all of its spoilers revealed.",
+    "version": "0.1.1",
+    "author": "whqwert",
+    "platform": "desktop",
+    "original_authors": [
+      {
+        "name": "whqwert",
+        "id": "586239091520176128"
+      }
+    ],
+    "tags": [
+      "chat"
+    ],
+    "format": "js",
+    "sha256": "de412f140a0082494bd8e3c3e542c30a17e1d48910a7b1a13fc92db398d970a8"
+  },
+  {
+    "name": "reverse-image-search",
+    "description": "Looks up an image from a message on Google Lens, TinEye, SauceNAO and others.",
+    "version": "0.1.2",
+    "author": "V, Nuckyz",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "V",
+        "id": "343383572805058560"
+      },
+      {
+        "name": "Nuckyz",
+        "id": "235834946571337729"
+      }
+    ],
+    "tags": [
+      "chat",
+      "media",
+      "search"
+    ],
+    "format": "js",
+    "sha256": "f7da8839e655537904938ad2498517cfdb37931bc2a9ddcb4df5aed66d627f03"
+  },
+  {
+    "name": "review-db",
+    "description": "Reads the reviews people left about someone on ReviewDB.",
+    "version": "0.1.2",
+    "author": "mantikafasi, V",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "mantikafasi",
+        "id": "287555395151593473"
+      },
+      {
+        "name": "V",
+        "id": "343383572805058560"
+      }
+    ],
+    "tags": [
+      "profiles"
+    ],
+    "format": "js",
+    "sha256": "f4891e25f971ca4fb6852cdc7fb653b73e70eb0600eb16e34e7c62ce397e4520"
+  },
+  {
+    "name": "rich-magnet-links",
+    "description": "Shows the name and size of what a magnet link points to.",
+    "version": "0.1.1",
+    "author": "cassie, mochie, secp192k1",
+    "platform": "desktop",
+    "original_authors": [
+      {
+        "name": "cassie",
+        "id": "280411966126948353"
+      },
+      {
+        "name": "mochie",
+        "id": "1043599230247374869"
+      },
+      {
+        "name": "secp192k1",
+        "id": "477497542205243392"
+      }
+    ],
+    "tags": [
+      "chat"
+    ],
+    "format": "js",
+    "sha256": "dafe26178d30aa8156eaf840a7b7f499f9b45a49386d6983209da692e0cf7810"
+  },
+  {
+    "name": "scheduled-messages",
+    "description": "Adds /schedule to send a message later. Discord has to be open at that time.",
+    "version": "0.1.2",
+    "author": "mmeta, prism",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "mmeta",
+        "id": "297075664530440192"
+      },
+      {
+        "name": "prism",
+        "id": "390884143749136386"
+      }
+    ],
+    "tags": [
+      "chat",
+      "commands",
+      "time"
+    ],
+    "format": "js",
+    "sha256": "323f94c2ade3ba217dd362e69aed4e5adb88b938ac8ca2c07013158de3ade38a"
+  },
+  {
+    "name": "sed-enhanced",
+    "description": "Fixes a typo in your last message: send s/old/new/ and the message is edited in place.",
+    "version": "0.1.3",
+    "author": "dawn, Willow, kat",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "dawn",
+        "id": "604653220341743618"
+      },
+      {
+        "name": "Willow",
+        "id": "965933914092888074"
+      },
+      {
+        "name": "kat",
+        "id": "665120188047556609"
+      }
+    ],
+    "tags": [
+      "chat",
+      "edit"
+    ],
+    "format": "js",
+    "sha256": "a21af12d1a83076c980f18f4d56ac240f5455d960930f5c3c5b6528ddd6bbd73"
+  },
+  {
+    "name": "send-timestamps",
+    "description": "Turns a time typed between backticks, like `18:30`, into a timestamp everyone sees in their own time zone.",
+    "version": "0.1.2",
+    "author": "V, GGTyler, Grzesiek11",
+    "platform": "desktop",
+    "original_authors": [
+      {
+        "name": "V",
+        "id": "343383572805058560"
+      },
+      {
+        "name": "GGTyler",
+        "id": "143117463788191746"
+      },
+      {
+        "name": "Grzesiek11",
+        "id": "368475654662127616"
+      }
+    ],
+    "tags": [
+      "chat",
+      "time"
+    ],
+    "format": "js",
+    "sha256": "6259b0c8709a0b51e9bdf6952cfb5fe2b7c60611fda90ed4747afcfd72325cce"
+  },
+  {
+    "name": "server-info",
+    "description": "Shows a server's age, owner, members, boosts and more from its menu.",
+    "version": "0.1.1",
+    "author": "V, Nuckyz",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "V",
+        "id": "343383572805058560"
+      },
+      {
+        "name": "Nuckyz",
+        "id": "235834946571337729"
+      }
+    ],
+    "tags": [
+      "servers"
+    ],
+    "format": "js",
+    "sha256": "f61f73c16b006795b39177ba784cc13cd8a12bb398e4a8ac76eaf61ebb184e2d"
+  },
+  {
+    "name": "server-list-indicators",
+    "description": "Shows how many servers you are in and how many friends are online, under the Home button.",
+    "version": "0.1.1",
+    "author": "rini",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "rini"
+      }
+    ],
+    "tags": [
+      "servers",
+      "friends"
+    ],
+    "format": "js",
+    "sha256": "587e1cb27fb0d49a460b4e7f4789d65f684aedc0f7f803c78ac4701b9240d958"
+  },
+  {
+    "name": "show-badges-in-chat",
+    "description": "Shows people's Discord badges next to their name in chat.",
+    "version": "0.1.0",
+    "author": "Inbestigator, krystalskullofficial",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "Inbestigator",
+        "id": "761777382041714690"
+      },
+      {
+        "name": "krystalskullofficial",
+        "id": "929208515883569182"
+      }
+    ],
+    "tags": [
+      "chat",
+      "profiles"
+    ],
+    "format": "js",
+    "sha256": "f82c3d74e1a97a2a046dd3055c18eca187aa23c018b03770bb144244512b44db"
+  },
+  {
+    "name": "show-connections",
+    "description": "Lists the accounts someone linked to their profile, with links to them.",
+    "version": "0.1.2",
+    "author": "TheKodeToad",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "TheKodeToad",
+        "id": "706152404072267788"
+      }
+    ],
+    "tags": [
+      "profiles"
+    ],
+    "format": "js",
+    "sha256": "28735d6f5cb507e3bb17890718aa237eae2bc1fce9d8b62c170c2bf6326a09d4"
+  },
+  {
+    "name": "show-hidden-channels",
+    "description": "Lists a server's channels that you cannot open, with their topics. Their messages stay hidden.",
+    "version": "0.1.1",
+    "author": "BigDuck, Average React Enjoyer, D3SOX, V, Nuckyz, Nickyux, rini",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "BigDuck",
+        "id": "1024588272623681609"
+      },
+      {
+        "name": "Average React Enjoyer",
+        "id": "1004904120056029256"
+      },
+      {
+        "name": "D3SOX",
+        "id": "201052085641281538"
+      },
+      {
+        "name": "V",
+        "id": "343383572805058560"
+      },
+      {
+        "name": "Nuckyz",
+        "id": "235834946571337729"
+      },
+      {
+        "name": "Nickyux",
+        "id": "427146305651998721"
+      },
+      {
+        "name": "rini"
+      }
+    ],
+    "tags": [
+      "servers"
+    ],
+    "format": "js",
+    "sha256": "d2c4b107ee62aeb6e0fd7aba86545f64b18d9486042c159821db51c2e196891a"
+  },
+  {
+    "name": "show-me-your-name",
+    "description": "Shows people's usernames next to their nicknames in chat.",
+    "version": "0.1.0",
+    "author": "rini, TheKodeToad, rae",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "rini"
+      },
+      {
+        "name": "TheKodeToad",
+        "id": "706152404072267788"
+      },
+      {
+        "name": "rae",
+        "id": "1398136199503282277"
+      }
+    ],
+    "tags": [
+      "chat",
+      "profiles"
+    ],
+    "format": "js",
+    "sha256": "21d1ffe2afb40384e2c7825178db783f50adbe3a3884abbe1bbe575d487c59ff"
+  },
+  {
+    "name": "show-message-embeds",
+    "description": "Shows the embed of a link that was sent without one, only for you.",
+    "version": "0.1.1",
+    "author": "Suffocate",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "Suffocate",
+        "id": "772601756776923187"
+      }
+    ],
+    "tags": [
+      "chat"
+    ],
+    "format": "js",
+    "sha256": "962ebbbff99a3b43c67f1566e8103161ce21bd6733b7ba06da733d2a96abff02"
+  },
+  {
+    "name": "show-timeout-duration",
+    "description": "Shows until when someone is timed out, next to their messages.",
+    "version": "0.1.1",
+    "author": "V, Sqaaakoi",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "V",
+        "id": "343383572805058560"
+      },
+      {
+        "name": "Sqaaakoi",
+        "id": "259558259491340288"
+      }
+    ],
+    "tags": [
+      "chat",
+      "servers"
+    ],
+    "format": "js",
+    "sha256": "c5ab95277c11f3cb5b9d732acbd51a9ae34c69d70af9fa09d5661efc92c00757"
+  },
+  {
+    "name": "signature",
+    "description": "Adds a signature of your choice to the end of your messages.",
+    "version": "0.1.2",
+    "author": "V, rini, Im_Banana, krystalskullofficial",
+    "platform": "desktop",
+    "original_authors": [
+      {
+        "name": "V",
+        "id": "343383572805058560"
+      },
+      {
+        "name": "rini"
+      },
+      {
+        "name": "Im_Banana",
+        "id": "635250116688871425"
+      },
+      {
+        "name": "krystalskullofficial",
+        "id": "929208515883569182"
+      }
+    ],
+    "tags": [
+      "chat",
+      "text"
+    ],
+    "format": "js",
+    "sha256": "1797171719b62e95de50a8692cee1652efbed5b25c770d8752668010c2093597"
+  },
+  {
+    "name": "silence-users",
+    "description": "Stops mentions from people you choose from pinging you. You still see their messages.",
+    "version": "0.1.1",
+    "author": "DKA",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "DKA",
+        "id": "119386840624005121"
+      }
+    ],
+    "tags": [
+      "notifications"
+    ],
+    "format": "js",
+    "sha256": "de3875b0c3cf92b0f1c2334dc3f4189baa79426839aede3885901089dc09d365"
+  },
+  {
+    "name": "silent-message-toggle",
+    "description": "Adds a button to the message box that sends your messages without notifying anyone.",
+    "version": "0.1.1",
+    "author": "Nuckyz, CatNoir",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "Nuckyz",
+        "id": "235834946571337729"
+      },
+      {
+        "name": "CatNoir",
+        "id": "260371016348336128"
+      }
+    ],
+    "tags": [
+      "chat",
+      "notifications"
+    ],
+    "format": "js",
+    "sha256": "8bfbf141ff8ed159dbf797f3908522692d933e2f4781f82428fbf1c2d7ecd06a"
+  },
+  {
+    "name": "silent-typing",
+    "description": "Hides that you are typing, with a button in the message box to turn it off and on.",
+    "version": "0.1.1",
+    "author": "V, rini, Im_Banana",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "V",
+        "id": "343383572805058560"
+      },
+      {
+        "name": "rini"
+      },
+      {
+        "name": "Im_Banana",
+        "id": "635250116688871425"
+      }
+    ],
+    "tags": [
+      "privacy",
+      "chat"
+    ],
+    "format": "js",
+    "sha256": "7df42de6d125af8284e8813f07c2a26c758758a444719a4758c022bb01c54ee1"
+  },
+  {
+    "name": "spotify-crack",
+    "description": "Keeps Spotify playing while you talk in voice, and keeps showing it while you are idle.",
+    "version": "0.1.0",
+    "author": "Cynosphere, Nuckyz",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "Cynosphere",
+        "id": "150745989836308480"
+      },
+      {
+        "name": "Nuckyz",
+        "id": "235834946571337729"
+      }
+    ],
+    "tags": [
+      "music",
+      "voice"
+    ],
+    "format": "js",
+    "sha256": "c65f33bbd693fdd8d50fcb20962613e0ec7159c5ff9b5b88d5f3849a42b496e3"
+  },
+  {
+    "name": "spotify-share-commands",
+    "description": "Shares the song you are listening to on Spotify with /track.",
+    "version": "0.1.0",
+    "author": "katlyn",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "katlyn",
+        "id": "250322741406859265"
+      }
+    ],
+    "tags": [
+      "music",
+      "commands"
+    ],
+    "format": "js",
+    "sha256": "74f8332c68eca1ddaf5fe5f2d2b9546fde562ccc9df2227d2f9fd58e16f43de2"
+  },
+  {
+    "name": "sticker-blocker",
+    "description": "Hides stickers you block from new messages.",
+    "version": "0.1.1",
+    "author": "Samwich",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "Samwich",
+        "id": "976176454511509554"
+      }
+    ],
+    "tags": [
+      "chat",
+      "emojis"
+    ],
+    "format": "js",
+    "sha256": "e3658c37a265a0e6f02073a8a7b0fcea52672d999f2d6fa35f458429242b6a28"
+  },
+  {
+    "name": "streaks",
+    "description": "Counts the days in a row you and a friend wrote each other, next to their name.",
+    "version": "0.1.2",
+    "author": "Moowi, thororen",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "Moowi",
+        "id": "246128594756173824"
+      },
+      {
+        "name": "thororen",
+        "id": "848339671629299742"
+      }
+    ],
+    "tags": [
+      "friends",
+      "fun"
+    ],
+    "format": "js",
+    "sha256": "174364f52811232cefb33c93dddbdfd0a70c140db4425d39f1e113e31c8c1aab"
+  },
+  {
+    "name": "talk-in-reverse",
+    "description": "Sends your messages backwards. Off until you turn it on.",
+    "version": "0.1.2",
+    "author": "\u2728Tolgchu\u2728",
+    "platform": "desktop",
+    "original_authors": [
+      {
+        "name": "\u2728Tolgchu\u2728",
+        "id": "329671025312923648"
+      }
+    ],
+    "tags": [
+      "chat",
+      "fun"
+    ],
+    "format": "js",
+    "sha256": "cf749d4ec13e33b92603bee13c65cf5821f6bdb1656d5304adc34c7d417c0b39"
+  },
+  {
+    "name": "text-replace",
+    "description": "Replaces words in the messages you send with ones you choose.",
+    "version": "0.1.1",
+    "author": "AutumnVN, TheKodeToad",
+    "platform": "desktop",
+    "original_authors": [
+      {
+        "name": "AutumnVN",
+        "id": "393694671383166998"
+      },
+      {
+        "name": "TheKodeToad",
+        "id": "706152404072267788"
+      }
+    ],
+    "tags": [
+      "chat",
+      "text"
+    ],
+    "format": "js",
+    "sha256": "9f0397c6467ce51bf63c7ace9a6485896833cc64341df83743b3d2d18f948a4b"
+  },
+  {
+    "name": "timezones",
+    "description": "Shows people's local time next to their name in chat, once you set their time zone.",
+    "version": "0.1.1",
+    "author": "Syncxv, creations",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "Syncxv",
+        "id": "549244932213309442"
+      },
+      {
+        "name": "creations",
+        "id": "209830981060788225"
+      }
+    ],
+    "tags": [
+      "chat",
+      "time",
+      "profiles"
+    ],
+    "format": "js",
+    "sha256": "012e120b1f94cbf3bd07fc8551c4748f4e5778a7ea1dd806798ea7cbe55de370"
+  },
+  {
+    "name": "tone-indicators",
+    "description": "Explains tone tags such as /srs and /j under the messages that use them.",
+    "version": "0.1.1",
+    "author": "justjxke",
+    "platform": "desktop",
+    "original_authors": [
+      {
+        "name": "justjxke",
+        "id": "852558183087472640"
+      }
+    ],
+    "tags": [
+      "chat",
+      "accessibility"
+    ],
+    "format": "js",
+    "sha256": "ffe3688dec684e040a1fe99b07a2011ad0c1b8a6a9203e1c014da87836a2bb71"
+  },
+  {
+    "name": "translate",
+    "description": "Adds Translate to the message menu and shows the result under the message. The text goes to Google Translate.",
+    "version": "0.1.1",
+    "author": "V, AshtonMemer, koish1",
+    "platform": "desktop",
+    "original_authors": [
+      {
+        "name": "V",
+        "id": "343383572805058560"
+      },
+      {
+        "name": "AshtonMemer",
+        "id": "373657230530052099"
+      },
+      {
+        "name": "koish1",
+        "id": "291089948709486593"
+      }
+    ],
+    "tags": [
+      "chat",
+      "translation"
+    ],
+    "format": "js",
+    "sha256": "b385c32fd7e4907492859336d9c2e1f7551ff88bd890187b58c7572e3ad4b432"
+  },
+  {
+    "name": "typing-indicator",
+    "description": "Marks channels and DMs in which someone is typing.",
+    "version": "0.1.2",
+    "author": "Nuckyz, fawn, Sqaaakoi",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "Nuckyz",
+        "id": "235834946571337729"
+      },
+      {
+        "name": "fawn",
+        "id": "336678828233588736"
+      },
+      {
+        "name": "Sqaaakoi",
+        "id": "259558259491340288"
+      }
+    ],
+    "tags": [
+      "chat"
+    ],
+    "format": "js",
+    "sha256": "7fb81faf80a48fb39b031c6bb1421d65b35c7c5c1a8435e13f78baa8af3d3a7c"
+  },
+  {
+    "name": "unindent",
+    "description": "Removes extra indentation from code blocks you send.",
+    "version": "0.1.2",
+    "author": "V",
+    "platform": "desktop",
+    "original_authors": [
+      {
+        "name": "V",
+        "id": "343383572805058560"
+      }
+    ],
+    "tags": [
+      "chat",
+      "code"
+    ],
+    "format": "js",
+    "sha256": "29895b3db0176617e26a7fe0bb0c06c572189d90f816afc160d0ddbcc087cd84"
+  },
+  {
+    "name": "unit-converter",
+    "description": "Adds Convert Units to the message menu, for metric to imperial and back.",
+    "version": "0.1.2",
+    "author": "sadan",
+    "platform": "desktop",
+    "original_authors": [
+      {
+        "name": "sadan",
+        "id": "521819891141967883"
+      }
+    ],
+    "tags": [
+      "chat",
+      "tools"
+    ],
+    "format": "js",
+    "sha256": "1ba10ce2937f3ab50853670cfd23f7f2ec4f8c0dfd5468f281350a8bd34ccf81"
+  },
+  {
+    "name": "unsuppress-embeds",
+    "description": "Brings back the embeds someone removed from a message, where you are allowed to.",
+    "version": "0.1.2",
+    "author": "rad, HypedDomi",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "rad",
+        "id": "610945092504780823"
+      },
+      {
+        "name": "HypedDomi",
+        "id": "354191516979429376"
+      }
+    ],
+    "tags": [
+      "chat"
+    ],
+    "format": "js",
+    "sha256": "64f37c57255323a966a0a16f9781cabf6d89a0335a0ab4a4c1623eb45f7b37d6"
+  },
+  {
+    "name": "user-messages-pronouns",
+    "description": "Shows people's pronouns next to their name in chat, once you have opened their profile.",
+    "version": "0.1.0",
+    "author": "Tyman, TheKodeToad, V, Elvyra",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "Tyman",
+        "id": "487443883127472129"
+      },
+      {
+        "name": "TheKodeToad",
+        "id": "706152404072267788"
+      },
+      {
+        "name": "V",
+        "id": "343383572805058560"
+      },
+      {
+        "name": "Elvyra",
+        "id": "708275751816003615"
+      }
+    ],
+    "tags": [
+      "chat",
+      "profiles"
+    ],
+    "format": "js",
+    "sha256": "5b607032050f127af40905265515ee6246562f95a271149fd71b0f9d09b1a9b0"
+  },
+  {
+    "name": "user-voice-show",
+    "description": "Marks people who are in a voice channel, in the member list and your DMs.",
+    "version": "0.1.0",
+    "author": "Nuckyz, LordElias",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "Nuckyz",
+        "id": "235834946571337729"
+      },
+      {
+        "name": "LordElias",
+        "id": "319460781567639554"
+      }
+    ],
+    "tags": [
+      "voice",
+      "friends"
+    ],
+    "format": "js",
+    "sha256": "9f8d7fee45830b5ab31949114a992f27e6e151e03c252793b6a72616c51038c1"
+  },
+  {
+    "name": "view-icons",
+    "description": "Opens avatars, banners and server icons in full size.",
+    "version": "0.1.1",
+    "author": "V, TheKodeToad, Nuckyz, verticalsync.",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "V",
+        "id": "343383572805058560"
+      },
+      {
+        "name": "TheKodeToad",
+        "id": "706152404072267788"
+      },
+      {
+        "name": "Nuckyz",
+        "id": "235834946571337729"
+      },
+      {
+        "name": "verticalsync.",
+        "id": "1207087393929171095"
+      }
+    ],
+    "tags": [
+      "media",
+      "profiles",
+      "servers"
+    ],
+    "format": "js",
+    "sha256": "55defa3b0988a93084b29670a65aa468840c0449e30e6c4625bfc0b72bc8c454"
+  },
+  {
+    "name": "view-raw",
+    "description": "Adds View Raw to the message menu, which shows a message's unformatted text and data.",
+    "version": "0.1.1",
+    "author": "King Fish, V, rad, lillith <3",
+    "platform": "desktop",
+    "original_authors": [
+      {
+        "name": "King Fish",
+        "id": "499400512559382538"
+      },
+      {
+        "name": "V",
+        "id": "343383572805058560"
+      },
+      {
+        "name": "rad",
+        "id": "610945092504780823"
+      },
+      {
+        "name": "lillith <3",
+        "id": "799319081723232267"
+      }
+    ],
+    "tags": [
+      "chat",
+      "developer"
+    ],
+    "format": "js",
+    "sha256": "dd686d256aa01fc3cbe610b5efb5e3fca46959811b0bb215133b6cfa3cb2fd3d"
+  },
+  {
+    "name": "voice-channel-log",
+    "description": "Keeps a list of who joined and left voice channels while Discord is open.",
+    "version": "0.1.0",
+    "author": "Sqaaakoi, thororen, verticalsync., Moxxie, fres, Amy",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "Sqaaakoi",
+        "id": "259558259491340288"
+      },
+      {
+        "name": "thororen",
+        "id": "848339671629299742"
+      },
+      {
+        "name": "verticalsync.",
+        "id": "1207087393929171095"
+      },
+      {
+        "name": "Moxxie",
+        "id": "712653921692155965"
+      },
+      {
+        "name": "fres",
+        "id": "843448897737064448"
+      },
+      {
+        "name": "Amy",
+        "id": "603229858612510720"
+      }
+    ],
+    "tags": [
+      "voice",
+      "servers"
+    ],
+    "format": "js",
+    "sha256": "db12dbbd10c5f97e2016c85446bef1191b1426c6349f2a1a5e23c51b2d7ab405"
+  },
+  {
+    "name": "voice-download",
+    "description": "Adds a download option to voice messages.",
+    "version": "0.1.1",
+    "author": "puv",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "puv",
+        "id": "469441552251355137"
+      }
+    ],
+    "tags": [
+      "chat",
+      "media"
+    ],
+    "format": "js",
+    "sha256": "523483c53d58f930722e9fd59f59fdb7d680a8c4123efc487c4d20310a0f0ec5"
+  },
+  {
+    "name": "voice-join-messages",
+    "description": "Tells you when a friend goes into a voice channel.",
+    "version": "0.1.2",
+    "author": "Sqaaakoi, thororen",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "Sqaaakoi",
+        "id": "259558259491340288"
+      },
+      {
+        "name": "thororen",
+        "id": "848339671629299742"
+      }
+    ],
+    "tags": [
+      "voice",
+      "friends",
+      "notifications"
+    ],
+    "format": "js",
+    "sha256": "11dcf615dc6aaee80f3b604ee195debb1c7464ac9b6d13674fbf24fcf2714866"
+  },
+  {
+    "name": "voice-stats",
+    "description": "Counts how long you spent in voice with each person, shown with /voicestats.",
+    "version": "0.1.2",
+    "author": "Moowi",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "Moowi",
+        "id": "246128594756173824"
+      }
+    ],
+    "tags": [
+      "voice",
+      "friends",
+      "commands"
+    ],
+    "format": "js",
+    "sha256": "b034af66e1f3befa0a3444a12aca1795b0d8e650e83d0fec18a70514ec2c2270"
+  },
+  {
+    "name": "wait-for-slot",
+    "description": "Tells you when a full voice channel has room again.",
+    "version": "0.1.0",
+    "author": "omaw, prism",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "omaw",
+        "id": "1155026301791514655"
+      },
+      {
+        "name": "prism",
+        "id": "390884143749136386"
+      }
+    ],
+    "tags": [
+      "voice",
+      "notifications"
+    ],
+    "format": "js",
+    "sha256": "ce3cc8fdbdabf3f58b2160934d5521ff456463448bc8d659dc584a7b1601b8c6"
+  },
+  {
+    "name": "who-reacted",
+    "description": "Lists everyone who reacted to a message.",
+    "version": "0.1.2",
+    "author": "V, Kanna, newwares, paige, BioTomateDE",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "V",
+        "id": "343383572805058560"
+      },
+      {
+        "name": "Kanna",
+        "id": "317728561106518019"
+      },
+      {
+        "name": "newwares",
+        "id": "421405303951851520"
+      },
+      {
+        "name": "paige",
+        "id": "1375697625864601650"
+      },
+      {
+        "name": "BioTomateDE",
+        "id": "1383525574508679228"
+      }
+    ],
+    "tags": [
+      "chat",
+      "emojis"
+    ],
+    "format": "js",
+    "sha256": "99f10500884d4264bcd412eca61b8ac7064b77562bb14de2cac2c869535cff0f"
+  },
+  {
+    "name": "whos-watching",
+    "description": "Lists who is watching your stream, above your name at the bottom left.",
+    "version": "0.1.2",
+    "author": "fres, thororen",
+    "platform": "desktop",
+    "warning": "Experimental, not tested on live Discord yet.",
+    "original_authors": [
+      {
+        "name": "fres",
+        "id": "843448897737064448"
+      },
+      {
+        "name": "thororen",
+        "id": "848339671629299742"
+      }
+    ],
+    "tags": [
+      "voice",
+      "streaming"
+    ],
+    "format": "js",
+    "sha256": "3744e8f098b67b4d340ec2e3e2eb00f385a561de43082235bfa0413a3cc92389"
+  },
+  {
+    "name": "write-upper-case",
+    "description": "Starts your messages, and optionally every sentence, with a capital letter.",
+    "version": "0.1.3",
+    "author": "Samwich, krystalskullofficial",
+    "platform": "desktop",
+    "original_authors": [
+      {
+        "name": "Samwich",
+        "id": "976176454511509554"
+      },
+      {
+        "name": "krystalskullofficial",
+        "id": "929208515883569182"
+      }
+    ],
+    "tags": [
+      "chat",
+      "text"
+    ],
+    "format": "js",
+    "sha256": "ff24375214a77ec9e731a8ec9ad1c533e905c59cf32a6f9ee4728a72c14d0a6a"
+  }
+]
