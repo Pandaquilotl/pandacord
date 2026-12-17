@@ -28,6 +28,7 @@ use phoenix_runtime::{
    ChoiceSpec,
    CommandRefusal,
    Face,
+   HeldKeys,
    Here,
    Holding,
    Look,
@@ -98,6 +99,8 @@ struct State {
    /// The links the plugins opened in the browser.
    opened:   Vec<String>,
    copied:   Vec<String>,
+   /// Text the plugins typed into the message box, oldest first.
+   composed: Vec<String>,
    /// The banners the plugins showed, as title and body.
    banners:  Vec<(String, String)>,
    /// The themes and fonts the plugins have on.
@@ -114,8 +117,10 @@ struct State {
    page:     Option<(u64, PageSpec)>,
    /// The options the user takes in the pickers still to come.
    picks:    VecDeque<u32>,
-   /// Mounted buttons by slot, with their labels.
-   buttons:  Vec<(MountSlot, String, u64)>,
+   /// Mounted buttons by slot, as last drawn.
+   buttons:  Vec<(MountSlot, ButtonSpec, u64)>,
+   /// The keys the user holds down.
+   held:     HeldKeys,
    discord:  Discord,
 }
 
@@ -203,6 +208,7 @@ impl Recorder {
             toasts:   Vec::new(),
             opened:   Vec::new(),
             copied:   Vec::new(),
+            composed: Vec::new(),
             banners:  Vec::new(),
             looks:    Vec::new(),
             tweaks:   Vec::new(),
@@ -212,6 +218,7 @@ impl Recorder {
             page:     None,
             picks:    VecDeque::new(),
             buttons:  Vec::new(),
+            held:     HeldKeys::default(),
             discord:  Discord::default(),
          }
       }))
@@ -255,15 +262,15 @@ impl Recorder {
       })
    }
 
-   /// The id and label of the button the plugins last mounted in `slot`.
-   pub fn button(&self, slot: MountSlot) -> Option<(u64, String)> {
+   /// The id and spec of the button the plugins last mounted in `slot`.
+   pub fn button(&self, slot: MountSlot) -> Option<(u64, ButtonSpec)> {
       self.with(|state| {
          state
             .buttons
             .iter()
             .rev()
             .find(|(known, ..)| *known == slot)
-            .map(|(_, label, id)| (*id, label.clone()))
+            .map(|(_, button, id)| (*id, button.clone()))
       })
    }
 
@@ -312,12 +319,20 @@ impl Recorder {
       self.with(|state| state.copied.clone())
    }
 
+   pub fn composed(&self) -> Vec<String> {
+      self.with(|state| state.composed.clone())
+   }
+
    pub fn picks_waiting(&self) -> bool {
       self.with(|state| !state.picks.is_empty())
    }
 
    pub fn pick(&self, option: u32) {
       self.with(|state| state.picks.push_back(option));
+   }
+
+   pub fn hold(&self, held: HeldKeys) {
+      self.with(|state| state.held = held);
    }
 
    pub fn toasts(&self) -> Vec<String> {
@@ -449,6 +464,17 @@ impl Platform for Recorder {
       Ok(())
    }
 
+   fn set_game_activity(&self, shown: bool) -> Result<(), DiscordError> {
+      if !self.asked(
+         "set_game_activity",
+         format!("set_game_activity {shown}"),
+      ) {
+         return Err(DiscordError::NotOnThisPlatform);
+      }
+      self.with(|state| state.discord.set_shows_game(shown));
+      Ok(())
+   }
+
    fn front_account(&self) -> FrontAccount {
       FrontAccount::User(ACCOUNT)
    }
@@ -542,9 +568,9 @@ impl Platform for Recorder {
    fn update_button(&self, id: u64, button: &ButtonSpec) {
       record(format!("update_button {id:?} {button:?}"));
       self.with(|state| {
-         for (_, label, known) in &mut state.buttons {
+         for (_, drawn, known) in &mut state.buttons {
             if *known == id {
-               label.clone_from(&button.label);
+               drawn.clone_from(button);
             }
          }
       });
@@ -596,6 +622,7 @@ impl Platform for Recorder {
       self.free(&format!("{holding:?}"));
       self.with(|state| {
          match holding {
+            Holding::StreamCodecs(id) => phoenix_runtime::codecs::release(id),
             Holding::Tweak(held) => state.tweaks.retain(|(id, _)| *id != held),
             Holding::Hidden(held) => state.hidden.retain(|(id, _)| *id != held),
          }
@@ -652,7 +679,7 @@ impl Platform for Recorder {
          return Err(UiRefusal::NotOnThisPlatform);
       }
       self.keep(format!("button {id}"));
-      self.with(|state| state.buttons.push((slot, button.label.clone(), id)));
+      self.with(|state| state.buttons.push((slot, button.clone(), id)));
       Ok(())
    }
 
@@ -694,6 +721,7 @@ impl Platform for Recorder {
       if !self.asked("insert_composer", format!("insert_composer {text:?}")) {
          return Err(UiRefusal::NotOnThisPlatform);
       }
+      self.with(|state| state.composed.push(text.to_owned()));
       Ok(())
    }
 
@@ -727,6 +755,18 @@ impl Platform for Recorder {
       }
       self.set("double taps".to_owned(), on);
       Ok(())
+   }
+
+   fn message_clicks(&self, on: bool) -> Result<(), UiRefusal> {
+      if !self.asked("message_clicks", format!("message_clicks {on:?}")) {
+         return Err(UiRefusal::NotOnThisPlatform);
+      }
+      self.set("message clicks".to_owned(), on);
+      Ok(())
+   }
+
+   fn keys_held(&self) -> Option<HeldKeys> {
+      self.with(|state| matches!(state.host, Host::Linux | Host::Windows).then_some(state.held))
    }
 
    fn voice_joins(&self, on: bool) -> Result<(), UiRefusal> {
@@ -850,6 +890,12 @@ impl Platform for Recorder {
    fn take(&self, plugin: &str, tweak: Tweak) -> Result<Holding, UiRefusal> {
       if !self.asked("take", format!("take {plugin:?} {tweak:?}")) {
          return Err(UiRefusal::NotOnThisPlatform);
+      }
+      if let Tweak::StreamCodecs(options) = tweak {
+         phoenix_runtime::codecs::ready();
+         let holding = phoenix_runtime::codecs::take(options)?;
+         self.keep(format!("{holding:?}"));
+         return Ok(holding);
       }
       let held = self.with(|state| {
          let held = state.next();

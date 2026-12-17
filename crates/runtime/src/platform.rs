@@ -174,6 +174,7 @@ pub enum Tweak {
    QuickReactions(u8),
    /// Discord's own sounds play at this percentage of their volume.
    SoundVolume(u8),
+   StreamCodecs(crate::codecs::Preferences),
    /// This sound plays once, at this percentage of full volume. Letting go
    /// cuts it off.
    Sound(Sound, u8),
@@ -236,6 +237,9 @@ impl FromStr for Tweak {
          "ctrl-enter-send" => Self::CtrlEnterSend,
          "gif-paste" => Self::GifPaste,
          _ => {
+            if let Some(options) = name.strip_prefix("stream-codecs:") {
+               return options.parse().map(Self::StreamCodecs);
+            }
             if let Some(percent) = name.strip_prefix(SOUND_VOLUME) {
                return percent.parse().map(Self::SoundVolume).map_err(drop);
             }
@@ -752,6 +756,16 @@ pub struct TapModifiers {
    pub shift: bool,
 }
 
+/// Keys held down in Discord's window, as a click on a message saw them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[expect(clippy::struct_excessive_bools, reason = "each field is one key")]
+pub struct HeldKeys {
+   pub backspace: bool,
+   pub shift:     bool,
+   pub ctrl:      bool,
+   pub alt:       bool,
+}
+
 /// What a phone draws in place of gg sans.
 #[derive(Clone, Copy, Debug)]
 pub enum Face {
@@ -763,6 +777,7 @@ pub enum Face {
 /// A hold a platform handed out, which it takes back by the same value.
 #[derive(Clone, Copy, Debug)]
 pub enum Holding {
+   StreamCodecs(u64),
    Tweak(u64),
    Hidden(u64),
 }
@@ -845,6 +860,12 @@ pub trait Platform: Sync {
    /// Marks each server in `guilds` read the way the client's own Mark As
    /// Read does.
    fn mark_read(&self, _guilds: &[u64]) -> Result<(), DiscordError> {
+      Err(DiscordError::NotOnThisPlatform)
+   }
+
+   /// Changes whether the account shares the games it plays, through Discord's
+   /// own user settings update. Desktop only.
+   fn set_game_activity(&self, _shown: bool) -> Result<(), DiscordError> {
       Err(DiscordError::NotOnThisPlatform)
    }
 
@@ -1064,6 +1085,18 @@ pub trait Platform: Sync {
    /// join reaches [`crate::wasm_voice_join`].
    fn voice_joins(&self, _on: bool) -> Result<(), UiRefusal> {
       Err(UiRefusal::NotOnThisPlatform)
+   }
+
+   /// Turns single clicks on messages on or off. On, each reaches
+   /// [`crate::wasm_message_click`].
+   fn message_clicks(&self, _on: bool) -> Result<(), UiRefusal> {
+      Err(UiRefusal::NotOnThisPlatform)
+   }
+
+   /// The keys held down in Discord's window right now, `None` where the OS
+   /// can't tell.
+   fn keys_held(&self) -> Option<HeldKeys> {
+      None
    }
 
    /// Whether wasm plugins take `picker`'s presses, through

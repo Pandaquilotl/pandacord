@@ -43,6 +43,7 @@ use crate::permissions::Permissions;
 pub mod account;
 pub mod arguments;
 mod atomic_file;
+pub mod codecs;
 pub mod console;
 pub mod debug;
 pub mod discord;
@@ -85,6 +86,7 @@ pub use platform::{
    Face,
    Gesture,
    Glyph,
+   HeldKeys,
    Here,
    Holding,
    IconSpec,
@@ -703,6 +705,13 @@ pub fn wasm_double_tap(message: &str, modifiers: Option<TapModifiers>) -> Option
 #[must_use]
 pub fn wasm_voice_join(channel: u64) -> bool {
    wasm::actions::voice_join(channel)
+}
+
+/// Whether a wasm plugin asking about clicks took the click on `message`, the
+/// message's JSON. Blocks on each plugin in turn, and each one hears it.
+#[must_use]
+pub fn wasm_message_click(message: &str) -> bool {
+   wasm::actions::clicked(message)
 }
 
 /// Passes what the user did on wasm page `page` to the plugin that opened it.

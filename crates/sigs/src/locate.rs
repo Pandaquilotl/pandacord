@@ -20,6 +20,8 @@ pub mod chat;
 #[cfg(desktop_locators)]
 pub mod clickable;
 #[cfg(desktop_locators)]
+pub mod codecs;
+#[cfg(desktop_locators)]
 pub mod commands;
 #[cfg(desktop_locators)]
 pub mod composer;
@@ -806,6 +808,15 @@ pub const LOCATORS: &[Locator] = &[
    },
    #[cfg(desktop_locators)]
    Locator {
+      name:     "codec list",
+      families: DESKTOP,
+      run:      |ix| {
+         let found = codecs::codec_list(ix)?;
+         Ok(format!("{} {found:x?}", hookable(ix, found.serialize)?))
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
       name:     "stay after forward",
       families: DESKTOP,
       run:      |ix| forward::stay_after_forward(ix).map(|patch| format!("{patch:x?}")),
@@ -1378,6 +1389,12 @@ pub const LOCATORS: &[Locator] = &[
       name:     "settings layer",
       families: DESKTOP,
       run:      |ix| settings::settings_layer(ix).map(|func| format!("{func:#x}")),
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "user settings set",
+      families: DESKTOP,
+      run:      |ix| settings::user_settings_set(ix).map(|func| format!("{func:#x}")),
    },
    #[cfg(desktop_locators)]
    Locator {

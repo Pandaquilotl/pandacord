@@ -12,10 +12,13 @@ use std::{
 };
 
 use phoenix_runtime::{
+   ButtonSpec,
+   ButtonStyle,
    Chosen,
    CommandOutcome,
    Decoration,
    Gesture,
+   HeldKeys,
    Look,
    MenuTarget,
    MountSlot,
@@ -212,11 +215,10 @@ impl Api {
       if method == Method::Get && path.starts_with("/users/@me/guilds?with_counts=true") {
          return Some(Self::ServerCounts);
       }
-      if (method, &parts[..]) == (Method::Get, &["auth", "sessions"]) {
-         return Some(Self::Sessions);
-      }
-      if (method, &parts[..]) == (Method::Get, &["users", "@me", "settings-proto", "2"]) {
-         return Some(Self::FavoriteGifs);
+      match (method, &parts[..]) {
+         (Method::Get, ["auth", "sessions"]) => return Some(Self::Sessions),
+         (Method::Get, ["users", "@me", "settings-proto", "2"]) => return Some(Self::FavoriteGifs),
+         _ => {},
       }
       if let (Method::Get, ["users", user, rest]) = (method, &parts[..])
          && rest.split('?').next() == Some("profile")
@@ -1119,7 +1121,7 @@ impl App {
    /// When the plugin mounted none there.
    #[must_use]
    pub fn button(&self, slot: MountSlot) -> Button<'_> {
-      let (id, label) = RECORDER.button(slot).unwrap_or_else(|| {
+      let (id, spec) = RECORDER.button(slot).unwrap_or_else(|| {
          panic!(
             "no button in {slot:?} as {}, the plugin called:\n{}",
             self.host,
@@ -1129,7 +1131,7 @@ impl App {
       Button {
          app: self,
          id,
-         label,
+         spec,
       }
    }
 
@@ -1430,6 +1432,16 @@ impl App {
       phoenix_runtime::wasm_double_tap(&message.json(), None)
    }
 
+   /// Clicks `message` holding `held`, and whether a plugin took the click
+   /// from Discord, once what the plugin started from it has settled.
+   pub fn click(&self, message: &Message, held: HeldKeys) -> bool {
+      RECORDER.hold(held);
+      let taken = phoenix_runtime::wasm_message_click(&message.json());
+      RECORDER.hold(HeldKeys::default());
+      self.session.wait().expect("the plugin settles");
+      taken
+   }
+
    /// Has the user take option `option` of the next picker the plugin
    /// shows. A picker with no answer waiting is dismissed.
    pub fn pick(&self, option: u32) {
@@ -1446,6 +1458,12 @@ impl App {
    #[must_use]
    pub fn copied(&self) -> Vec<String> {
       RECORDER.copied()
+   }
+
+   /// What the plugin typed into the message box, oldest first.
+   #[must_use]
+   pub fn composed(&self) -> Vec<String> {
+      RECORDER.composed()
    }
 
    /// The plugin's setting `key`, as its settings page changes it.
@@ -1925,15 +1943,20 @@ impl Setting<'_> {
 
 /// A button a plugin mounted.
 pub struct Button<'app> {
-   app:   &'app App,
-   id:    u64,
-   label: String,
+   app:  &'app App,
+   id:   u64,
+   spec: ButtonSpec,
 }
 
 impl Button<'_> {
    #[must_use]
    pub fn label(&self) -> &str {
-      &self.label
+      &self.spec.label
+   }
+
+   #[must_use]
+   pub const fn style(&self) -> ButtonStyle {
+      self.spec.style
    }
 
    /// Presses the button and waits for the plugin to finish with it.

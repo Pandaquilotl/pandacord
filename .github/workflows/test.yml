@@ -29,13 +29,17 @@ jobs:
       - run: rustup toolchain install stable --profile minimal && rustup default stable
         shell: bash
       - run: cargo test --locked --workspace --exclude phoenix-runtime-mobile --lib --bins --no-fail-fast
-  # Questify's own tests, on the gateway stand-in, which loads on Unix alone.
+  # The plugins' own tests, on the gateway stand-in, which loads on Unix alone.
   # They run as the Windows client, with the events of the Discord build
   # web/discord.json pins.
-  questify:
+  plugins:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
+      # The plugins the catalog has taken or updated since its first compiled batch.
+      PLUGINS: >-
+        collapse-channels game-activity-toggle questify quick-delete quick-mention
+        read-all stream-codec-selector taptap voice-indicator
       BINARYEN: version_134.a
       BINARYEN_SHA256: 1d36402f83ccef82f7d53ed5cc4a1f55b73b4e9e141e469397cdcdc33d46f6dd
     steps:
@@ -59,8 +63,8 @@ jobs:
           DISCORD_PINS="$RUNNER_TEMP/pins.json" sh scripts/check-discord.sh windows-x86_64 target/release/sigscan "$RUNNER_TEMP/distro" "$RUNNER_TEMP/found"
           mkdir "$RUNNER_TEMP/events"
           cp "$RUNNER_TEMP"/found/*.events "$RUNNER_TEMP/events/windows.events"
-      - run: target/release/plugin-pack --dev plugins/questify --out "$RUNNER_TEMP/plugins/"
-      - run: cargo test --locked -p plugin-harness --test plugins -- questify
+      - run: target/release/plugin-pack --dev $(printf "plugins/%s " $PLUGINS) --out "$RUNNER_TEMP/plugins/"
+      - run: cargo test --locked -p plugin-harness --test plugins -- $(echo "$PLUGINS" | tr - _)
         env:
           PANDACORD_STAND_IN: ${{ github.workspace }}/target/release/libstand_in.so
           PANDACORD_EVENTS: ${{ runner.temp }}/events
