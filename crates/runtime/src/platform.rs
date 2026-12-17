@@ -174,12 +174,39 @@ pub enum Tweak {
    QuickReactions(u8),
    /// Discord's own sounds play at this percentage of their volume.
    SoundVolume(u8),
+   /// This sound plays once, at this percentage of full volume. Letting go
+   /// cuts it off.
+   Sound(Sound, u8),
+}
+
+/// A sound [`Tweak::Sound`] plays.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sound {
+   Chime,
+   Bell,
+   Pop,
+   Fanfare,
+}
+
+impl Sound {
+   pub const ALL: [Self; 4] = [Self::Chime, Self::Bell, Self::Pop, Self::Fanfare];
+
+   #[must_use]
+   pub const fn name(self) -> &'static str {
+      match self {
+         Self::Chime => "chime",
+         Self::Bell => "bell",
+         Self::Pop => "pop",
+         Self::Fanfare => "fanfare",
+      }
+   }
 }
 
 /// The name of [`Tweak::QuickReactions`] before its count, like
 /// `quick-reactions-5`.
 const QUICK_REACTIONS: &str = "quick-reactions-";
 const SOUND_VOLUME: &str = "sound-volume-";
+const SOUND: &str = "sound-";
 
 /// The names wasm plugins take tweaks by, in `tweaks.take`.
 impl FromStr for Tweak {
@@ -211,6 +238,19 @@ impl FromStr for Tweak {
          _ => {
             if let Some(percent) = name.strip_prefix(SOUND_VOLUME) {
                return percent.parse().map(Self::SoundVolume).map_err(drop);
+            }
+            if let Some((sound, percent)) = name
+               .strip_prefix(SOUND)
+               .and_then(|name| name.split_once('-'))
+            {
+               let sound = Sound::ALL
+                  .into_iter()
+                  .find(|known| known.name() == sound)
+                  .ok_or(())?;
+               return percent
+                  .parse()
+                  .map(|percent| Self::Sound(sound, percent))
+                  .map_err(drop);
             }
             let count = name.strip_prefix(QUICK_REACTIONS).ok_or(())?;
             return count.parse().map(Self::QuickReactions).map_err(drop);
@@ -1166,7 +1206,25 @@ pub trait Platform: Sync {
 
 #[cfg(test)]
 mod tests {
-   use super::ShortcutSpec;
+   use super::{
+      ShortcutSpec,
+      Sound,
+      Tweak,
+   };
+
+   #[test]
+   fn a_sound_is_taken_by_name_and_percentage() {
+      assert_eq!("sound-chime-40".parse(), Ok(Tweak::Sound(Sound::Chime, 40)));
+      assert_eq!("sound-volume-40".parse(), Ok(Tweak::SoundVolume(40)));
+      for refused in [
+         "sound-chime",
+         "sound-chime-",
+         "sound-chime-x",
+         "sound-gong-40",
+      ] {
+         assert_eq!(refused.parse::<Tweak>(), Err(()), "{refused}");
+      }
+   }
 
    #[test]
    fn a_shortcut_reads_back_what_its_label_says() {

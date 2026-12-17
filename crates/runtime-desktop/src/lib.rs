@@ -94,6 +94,7 @@ mod settings;
 mod shortcuts;
 mod sidebar;
 mod sound_volume;
+mod sounds;
 mod spotify;
 mod staff;
 mod sticker;
@@ -1098,7 +1099,13 @@ impl Platform for Desktop {
             Hold::QuickReactions(count)
          },
          Tweak::SoundVolume(percent) if percent <= 100 => Hold::SoundVolume(percent),
-         Tweak::QuickReactions(_) | Tweak::SoundVolume(_) => return Err(UiRefusal::Failed),
+         Tweak::Sound(sound, percent) if cfg!(windows) && percent <= 100 => {
+            Hold::Sound(sound, percent)
+         },
+         Tweak::Sound(..) if !cfg!(windows) => return Err(UiRefusal::NotOnThisPlatform),
+         Tweak::QuickReactions(_) | Tweak::SoundVolume(_) | Tweak::Sound(..) => {
+            return Err(UiRefusal::Failed);
+         },
          Tweak::NoHaptics
          | Tweak::WheelLineHeight
          | Tweak::NativeTitlebar

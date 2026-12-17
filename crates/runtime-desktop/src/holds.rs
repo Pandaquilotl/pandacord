@@ -10,6 +10,8 @@ use std::sync::{
    },
 };
 
+use phoenix_runtime::Sound;
+
 #[cfg(all(target_os = "linux", x86_desktop))] use crate::wheel;
 use crate::{
    avatar_viewer,
@@ -28,6 +30,7 @@ use crate::{
    roles,
    sidebar,
    sound_volume,
+   sounds,
    spotify::{
       self,
       Tweak,
@@ -52,6 +55,7 @@ pub enum Hold {
    SuperReactions,
    QuickReactions(u8),
    SoundVolume(u8),
+   Sound(Sound, u8),
    HiddenGift,
    HiddenCalls,
    HiddenRow(composer::Row),
@@ -87,6 +91,7 @@ impl Hold {
          Self::SuperReactions => "super reactions",
          Self::QuickReactions(_) => "quick reactions",
          Self::SoundVolume(_) => "sound volume",
+         Self::Sound(..) => "plugin sounds",
          Self::HiddenGift => "gift button",
          Self::HiddenCalls => "DM call buttons",
          Self::HiddenRow(_) => "DM list rows",
@@ -165,6 +170,7 @@ pub fn take(owner: &str, hold: Hold) -> Option<u64> {
       Hold::GifPaste => false,
       Hold::QuickReactions(_) => reactions::ready(),
       Hold::SoundVolume(_) => sound_volume::ready(),
+      Hold::Sound(sound, percent) => sounds::play(sound, percent),
       Hold::HiddenGift => composer::hide_gift(true),
       Hold::Spotify(tweak) => spotify::acquire(tweak),
       Hold::AvatarViewer => avatar_viewer::ready(),
@@ -251,6 +257,7 @@ fn drop_where(gone: impl Fn(&Held) -> bool) {
          | Hold::HiddenRow(_)
          | Hold::NoF1
          | Hold::SoundVolume(_)
+         | Hold::Sound(..)
          | Hold::HiddenCount(_)
          | Hold::CallIdleOff(_) => {},
       }
@@ -280,6 +287,13 @@ fn apply(held: &[Held]) {
    sound_volume::set(held.iter().filter_map(|entry| {
       if let Hold::SoundVolume(percent) = entry.hold { Some(percent) } else { None }
    }));
+   // A plugin takes its next sound before it lets go of the last.
+   if !held
+      .iter()
+      .any(|entry| matches!(entry.hold, Hold::Sound(..)))
+   {
+      sounds::stop();
+   }
    avatar_viewer::unlock(held.iter().any(|entry| entry.hold == Hold::AvatarViewer));
    #[cfg(x86_desktop)]
    crate::favorite_media::enable(held.iter().any(|entry| entry.hold == Hold::FavoriteMedia));
