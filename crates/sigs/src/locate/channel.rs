@@ -175,7 +175,8 @@ pub struct RailWidths {
    /// border.
    pub column: usize,
    /// The calls of `rail` in `column`, and in each function that adds the two
-   /// up: `Workspace::render`, the user panel's and the chat's layout.
+   /// up: `Workspace::render`, the chat's layout and, before its host div, the
+   /// user panel's.
    pub sites:  Vec<usize>,
 }
 
@@ -214,12 +215,20 @@ pub fn rail_widths(ix: &Index<'_>) -> Found<RailWidths> {
       .map(|func| func.start)
       .collect::<Vec<_>>();
    wide.push(column);
+   // From 2.0.101321 the user panel sits in a host that starts beside the list,
+   // so it moves over with a second column already. Widened as well, it ran
+   // past the channel column and lost its right end, the settings button.
+   let panel = crate::locate::user_panel::user_panels(ix)
+      .ok()
+      .filter(|panel| matches!(panel.anchor, crate::locate::user_panel::Anchor::Host))
+      .map(|panel| panel.render);
    let sites = ix
       .call_sites(sidebar.rail)
       .into_iter()
       .filter(|&site| {
-         ix.function(site)
-            .is_some_and(|func| wide.contains(&func.start))
+         ix.function(site).is_some_and(|func| {
+            wide.contains(&func.start) && panel != Some(func.start)
+         })
       })
       .collect();
    Ok(RailWidths {
