@@ -196,6 +196,7 @@ pub(super) fn updater_card(b: &Builder) -> RawDiv {
          action,
       ),
    );
+   card = b.push_div(b.push_div(card, b.divider()), latest_row(b));
    #[cfg(any(windows, target_os = "linux"))]
    {
       card = b.push_div(b.push_div(card, b.divider()), discord_row(b));
@@ -208,6 +209,22 @@ pub(super) fn updater_card(b: &Builder) -> RawDiv {
       card = b.push_div(b.push_div(card, b.divider()), row);
    }
    card
+}
+
+/// Downloads and installs the newest Pandacord and plugin updates in one
+/// press, where the row above checks first and applies on a second press.
+fn latest_row(b: &Builder) -> RawDiv {
+   let busy = update::busy();
+   b.action_row(
+      "pandacord-get-latest",
+      "Get Latest from Repo",
+      "Downloads the newest Pandacord and any newer plugins from your plugin repositories now, \
+       without waiting for the next start.",
+      if busy { "Working..." } else { "Get Latest" },
+      BtnVariant::Secondary,
+      BtnSize::Medium,
+      Action::GetLatest,
+   )
 }
 
 /// Asks for explicit confirmation before enabling Pandacord Developer Mode.
