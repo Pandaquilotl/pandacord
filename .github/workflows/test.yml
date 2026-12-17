@@ -1,7 +1,8 @@
 name: test
 # Builds and tests what runs on desktop for every pull request, so a change or
 # a dependency update that breaks the build shows before it is merged. The
-# Android and iOS runtime needs its own toolchains and is left out.
+# Android and iOS runtime needs its own toolchains and is left out. Questify,
+# which can act on an account, has its own tests run too.
 on:
   pull_request:
   push:
@@ -15,11 +16,12 @@ concurrency:
 env:
   # Debug info makes up most of the build's size and time.
   CARGO_PROFILE_DEV_DEBUG: 0
-  LIBCLANG_PATH: C:\Program Files\LLVM\bin
 jobs:
   windows:
     runs-on: windows-latest
     timeout-minutes: 60
+    env:
+      LIBCLANG_PATH: C:\Program Files\LLVM\bin
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -27,3 +29,39 @@ jobs:
       - run: rustup toolchain install stable --profile minimal && rustup default stable
         shell: bash
       - run: cargo test --locked --workspace --exclude phoenix-runtime-mobile --lib --bins --no-fail-fast
+  # Questify's own tests, on the gateway stand-in, which loads on Unix alone.
+  # They run as the Windows client, with the events of the Discord build
+  # web/discord.json pins.
+  questify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      BINARYEN: version_134.a
+      BINARYEN_SHA256: 1d36402f83ccef82f7d53ed5cc4a1f55b73b4e9e141e469397cdcdc33d46f6dd
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Install binaryen
+        run: |
+          curl -fsSL --retry 3 -o binaryen.tar.gz "https://github.com/WebAssembly/binaryen/releases/download/$BINARYEN/binaryen-$BINARYEN-x86_64-linux.tar.gz"
+          echo "$BINARYEN_SHA256  binaryen.tar.gz" | sha256sum -c
+          mkdir "$RUNNER_TEMP/binaryen"
+          tar -xzf binaryen.tar.gz -C "$RUNNER_TEMP/binaryen" --strip-components=1
+          echo "$RUNNER_TEMP/binaryen/bin" >> "$GITHUB_PATH"
+      # Optimized, because the runtime reads the stand-in's success word out of
+      # its handlers' code.
+      - run: cargo build --locked --release -p stand-in -p sigscan -p plugin-pack
+      - name: Read the pinned Discord's events
+        run: |
+          jq 'del(.distros[].previous)' web/discord.json > "$RUNNER_TEMP/pins.json"
+          DISCORD_PINS="$RUNNER_TEMP/pins.json" sh scripts/check-discord.sh windows-x86_64 target/release/sigscan "$RUNNER_TEMP/distro" "$RUNNER_TEMP/found"
+          mkdir "$RUNNER_TEMP/events"
+          cp "$RUNNER_TEMP"/found/*.events "$RUNNER_TEMP/events/windows.events"
+      - run: target/release/plugin-pack --dev plugins/questify --out "$RUNNER_TEMP/plugins/"
+      - run: cargo test --locked -p plugin-harness --test plugins -- questify
+        env:
+          PANDACORD_STAND_IN: ${{ github.workspace }}/target/release/libstand_in.so
+          PANDACORD_EVENTS: ${{ runner.temp }}/events
+          PANDACORD_PLUGINS: ${{ runner.temp }}/plugins
