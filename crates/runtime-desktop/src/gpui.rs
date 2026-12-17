@@ -915,8 +915,20 @@ fn run(action: Action, window: *mut c_void, app: *mut c_void) {
             });
          },
          Action::UninstallPlugin(name) => {
-            if let Err(err) = phoenix_runtime::uninstall(&name) {
-               log::warn!("pandacord settings: uninstall {name}: {err}");
+            // Switched off first, so a running plugin stops the way it does
+            // when its switch is turned off, before its file goes.
+            if phoenix_runtime::plugins()
+               .iter()
+               .any(|plugin| plugin.name == name && plugin.state.is_on())
+            {
+               phoenix_runtime::set_enabled(&name, false);
+            }
+            match phoenix_runtime::uninstall(&name) {
+               Ok(_) => phoenix_ui_desktop::toast(&format!("Uninstalled {name}")),
+               Err(err) => {
+                  log::warn!("pandacord settings: uninstall {name}: {err}");
+                  phoenix_ui_desktop::toast(&format!("Uninstall failed: {err}"));
+               },
             }
          },
          Action::ImportThemeFile => themes::import_file(),

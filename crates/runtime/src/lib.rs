@@ -1163,6 +1163,9 @@ pub fn uninstall(name: &str) -> Result<Uninstalled, Error> {
    // Before the plugin and its header go.
    needs_restart(name);
    let uninstalled = remove_installed(name);
+   // The wasm host forgets a plugin without saving, which left a removed
+   // plugin's name among the ones switched off.
+   save_choices();
    plugins_changed();
    uninstalled
 }
