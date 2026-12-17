@@ -412,6 +412,10 @@ scenario!(accepts_new_quests_itself_when_set_to, |app| {
 
    // Discord said to wait, so the second is not asked for.
    assert_eq!(app.requests(), [enroll(1)]);
+
+   // Nor is either when the client loads its quests again before then.
+   listed(app, Read::Quests, &both);
+   assert_eq!(app.requests(), [enroll(1)]);
 });
 
 scenario!(counts_and_tracks_quests_on_desktop, |app| {

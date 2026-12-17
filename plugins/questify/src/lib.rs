@@ -469,7 +469,7 @@ struct Options {
       key = "mobileVideo",
       title = "Watch mobile video quests on desktop",
       description = "Offers the video here too, and completes it as a video quest",
-      default = true
+      default = false
    )]
    mobile_video: bool,
    #[setting(
@@ -478,69 +478,9 @@ struct Options {
       description = "Accepts every unclaimed quest that is not hidden or ignored, a few seconds \
                      apart. You still do and claim them yourself. Automating your account is \
                      against Discord's terms",
-      default = true
+      default = false
    )]
    auto_accept:  bool,
-
-   #[setting(
-      key = "allowDangerous",
-      title = "Allow changing the dangerous settings",
-      description = "The gate the auto-accept and auto-complete settings sit behind",
-      default = true
-   )]
-   allow_dangerous:          bool,
-   #[setting(
-      key = "autoCompleteQuests",
-      title = "Complete enrolled quests automatically",
-      description = "Reports video quests as watched and heartbeats play quests until they are \
-                     ready to claim. You still claim the rewards yourself",
-      default = true
-   )]
-   auto_complete:            bool,
-   #[setting(
-      key = "staggerAutoCompletes",
-      title = "Stagger auto-completes",
-      description = "Completes quests one at a time, seconds apart, instead of all at once",
-      default = true
-   )]
-   stagger:                  bool,
-   #[setting(
-      key = "autoCompleteSimultaneously",
-      title = "Auto-complete quests simultaneously",
-      description = "Starts every eligible quest's completion at once, ignoring the stagger",
-      default = true
-   )]
-   simultaneous:             bool,
-   #[setting(
-      key = "completeVideoQuicker",
-      title = "Complete video quests quicker",
-      description = "Reports a video quest as watched the moment it is accepted, instead of \
-                     waiting out its length",
-      default = true
-   )]
-   video_quicker:            bool,
-   #[setting(
-      key = "hideNonAutoCompletable",
-      title = "Hide quests that cannot be auto-completed",
-      description = "Quests whose tasks Questify cannot complete itself, off the quests page",
-      default = true
-   )]
-   hide_non_auto_completable: bool,
-   #[setting(
-      key = "preventVideoPausing",
-      title = "Prevent video quests from pausing",
-      description = "Keeps video quest progress moving when the window loses focus",
-      default = true
-   )]
-   prevent_video_pausing:    bool,
-   #[setting(
-      key = "resumeInterrupted",
-      title = "Resume interrupted auto-completes",
-      description = "Picks up quests an auto-complete left part-way after a restart, within an \
-                     hour of where it stopped",
-      default = true
-   )]
-   resume_interrupted:       bool,
 }
 
 impl Options {
@@ -582,29 +522,19 @@ impl Options {
          || self.notify_completed
          || self.notify_excluded
          || self.auto_accept
-         || self.auto_complete
          || self.button != Display::Never;
       (wanted && !self.disable_everything && self.fetch_minutes > 0.0)
          .then(|| self.fetch_minutes.clamp(30.0, 720.0) as u64 * u64::from(MINUTE))
    }
-
-   /// Whether the dangerous automation runs at all, past its gate.
-   const fn automation(&self) -> bool {
-      self.allow_dangerous && !self.disable_everything
-   }
 }
 
-/// Quest ids already announced as new, as ready to claim, as excluded, and
-/// as auto-completed.
+/// Quest ids already announced as new, as ready to claim, and as excluded.
 #[derive(Default, sunbird_sdk::FromJson, sunbird_sdk::ToJson)]
 struct Known {
    seen:     Vec<String>,
    ready:    Vec<String>,
    #[json(default)]
    excluded: Vec<String>,
-   /// Quests an auto-complete has finished, which [`resume`] picks up again.
-   #[json(default)]
-   completed: Vec<String>,
 }
 
 #[derive(Default, sunbird_sdk::FromJson, sunbird_sdk::ToJson)]
@@ -838,7 +768,8 @@ fn ingest(json: &Value, me: u64, options: &Options) {
          };
       }
       state.fetched = now();
-      state.blocked_until = blocked.unwrap_or(0);
+      // The list does not know of a wait an accept was answered with.
+      state.blocked_until = state.blocked_until.max(blocked.unwrap_or(0));
       state.quests = quests;
       if !state.quests.is_empty() {
          let before = state.ignored.len();
