@@ -7,7 +7,7 @@ A launcher, plugin runtime and theme browser for Discord Phoenix, the native des
 - `Pandacord.exe --manage` opens the installer window. `--switch phoenix|stock` switches between Discord Phoenix and
   standard Discord without removing either.
 
-The launcher and runtime update from `xbandaku.github.io/pandacord-runtime`. The site's `version.json` names the build
+The launcher and runtime update from `pandaquilotl.github.io/pandacord-runtime`. The site's `version.json` names the build
 as `<date>-<hash>`, and the hash is a commit in this repository.
 
 ## Building

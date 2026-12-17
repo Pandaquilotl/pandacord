@@ -46,7 +46,7 @@ pub const SITE: &str = "https://github.com/xBandaku/pandacord/";
 ///
 /// `scripts/publish-runtime.py` makes it, and the launcher (`crates/inject`)
 /// reads the same place.
-pub const ASSETS: &str = "https://xbandaku.github.io/pandacord-runtime/";
+pub const ASSETS: &str = "https://pandaquilotl.github.io/pandacord-runtime/";
 /// Where `bundle-plugins.ts` reads the version from the loader the site ships.
 #[used]
 static MARKER: &str = concat!("phoenix-version:", env!("PHOENIX_VERSION"), ";");

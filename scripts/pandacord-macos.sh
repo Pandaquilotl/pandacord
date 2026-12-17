@@ -4,9 +4,9 @@
 # loader inserted. Discord's own app stays untouched, so its updates never undo
 # Pandacord, and the copy is rebuilt whenever Discord changes.
 #
-#   curl -fsSL https://xbandaku.github.io/pandacord-runtime/plugins/pandacord-macos.sh | sh
-#   curl -fsSL https://xbandaku.github.io/pandacord-runtime/plugins/pandacord-macos.sh | sh -s -- "/path/to/Discord Development.app"
-#   curl -fsSL https://xbandaku.github.io/pandacord-runtime/plugins/pandacord-macos.sh | sh -s -- --uninstall
+#   curl -fsSL https://pandaquilotl.github.io/pandacord-runtime/plugins/pandacord-macos.sh | sh
+#   curl -fsSL https://pandaquilotl.github.io/pandacord-runtime/plugins/pandacord-macos.sh | sh -s -- "/path/to/Discord Development.app"
+#   curl -fsSL https://pandaquilotl.github.io/pandacord-runtime/plugins/pandacord-macos.sh | sh -s -- --uninstall
 #
 # The launcher runs a newer copy of this with --launcher-only, which rewrites
 # Pandacord.app where it is and keeps the loader it has.
@@ -21,7 +21,7 @@
 # groups) can't come along, so the copy may ask you to log in once.
 set -eu
 
-site=${PANDACORD_SITE:-https://xbandaku.github.io/pandacord-runtime}
+site=${PANDACORD_SITE:-https://pandaquilotl.github.io/pandacord-runtime}
 home="$HOME/Library/Application Support/Pandacord"
 launcher_only=
 while :; do

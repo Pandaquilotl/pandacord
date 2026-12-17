@@ -114,7 +114,7 @@ mod windows {
    /// Pandacord's own site, which serves the runtime and launcher built from
    /// this tree (`scripts/publish-runtime.py`).
    /// `runtime::update::ASSETS` names the same place for the runtime.
-   const SITE: &str = "https://xbandaku.github.io/pandacord-runtime";
+   const SITE: &str = "https://pandaquilotl.github.io/pandacord-runtime";
    /// The environment variable that points the launcher at another site, such
    /// as a local one for testing.
    const SITE_VAR: &str = "PANDACORD_SITE";
@@ -1995,7 +1995,7 @@ mod windows {
       #[test]
       fn allows_https_or_localhost_sites() {
          for ok in [
-            "https://xbandaku.github.io/pandacord-runtime",
+            "https://pandaquilotl.github.io/pandacord-runtime",
             "http://127.0.0.1:8765",
             "http://localhost",
             "http://localhost/x",
@@ -2003,7 +2003,7 @@ mod windows {
             assert!(super::site_allowed(ok), "{ok}");
          }
          for bad in [
-            "http://xbandaku.github.io",
+            "http://pandaquilotl.github.io",
             "http://localhost.evil.com",
             "http://127.0.0.1.evil.com",
             "ftp://x",

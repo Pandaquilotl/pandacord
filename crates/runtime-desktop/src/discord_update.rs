@@ -952,7 +952,7 @@ pub fn describe(state: &State) -> (String, Option<f32>) {
          (
             format!(
                "{summary} Pandacord updates Discord when it was installed with `curl -fsSL \
-                https://xbandaku.github.io/pandacord-runtime/plugins/install-discord.sh | sh`. An AppImage \
+                https://pandaquilotl.github.io/pandacord-runtime/plugins/install-discord.sh | sh`. An AppImage \
                 can't be updated in place."
             )
             .trim_start()

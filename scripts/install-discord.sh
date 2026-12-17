@@ -4,9 +4,9 @@
 # recommends (web/discord.json's `distros`) first, then the latest build on
 # each of Discord's channels. Running it again replaces the build it installed.
 #
-#   curl -fsSL https://xbandaku.github.io/pandacord-runtime/plugins/install-discord.sh | sh
-#   curl -fsSL https://xbandaku.github.io/pandacord-runtime/plugins/install-discord.sh | sh -s -- [--update] [--no-pandacord] [dir]
-#   curl -fsSL https://xbandaku.github.io/pandacord-runtime/plugins/install-discord.sh | sh -s -- --uninstall [dir]
+#   curl -fsSL https://pandaquilotl.github.io/pandacord-runtime/plugins/install-discord.sh | sh
+#   curl -fsSL https://pandaquilotl.github.io/pandacord-runtime/plugins/install-discord.sh | sh -s -- [--update] [--no-pandacord] [dir]
+#   curl -fsSL https://pandaquilotl.github.io/pandacord-runtime/plugins/install-discord.sh | sh -s -- --uninstall [dir]
 #
 # --update skips the menu and installs the recommended build when it differs
 # from the installed one, leaving Pandacord as it is. --uninstall removes the
@@ -17,7 +17,7 @@
 set -eu
 
 main() {
-   site=${PANDACORD_SITE:-https://xbandaku.github.io/pandacord-runtime}
+   site=${PANDACORD_SITE:-https://pandaquilotl.github.io/pandacord-runtime}
    pandacord=1
    update=
    uninstall=
@@ -500,7 +500,7 @@ $1"
    }
    trap cleanup EXIT
    pins=$(curl -fsSL "$builds" 2>/dev/null) || {
-      builds=https://xbandaku.github.io/pandacord-runtime/discord.json &&
+      builds=https://pandaquilotl.github.io/pandacord-runtime/discord.json &&
          pins=$(curl -fsSL "$builds")
    } || pins=
    # Each pin nests the build it replaced, whose fields would otherwise win.

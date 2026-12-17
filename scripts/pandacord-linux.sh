@@ -3,10 +3,10 @@
 # loader into Discord, and a desktop entry for it. Discord's own files stay
 # untouched apart from its desktop entry, so its updates never undo Pandacord.
 #
-#   curl -fsSL https://xbandaku.github.io/pandacord-runtime/plugins/pandacord-linux.sh | sh
-#   curl -fsSL https://xbandaku.github.io/pandacord-runtime/plugins/pandacord-linux.sh | sh -s -- /path/to/Discord.AppImage
-#   curl -fsSL https://xbandaku.github.io/pandacord-runtime/plugins/pandacord-linux.sh | sh -s -- --no-runtime
-#   curl -fsSL https://xbandaku.github.io/pandacord-runtime/plugins/pandacord-linux.sh | sh -s -- --uninstall
+#   curl -fsSL https://pandaquilotl.github.io/pandacord-runtime/plugins/pandacord-linux.sh | sh
+#   curl -fsSL https://pandaquilotl.github.io/pandacord-runtime/plugins/pandacord-linux.sh | sh -s -- /path/to/Discord.AppImage
+#   curl -fsSL https://pandaquilotl.github.io/pandacord-runtime/plugins/pandacord-linux.sh | sh -s -- --no-runtime
+#   curl -fsSL https://pandaquilotl.github.io/pandacord-runtime/plugins/pandacord-linux.sh | sh -s -- --uninstall
 #
 # The launcher runs a newer copy of this with --launcher-only, which rewrites
 # the launcher and the desktop entries and keeps the loader it has.
@@ -14,7 +14,7 @@
 # PANDACORD_SITE points it at a local server for testing.
 set -eu
 
-site=${PANDACORD_SITE:-https://xbandaku.github.io/pandacord-runtime}
+site=${PANDACORD_SITE:-https://pandaquilotl.github.io/pandacord-runtime}
 data=${XDG_DATA_HOME:-$HOME/.local/share}
 home=$data/pandacord
 terminal_entry=$HOME/.local/bin/pandacord

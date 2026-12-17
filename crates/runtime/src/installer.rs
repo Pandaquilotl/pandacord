@@ -388,9 +388,9 @@ mod tests {
    #[test]
    fn keeps_other_links_as_they_are() {
       assert_eq!(
-         file("https://xbandaku.github.io/pandacord-runtime/plugins/translate.js?v=2#top"),
+         file("https://pandaquilotl.github.io/pandacord-runtime/plugins/translate.js?v=2#top"),
          (
-            "https://xbandaku.github.io/pandacord-runtime/plugins/translate.js?v=2".to_owned(),
+            "https://pandaquilotl.github.io/pandacord-runtime/plugins/translate.js?v=2".to_owned(),
             "translate".to_owned()
          )
       );
