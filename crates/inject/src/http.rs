@@ -668,9 +668,9 @@ mod tests {
    #[test]
    fn parses_the_urls_the_launcher_fetches() {
       let loader =
-         Target::parse("https://xbandaku.github.io/pandacord-runtime/plugins/phoenix-windows-x86_64.dll").unwrap();
+         Target::parse("https://pandaquilotl.github.io/pandacord-runtime/plugins/phoenix-windows-x86_64.dll").unwrap();
       assert!(loader.secure);
-      assert_eq!(loader.host, "xbandaku.github.io");
+      assert_eq!(loader.host, "pandaquilotl.github.io");
       assert_eq!(loader.port, 443);
       assert_eq!(loader.path, "/pandacord-runtime/plugins/phoenix-windows-x86_64.dll");
 
@@ -693,10 +693,10 @@ mod tests {
    #[test]
    fn refuses_urls_winhttp_cannot_connect_to() {
       for bad in [
-         "ftp://xbandaku.github.io/version.json",
+         "ftp://pandaquilotl.github.io/version.json",
          "https:///version.json",
-         "https://xbandaku.github.io?x=1",
-         "https://user@xbandaku.github.io/version.json",
+         "https://pandaquilotl.github.io?x=1",
+         "https://user@pandaquilotl.github.io/version.json",
          "https://[]/x",
          "https://[::1]junk/x",
          "https://2001:db8::1/x",
