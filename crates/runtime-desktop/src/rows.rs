@@ -31,7 +31,12 @@ static LIVE: LazyLock<RwLock<BoundedCache<Seen>>> =
 ///
 /// `message` points to the live `Message` the row renders, for the call.
 pub unsafe fn rendering(message: *const u8, id: u64) {
-   if !crate::accessories::active() && !crate::members::HEADERS.active() {
+   // A click hands plugins the message from here, and without its author
+   // and channel quick-delete and taptap cannot tell whose message it is.
+   if !crate::accessories::active()
+      && !crate::members::HEADERS.active()
+      && !crate::double_click::active()
+   {
       return;
    }
    let at = message.addr();

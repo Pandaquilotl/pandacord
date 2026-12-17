@@ -102,7 +102,7 @@ pub fn set_wasm_clicks(active: bool) {
    WASM_CLICKS.store(active, Ordering::Release);
 }
 
-fn active() -> bool {
+pub fn active() -> bool {
    [&ACTIVE, &CLICKS, &WASM_ACTIVE, &WASM_CLICKS]
       .iter()
       .any(|flag| flag.load(Ordering::Acquire))
