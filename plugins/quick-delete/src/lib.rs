@@ -98,6 +98,8 @@ struct QuickDelete;
    description: "Adds a message action that deletes your message without asking to confirm",
    version: "1.1.0",
    author: "UX-ZERO, amaanq",
+   // The first Pandacord with the keys-held WIT function.
+   min_sunbird: "2026.12.17.0100",
 )]
 impl Plugin for QuickDelete {
    async fn init() -> Result<(), String> {

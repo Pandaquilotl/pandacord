@@ -93,6 +93,8 @@ struct StreamCodecSelector;
    description: "Choose preferred video and audio codecs and a fallback video codec for streams",
    version: "1.1.2",
    author: "xx8008",
+   // The first Pandacord with the stream-codecs tweak.
+   min_sunbird: "2026.12.17.0100",
    enabled: false,
 )]
 impl Plugin for StreamCodecSelector {

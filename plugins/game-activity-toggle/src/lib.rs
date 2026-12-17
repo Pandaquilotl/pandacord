@@ -123,8 +123,8 @@ struct GameActivityToggle;
    version: "1.2.0",
    author: "yeongaori",
    platform: "desktop",
-   // The first loader with the set-game-activity WIT function.
-   min_sunbird: "2026.12.14.1516",
+   // The first Pandacord with the set-game-activity WIT function.
+   min_sunbird: "2026.12.17.0100",
    tags: Hook,
 )]
 impl Plugin for GameActivityToggle {
