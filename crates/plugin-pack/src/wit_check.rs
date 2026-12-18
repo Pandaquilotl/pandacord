@@ -19,17 +19,19 @@ use wit_parser::{
    Type,
    TypeDefKind,
    TypeId,
+   WorldItem,
    WorldKey,
 };
 
+fn load(dir: &Path) -> misstep::Result<(Resolve, PackageId)> {
+   let mut resolve = Resolve::default();
+   let (package, _) = resolve
+      .push_dir(dir)
+      .map_err(|err| report!("{}: {err:#}", dir.display()))?;
+   Ok((resolve, package))
+}
+
 pub fn run(released: &Path, current: &Path) -> misstep::Result<()> {
-   let load = |dir: &Path| -> misstep::Result<(Resolve, PackageId)> {
-      let mut resolve = Resolve::default();
-      let (package, _) = resolve
-         .push_dir(dir)
-         .map_err(|err| report!("{}: {err:#}", dir.display()))?;
-      Ok((resolve, package))
-   };
    let (old, old_package) = load(released)?;
    let (new, new_package) = load(current)?;
    let pair = Pair {
@@ -52,10 +54,15 @@ pub fn run(released: &Path, current: &Path) -> misstep::Result<()> {
          .keys()
          .map(|key| new.name_world_key(key))
          .collect::<Vec<_>>();
-      for key in old.worlds[old_id].imports.keys() {
+      for (key, before) in &old.worlds[old_id].imports {
          let import = old.name_world_key(key);
          if !imports.contains(&import) {
             broken.push(format!("world {world} no longer imports {import}"));
+         } else if matches!(key, WorldKey::Name(_))
+            && let Some(after) = new.worlds[new_id].imports.get(key)
+            && pair.changed_world_function(before, after)
+         {
+            broken.push(format!("world {world} import {import} changed"));
          }
       }
 
@@ -65,10 +72,15 @@ pub fn run(released: &Path, current: &Path) -> misstep::Result<()> {
          .keys()
          .map(|key| old.name_world_key(key))
          .collect::<Vec<_>>();
-      for key in new.worlds[new_id].exports.keys() {
+      for (key, after) in &new.worlds[new_id].exports {
          let export = new.name_world_key(key);
          if !exports.contains(&export) {
             broken.push(format!("world {world} has a new required export {export}"));
+         } else if matches!(key, WorldKey::Name(_))
+            && let Some(before) = old.worlds[old_id].exports.get(key)
+            && pair.changed_world_function(before, after)
+         {
+            broken.push(format!("world {world} export {export} changed"));
          }
       }
    }
@@ -129,6 +141,16 @@ struct Pair<'a> {
 }
 
 impl Pair<'_> {
+   fn changed_world_function(&self, before: &WorldItem, after: &WorldItem) -> bool {
+      match (before, after) {
+         (WorldItem::Function(before), WorldItem::Function(after)) => {
+            !self.same_function(before, after)
+         },
+         (WorldItem::Function(_), _) | (_, WorldItem::Function(_)) => true,
+         _ => false,
+      }
+   }
+
    fn same_function(&self, old: &Function, new: &Function) -> bool {
       discriminant(&old.kind) == discriminant(&new.kind)
          && old.params.len() == new.params.len()
