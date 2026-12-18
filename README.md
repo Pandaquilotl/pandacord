@@ -2,7 +2,7 @@
 
 A launcher, plugin runtime and theme browser for Discord Phoenix, the native desktop client. Windows only for now.
 
-- Plugins in JavaScript or WebAssembly, from `xBandaku/pandacord-plugins` or any repository you add.
+- Plugins in JavaScript or WebAssembly, from `Pandaquilotl/pandacord-plugins` or any repository you add.
 - Themes, with a browser on the Themes tab that checks each download's SHA-256.
 - `Pandacord.exe --manage` opens the installer window. `--switch phoenix|stock` switches between Discord Phoenix and
   standard Discord without removing either.

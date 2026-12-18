@@ -1,7 +1,7 @@
 # The circus effects behind flake.nix's herculesCI, one subcommand per step. Each reads the
 # GitToken that nix/publish.nix maps to `git` from the effect's secrets file.
 
-const REPO = "https://api.github.com/repos/xBandaku/pandacord"
+const REPO = "https://api.github.com/repos/Pandaquilotl/pandacord"
 const PRERELEASE = "prerelease-build"
 
 def headers [] {

@@ -40,7 +40,7 @@ use crate::{
 };
 /// This build's version, `<UTC commit date>-<short hash>` (`build.rs`).
 pub const VERSION: &str = env!("PHOENIX_VERSION");
-pub const SITE: &str = "https://github.com/xBandaku/pandacord/";
+pub const SITE: &str = "https://github.com/Pandaquilotl/pandacord/";
 /// Pandacord's own site: `version.json`, the loaders, launchers and plugin
 /// list.
 ///
