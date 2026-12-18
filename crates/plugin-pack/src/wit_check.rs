@@ -58,6 +58,19 @@ pub fn run(released: &Path, current: &Path) -> misstep::Result<()> {
             broken.push(format!("world {world} no longer imports {import}"));
          }
       }
+
+      // An existing plugin cannot provide exports added to its world.
+      let exports = old.worlds[old_id]
+         .exports
+         .keys()
+         .map(|key| old.name_world_key(key))
+         .collect::<Vec<_>>();
+      for key in new.worlds[new_id].exports.keys() {
+         let export = new.name_world_key(key);
+         if !exports.contains(&export) {
+            broken.push(format!("world {world} has a new required export {export}"));
+         }
+      }
    }
    // A component must provide every function of an interface it exports, so
    // those interfaces may not grow either.
