@@ -862,12 +862,7 @@ fn run(action: Action, window: *mut c_void, app: *mut c_void) {
          Action::OpenDevTools => phoenix_ui_desktop::open_devtools(),
          Action::CheckUpdates => update::check_now(),
          Action::ApplyUpdates => update::apply(),
-         Action::GetLatest => {
-            // So the catalog shows what the repositories list now, not at
-            // startup. The update itself asks them again either way.
-            phoenix_runtime::repos::fetch_all(true);
-            update::apply();
-         },
+         Action::GetLatest => general::get_latest(),
          Action::RestartPandacord => crate::restart_after_update(),
          // Restarting exits the process, so it runs off Discord's UI thread.
          Action::RestartWithoutPlugins => {
