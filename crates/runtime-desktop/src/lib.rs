@@ -14,6 +14,7 @@ mod call_buttons;
 mod call_idle;
 mod channels;
 mod clients;
+mod codecs;
 mod commands;
 mod completions;
 mod composer;
@@ -94,6 +95,7 @@ mod settings;
 mod shortcuts;
 mod sidebar;
 mod sound_volume;
+mod sounds;
 mod spotify;
 mod staff;
 mod sticker;
@@ -105,6 +107,7 @@ mod toolbar;
 mod unread_badge;
 mod user_link;
 mod user_panel;
+mod user_settings;
 #[cfg(windows)]
 #[path = "../../inject/src/channel.rs"]
 mod channel;
@@ -143,6 +146,7 @@ use phoenix_runtime::{
    Decoration,
    DiscordBuild,
    Error,
+   HeldKeys,
    Here,
    Holding,
    IconSpec,
@@ -498,6 +502,7 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    feature("completions", || completions::install(&image, &ix));
    feature("double_click", || double_click::pane::install(&ix));
    feature("clients", || clients::install(&image, &ix));
+   feature("user_settings", || user_settings::install(&ix));
    #[cfg(any(x86_desktop, target_os = "macos"))]
    feature("mark_read", || read_state::install(&ix));
    feature("builtin_commands", || builtins::install(&image, &ix));
@@ -549,6 +554,7 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    #[cfg(any(x86_desktop, arm64_desktop))]
    feature("voice_join", || voice_join::install(&image, &ix));
    feature("stream", || stream::install(&image, &ix));
+   feature("codecs", || codecs::install(&image, &ix));
    #[cfg(all(target_os = "linux", x86_desktop))]
    feature("wheel", || wheel::install(&image, &ix));
    #[cfg(x86_desktop)]
@@ -849,6 +855,10 @@ impl Platform for Desktop {
       read_state::mark_read(guilds)
    }
 
+   fn set_game_activity(&self, shown: bool) -> Result<(), DiscordError> {
+      user_settings::set_game_activity(shown)
+   }
+
    fn front_account(&self) -> FrontAccount {
       // Discord's own record of the account switched to last, a file it
       // writes on every switch. Asking a client instead runs Discord's
@@ -938,7 +948,13 @@ impl Platform for Desktop {
                toolbar::set(id, icon, label, 0);
             }
          },
-         Some(MountSlot::ServerList) => server_list::set(server_list::Button { id, label }),
+         Some(MountSlot::ServerList) => {
+            server_list::set(server_list::Button {
+               id,
+               label,
+               ghost: button.style == ButtonStyle::Ghost,
+            });
+         },
          Some(MountSlot::GifPicker) => gif_picker::set_button(
             buttons::Button {
                id,
@@ -1097,8 +1113,15 @@ impl Platform for Desktop {
          Tweak::QuickReactions(count) if (1..=reactions::MOST).contains(&count) => {
             Hold::QuickReactions(count)
          },
+         Tweak::StreamCodecs(options) => return phoenix_runtime::codecs::take(options),
          Tweak::SoundVolume(percent) if percent <= 100 => Hold::SoundVolume(percent),
-         Tweak::QuickReactions(_) | Tweak::SoundVolume(_) => return Err(UiRefusal::Failed),
+         Tweak::Sound(sound, percent) if cfg!(windows) && percent <= 100 => {
+            Hold::Sound(sound, percent)
+         },
+         Tweak::Sound(..) if !cfg!(windows) => return Err(UiRefusal::NotOnThisPlatform),
+         Tweak::QuickReactions(_) | Tweak::SoundVolume(_) | Tweak::Sound(..) => {
+            return Err(UiRefusal::Failed);
+         },
          Tweak::NoHaptics
          | Tweak::WheelLineHeight
          | Tweak::NativeTitlebar
@@ -1129,6 +1152,7 @@ impl Platform for Desktop {
 
    fn let_go(&self, holding: Holding) {
       match holding {
+         Holding::StreamCodecs(id) => phoenix_runtime::codecs::release(id),
          Holding::Tweak(id) | Holding::Hidden(id) => holds::release(id),
       }
    }
@@ -1209,6 +1233,15 @@ impl Platform for Desktop {
 
    fn command_removed(&self, id: u64) {
       commands::remove_wasm(id);
+   }
+
+   fn message_clicks(&self, on: bool) -> Result<(), UiRefusal> {
+      double_click::set_wasm_clicks(on);
+      Ok(())
+   }
+
+   fn keys_held(&self) -> Option<HeldKeys> {
+      Os::keys_held()
    }
 
    fn themes(&self) -> Result<Vec<ThemeInfo>, LookError> {

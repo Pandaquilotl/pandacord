@@ -292,6 +292,13 @@ pub type RawButton = Scratch<{ layout::SCRATCH_CAP }>;
 #[repr(C, align(8))]
 pub struct RawAnyElement([u8; layout::ANY_ELEMENT]);
 
+#[cfg(arm64_desktop)]
+impl RawAnyElement {
+   pub const fn zeroed() -> Self {
+      Self([0; layout::ANY_ELEMENT])
+   }
+}
+
 #[repr(C)]
 pub struct RcInner {
    strong:    usize,
@@ -647,6 +654,8 @@ enum Action {
    OpenDevTools,
    CheckUpdates,
    ApplyUpdates,
+   /// Lists the repositories' plugins again, then installs whatever is newer.
+   GetLatest,
    RestartPandacord,
    RestartWithoutPlugins,
    #[cfg(any(windows, target_os = "linux"))]
@@ -853,6 +862,7 @@ fn run(action: Action, window: *mut c_void, app: *mut c_void) {
          Action::OpenDevTools => phoenix_ui_desktop::open_devtools(),
          Action::CheckUpdates => update::check_now(),
          Action::ApplyUpdates => update::apply(),
+         Action::GetLatest => general::get_latest(),
          Action::RestartPandacord => crate::restart_after_update(),
          // Restarting exits the process, so it runs off Discord's UI thread.
          Action::RestartWithoutPlugins => {
@@ -900,8 +910,20 @@ fn run(action: Action, window: *mut c_void, app: *mut c_void) {
             });
          },
          Action::UninstallPlugin(name) => {
-            if let Err(err) = phoenix_runtime::uninstall(&name) {
-               log::warn!("pandacord settings: uninstall {name}: {err}");
+            // Switched off first, so a running plugin stops the way it does
+            // when its switch is turned off, before its file goes.
+            if phoenix_runtime::plugins()
+               .iter()
+               .any(|plugin| plugin.name == name && plugin.state.is_on())
+            {
+               phoenix_runtime::set_enabled(&name, false);
+            }
+            match phoenix_runtime::uninstall(&name) {
+               Ok(_) => phoenix_ui_desktop::toast(&format!("Uninstalled {name}")),
+               Err(err) => {
+                  log::warn!("pandacord settings: uninstall {name}: {err}");
+                  phoenix_ui_desktop::toast(&format!("Uninstall failed: {err}"));
+               },
             }
          },
          Action::ImportThemeFile => themes::import_file(),

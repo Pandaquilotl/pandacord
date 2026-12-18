@@ -174,12 +174,40 @@ pub enum Tweak {
    QuickReactions(u8),
    /// Discord's own sounds play at this percentage of their volume.
    SoundVolume(u8),
+   StreamCodecs(crate::codecs::Preferences),
+   /// This sound plays once, at this percentage of full volume. Letting go
+   /// cuts it off.
+   Sound(Sound, u8),
+}
+
+/// A sound [`Tweak::Sound`] plays.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sound {
+   Chime,
+   Bell,
+   Pop,
+   Fanfare,
+}
+
+impl Sound {
+   pub const ALL: [Self; 4] = [Self::Chime, Self::Bell, Self::Pop, Self::Fanfare];
+
+   #[must_use]
+   pub const fn name(self) -> &'static str {
+      match self {
+         Self::Chime => "chime",
+         Self::Bell => "bell",
+         Self::Pop => "pop",
+         Self::Fanfare => "fanfare",
+      }
+   }
 }
 
 /// The name of [`Tweak::QuickReactions`] before its count, like
 /// `quick-reactions-5`.
 const QUICK_REACTIONS: &str = "quick-reactions-";
 const SOUND_VOLUME: &str = "sound-volume-";
+const SOUND: &str = "sound-";
 
 /// The names wasm plugins take tweaks by, in `tweaks.take`.
 impl FromStr for Tweak {
@@ -209,8 +237,24 @@ impl FromStr for Tweak {
          "ctrl-enter-send" => Self::CtrlEnterSend,
          "gif-paste" => Self::GifPaste,
          _ => {
+            if let Some(options) = name.strip_prefix("stream-codecs:") {
+               return options.parse().map(Self::StreamCodecs);
+            }
             if let Some(percent) = name.strip_prefix(SOUND_VOLUME) {
                return percent.parse().map(Self::SoundVolume).map_err(drop);
+            }
+            if let Some((sound, percent)) = name
+               .strip_prefix(SOUND)
+               .and_then(|name| name.split_once('-'))
+            {
+               let sound = Sound::ALL
+                  .into_iter()
+                  .find(|known| known.name() == sound)
+                  .ok_or(())?;
+               return percent
+                  .parse()
+                  .map(|percent| Self::Sound(sound, percent))
+                  .map_err(drop);
             }
             let count = name.strip_prefix(QUICK_REACTIONS).ok_or(())?;
             return count.parse().map(Self::QuickReactions).map_err(drop);
@@ -712,6 +756,16 @@ pub struct TapModifiers {
    pub shift: bool,
 }
 
+/// Keys held down in Discord's window, as a click on a message saw them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[expect(clippy::struct_excessive_bools, reason = "each field is one key")]
+pub struct HeldKeys {
+   pub backspace: bool,
+   pub shift:     bool,
+   pub ctrl:      bool,
+   pub alt:       bool,
+}
+
 /// What a phone draws in place of gg sans.
 #[derive(Clone, Copy, Debug)]
 pub enum Face {
@@ -723,6 +777,7 @@ pub enum Face {
 /// A hold a platform handed out, which it takes back by the same value.
 #[derive(Clone, Copy, Debug)]
 pub enum Holding {
+   StreamCodecs(u64),
    Tweak(u64),
    Hidden(u64),
 }
@@ -805,6 +860,12 @@ pub trait Platform: Sync {
    /// Marks each server in `guilds` read the way the client's own Mark As
    /// Read does.
    fn mark_read(&self, _guilds: &[u64]) -> Result<(), DiscordError> {
+      Err(DiscordError::NotOnThisPlatform)
+   }
+
+   /// Changes whether the account shares the games it plays, through Discord's
+   /// own user settings update. Desktop only.
+   fn set_game_activity(&self, _shown: bool) -> Result<(), DiscordError> {
       Err(DiscordError::NotOnThisPlatform)
    }
 
@@ -1026,6 +1087,18 @@ pub trait Platform: Sync {
       Err(UiRefusal::NotOnThisPlatform)
    }
 
+   /// Turns single clicks on messages on or off. On, each reaches
+   /// [`crate::wasm_message_click`].
+   fn message_clicks(&self, _on: bool) -> Result<(), UiRefusal> {
+      Err(UiRefusal::NotOnThisPlatform)
+   }
+
+   /// The keys held down in Discord's window right now, `None` where the OS
+   /// can't tell.
+   fn keys_held(&self) -> Option<HeldKeys> {
+      None
+   }
+
    /// Whether wasm plugins take `picker`'s presses, through
    /// [`crate::wasm_emoji_pick`] and [`crate::wasm_sticker_pick`].
    fn pickers(&self, _picker: Picker, _on: bool) {}
@@ -1166,7 +1239,25 @@ pub trait Platform: Sync {
 
 #[cfg(test)]
 mod tests {
-   use super::ShortcutSpec;
+   use super::{
+      ShortcutSpec,
+      Sound,
+      Tweak,
+   };
+
+   #[test]
+   fn a_sound_is_taken_by_name_and_percentage() {
+      assert_eq!("sound-chime-40".parse(), Ok(Tweak::Sound(Sound::Chime, 40)));
+      assert_eq!("sound-volume-40".parse(), Ok(Tweak::SoundVolume(40)));
+      for refused in [
+         "sound-chime",
+         "sound-chime-",
+         "sound-chime-x",
+         "sound-gong-40",
+      ] {
+         assert_eq!(refused.parse::<Tweak>(), Err(()), "{refused}");
+      }
+   }
 
    #[test]
    fn a_shortcut_reads_back_what_its_label_says() {

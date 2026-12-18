@@ -196,6 +196,7 @@ pub(super) fn updater_card(b: &Builder) -> RawDiv {
          action,
       ),
    );
+   card = b.push_div(b.push_div(card, b.divider()), latest_row(b));
    #[cfg(any(windows, target_os = "linux"))]
    {
       card = b.push_div(b.push_div(card, b.divider()), discord_row(b));
@@ -208,6 +209,30 @@ pub(super) fn updater_card(b: &Builder) -> RawDiv {
       card = b.push_div(b.push_div(card, b.divider()), row);
    }
    card
+}
+
+/// Downloads and installs the newest Pandacord and plugin updates in one
+/// press, where the row above checks first and applies on a second press.
+fn latest_row(b: &Builder) -> RawDiv {
+   let busy = update::busy();
+   b.action_row(
+      "pandacord-get-latest",
+      "Get Latest from Repo",
+      "Downloads the newest Pandacord and any newer plugins from your plugin repositories now, \
+       without waiting for the next start.",
+      if busy { "Working..." } else { "Get Latest" },
+      BtnVariant::Secondary,
+      BtnSize::Medium,
+      Action::GetLatest,
+   )
+}
+
+/// What Get Latest does: downloads the newest Pandacord and plugins now. The
+/// repositories are fetched first so the catalog shows what they list now,
+/// not at startup; the update itself asks them again either way.
+pub(super) fn get_latest() {
+   phoenix_runtime::repos::fetch_all(true);
+   update::apply();
 }
 
 /// Asks for explicit confirmation before enabling Pandacord Developer Mode.
@@ -254,7 +279,15 @@ pub(super) fn confirm_developer_mode() {
 pub(super) fn run_discord_step(step: DiscordStep) {
    use crate::discord_update as discord;
    match step {
-      DiscordStep::Check => discord::check(),
+      // The pin is read from the site, so it can name a build only the
+      // newest Pandacord supports. A loader update that needs that build
+      // waits for the check, then downloads it with the loader.
+      DiscordStep::Check => {
+         discord::check();
+         if !update::busy() {
+            get_latest();
+         }
+      },
       DiscordStep::Download => discord::download(),
       DiscordStep::Cancel => discord::cancel(),
       DiscordStep::Restart => discord::restart(),
@@ -436,7 +469,8 @@ fn open_custom_manifest_prompt() {
 }
 
 /// Discord's own update: the pinned build, downloaded only on a press, with
-/// a bar while it downloads.
+/// a bar while it downloads. Checking again also gets the latest Pandacord,
+/// since a new pin comes with the release that supports it.
 #[cfg(any(windows, target_os = "linux"))]
 fn discord_row(b: &Builder) -> RawDiv {
    use crate::discord_update::{

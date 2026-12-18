@@ -4,18 +4,12 @@
 # loader inserted. Discord's own app stays untouched, so its updates never undo
 # Pandacord, and the copy is rebuilt whenever Discord changes.
 #
-#   curl -fsSL https://xbandaku.github.io/pandacord-runtime/plugins/pandacord-macos.sh | sh
-#   curl -fsSL https://xbandaku.github.io/pandacord-runtime/plugins/pandacord-macos.sh | sh -s -- "/path/to/Discord Development.app"
-#   curl -fsSL https://xbandaku.github.io/pandacord-runtime/plugins/pandacord-macos.sh | sh -s -- --uninstall
-#   curl -fsSL https://xbandaku.github.io/pandacord-runtime/plugins/pandacord-macos.sh | sh -s -- --channel prerelease
+#   curl -fsSL https://pandaquilotl.github.io/pandacord-runtime/plugins/pandacord-macos.sh | sh
+#   curl -fsSL https://pandaquilotl.github.io/pandacord-runtime/plugins/pandacord-macos.sh | sh -s -- "/path/to/Discord Development.app"
+#   curl -fsSL https://pandaquilotl.github.io/pandacord-runtime/plugins/pandacord-macos.sh | sh -s -- --uninstall
 #
 # The launcher runs a newer copy of this with --launcher-only, which rewrites
 # Pandacord.app where it is and keeps the loader it has.
-#
-# --channel stable|prerelease (or PANDACORD_CHANNEL) picks where Pandacord updates
-# from and saves it in launcher.conf, where Pandacord's settings switch it too.
-# Running this again with --channel stable is how a prerelease that won't
-# start goes back.
 #
 # PANDACORD_SITE points it at a local server for testing. PANDACORD_APP names
 # the existing Pandacord.app a --launcher-only refresh rewrites, for when
@@ -27,29 +21,16 @@
 # groups) can't come along, so the copy may ask you to log in once.
 set -eu
 
-site=${PANDACORD_SITE:-https://xbandaku.github.io/pandacord-runtime}
+site=${PANDACORD_SITE:-https://pandaquilotl.github.io/pandacord-runtime}
 home="$HOME/Library/Application Support/Pandacord"
 launcher_only=
-channel=${PANDACORD_CHANNEL:-}
 while :; do
    case ${1:-} in
       --launcher-only) launcher_only=1 ;;
-      --channel=*) channel=${1#--channel=} ;;
-      --channel)
-         channel=${2:-}
-         [ $# -ge 2 ] && shift
-         ;;
       *) break ;;
    esac
    shift
 done
-case $channel in
-   '' | stable | prerelease) ;;
-   *)
-      echo "There is no Pandacord channel named '$channel'. Use stable or prerelease." >&2
-      exit 1
-      ;;
-esac
 # /Applications is writable by admin accounts only. A refresh keeps Pandacord.app
 # where it is, or where PANDACORD_APP names when both locations exist.
 app=
@@ -330,36 +311,10 @@ fail() {
 # Pandacord's settings write this into the runtime's home; a loader that is
 # already here is kept when they turn updates off. --update always checks.
 conf="\${data:-\${LIBDISCORD_DATA_DIR:-\$HOME/Library/Application Support/libdiscord}}/pandacord/launcher.conf"
-# The update channel is launcher.conf's, or PANDACORD_CHANNEL's (the installer's
-# --channel), which is saved there for Pandacord's settings and later starts. It
-# is unset after, so a restart follows a switch made in the settings since.
-channel=\$(sed -n 's/^ *channel *= *//p' "\$conf" 2>/dev/null | tail -n 1 | tr -d ' \\r')
-[ "\$channel" = prerelease ] || channel=stable
-case \${PANDACORD_CHANNEL:-} in
-   '') ;;
-   stable | prerelease)
-      if [ "\$PANDACORD_CHANNEL" != "\$channel" ]; then
-         mkdir -p "\${conf%/*}" &&
-            { grep -v '^ *channel *=' "\$conf" 2>/dev/null; echo "channel=\$PANDACORD_CHANNEL"; } >"\$conf.\$\$" &&
-            mv -f "\$conf.\$\$" "\$conf"
-      fi
-      channel=\$PANDACORD_CHANNEL
-      ;;
-   *) echo "Ignoring PANDACORD_CHANNEL=\$PANDACORD_CHANNEL, which is neither stable nor prerelease." >&2 ;;
-esac
-unset PANDACORD_CHANNEL
-base=\$site
-[ "\$channel" = prerelease ] && base=\$site/prerelease
-# Prerelease loaders carry -pre. in their version, so a loader from the other
-# channel is replaced even with updates off.
-case \$(cat "\$home/version" 2>/dev/null) in
-   *-pre.*) have=prerelease ;;
-   *) have=stable ;;
-esac
 manifest= version=
-if [ "\${1:-}" = --update ] || ! loader_fits || [ "\$have" != "\$channel" ] ||
+if [ "\${1:-}" = --update ] || ! loader_fits ||
    ! grep -qx 'auto_update=false' "\$conf" 2>/dev/null; then
-   manifest=\$(fetch --max-time 5 "\$base/version.json")
+   manifest=\$(fetch --max-time 5 "\$site/version.json")
    version=\$(printf '%s\\n' "\$manifest" | sed -n 's/.*"loader": *"\([^"]*\)".*/\1/p')
 fi
 # A changed installer on the site rewrites this launcher, and the new one
@@ -370,7 +325,7 @@ if [ -n "\$crc" ] && [ "\${1:-}" != --update ] && [ -z "\${PANDACORD_SELF_UPDATE
    [ -w "\$app/Contents" ] && [ -w "\$app/Contents/MacOS" ] &&
    [ "\$crc" != "\$(cat "\$home/installer.crc" 2>/dev/null)" ]; then
    tmp=\$(mktemp "\$home/installer.XXXXXX")
-   if fetch --max-time 30 -o "\$tmp" "\$base/plugins/pandacord-macos.sh" &&
+   if fetch --max-time 30 -o "\$tmp" "\$site/plugins/pandacord-macos.sh" &&
       [ "\$(head -c 9 "\$tmp")" = '#!/bin/sh' ] && [ "\$(crc32 "\$tmp")" = "\$crc" ] &&
       PANDACORD_SITE=\$site PANDACORD_APP=\$app sh "\$tmp" --launcher-only "\$discord" >/dev/null 2>&1; then
       rm -f "\$tmp"
@@ -382,13 +337,13 @@ unset PANDACORD_SELF_UPDATED
 # The Discord build this start runs: the copy, when Discord's updater left a
 # newer build in it than Discord Phoenix has (the rebuild below keeps it), else
 # Discord Phoenix's. One the newest loader no longer runs on gets the last
-# loader that did, which the site keeps at its root for every channel.
+# loader that did, which the site keeps.
 build=\$(bundle_build "\$discord")
 if [ -d "\$copy" ] && version_gt "\$(bundle_build "\$copy")" "\$(bundle_build "\$discord")"; then
    build=\$(bundle_build "\$copy")
 fi
 case \$build in *[!0-9.]* | .* | *.) build= ;; esac
-from=\$base/plugins/libphoenix-macos-\$arch.dylib
+from=\$site/plugins/libphoenix-macos-\$arch.dylib
 want=\$(printf '%s\\n' "\$manifest" | sed -n "s/.*\"libphoenix-macos-\$arch.dylib\": *\([0-9]*\).*/\1/p")
 old=
 [ -n "\$build" ] && [ -n "\$version" ] && old=\$(mapped "\$build" "macos-\$arch")
@@ -531,20 +486,40 @@ else
    rm -f "$home/installer.crc"
 fi
 
-# Pandacord's mark, the dashboard's sun, drawn with AppKit so no image ships.
+# The panda of the Windows launcher (crates/inject/pandacord.ico), drawn with
+# AppKit so no image ships.
 make_icon() {
    work=$(mktemp -d)
    /usr/bin/osascript -l JavaScript - "$work/icon.png" >/dev/null 2>&1 <<'JS' || { rm -rf "$work"; return 1; }
 function run(argv) {
    ObjC.import('AppKit');
-   const size = 1024, center = size / 2, unit = (size / 32) * 0.86;
+   const size = 1024, unit = (size / 120) * 0.86, edge = size * 0.07;
    const rep = $.NSBitmapImageRep.alloc.initWithBitmapDataPlanesPixelsWidePixelsHighBitsPerSampleSamplesPerPixelHasAlphaIsPlanarColorSpaceNameBytesPerRowBitsPerPixel(
       null, size, size, 8, 4, true, false, $.NSDeviceRGBColorSpace, 0, 0);
    $.NSGraphicsContext.saveGraphicsState;
    $.NSGraphicsContext.setCurrentContext($.NSGraphicsContext.graphicsContextWithBitmapImageRep(rep));
-   [[14, 0x1e1f22], [12, 0xf59e0b], [5, 0xfff3b0]].forEach(([r, rgb]) => {
-      $.NSColor.colorWithSRGBRedGreenBlueAlpha((rgb >> 16 & 255) / 255, (rgb >> 8 & 255) / 255, (rgb & 255) / 255, 1).setFill;
-      $.NSBezierPath.bezierPathWithOvalInRect($.NSMakeRect(center - r * unit, center - r * unit, 2 * r * unit, 2 * r * unit)).fill;
+   const fill = (rgb) => $.NSColor.colorWithSRGBRedGreenBlueAlpha((rgb >> 16 & 255) / 255, (rgb >> 8 & 255) / 255, (rgb & 255) / 255, 1).setFill;
+   // The drawing is 120 units square and counts down from its top.
+   const move = $.NSAffineTransform.transform;
+   move.translateXByYBy(edge, size - edge);
+   move.scaleXByYBy(unit, -unit);
+   move.concat;
+   const tile = $.NSBezierPath.bezierPathWithRoundedRectXRadiusYRadius($.NSMakeRect(0, 0, 120, 120), 27, 27);
+   fill(0xa5ca78);
+   tile.fill;
+   tile.addClip;
+   [
+      [26, 36, 18, 18, 0, 0x171a17], [94, 36, 18, 18, 0, 0x171a17], [60, 84, 50, 56, 0, 0xffffff],
+      [38, 74, 13, 17, 28, 0x171a17], [82, 74, 13, 17, -28, 0x171a17], [60, 96, 9, 6, 0, 0x171a17],
+      [41, 72, 5, 5, 0, 0xffffff], [79, 72, 5, 5, 0, 0xffffff],
+   ].forEach(([x, y, rx, ry, turn, rgb]) => {
+      const oval = $.NSBezierPath.bezierPathWithOvalInRect($.NSMakeRect(-rx, -ry, 2 * rx, 2 * ry));
+      const place = $.NSAffineTransform.transform;
+      place.translateXByYBy(x, y);
+      place.rotateByDegrees(turn);
+      oval.transformUsingAffineTransform(place);
+      fill(rgb);
+      oval.fill;
    });
    $.NSGraphicsContext.restoreGraphicsState;
    rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $()).writeToFileAtomically(argv[0], true);
@@ -596,9 +571,9 @@ if [ -n "$launcher_only" ] && [ -f "$home/libphoenix.dylib" ]; then
 fi
 # First download now, so a missing network shows up here rather than as a
 # Discord without Pandacord.
-echo "Downloading Pandacord${channel:+ ($channel)}..."
+echo "Downloading Pandacord..."
 rm -f "$home/version"
-PANDACORD_CHANNEL=$channel "$app/Contents/MacOS/pandacord" --update
+"$app/Contents/MacOS/pandacord" --update
 if [ -f "$home/libphoenix.dylib" ]; then
    echo "Pandacord is installed at $app. Quit Discord, then open Pandacord from there or Spotlight."
 else

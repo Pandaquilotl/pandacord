@@ -43,6 +43,7 @@ use crate::permissions::Permissions;
 pub mod account;
 pub mod arguments;
 mod atomic_file;
+pub mod codecs;
 pub mod console;
 pub mod debug;
 pub mod discord;
@@ -85,6 +86,7 @@ pub use platform::{
    Face,
    Gesture,
    Glyph,
+   HeldKeys,
    Here,
    Holding,
    IconSpec,
@@ -109,6 +111,7 @@ pub use platform::{
    Rendered,
    SelectEntry,
    ShortcutSpec,
+   Sound,
    SliderMark,
    Space,
    TapModifiers,
@@ -704,6 +707,13 @@ pub fn wasm_voice_join(channel: u64) -> bool {
    wasm::actions::voice_join(channel)
 }
 
+/// Whether a wasm plugin asking about clicks took the click on `message`, the
+/// message's JSON. Blocks on each plugin in turn, and each one hears it.
+#[must_use]
+pub fn wasm_message_click(message: &str) -> bool {
+   wasm::actions::clicked(message)
+}
+
 /// Passes what the user did on wasm page `page` to the plugin that opened it.
 pub fn wasm_page_event(page: u64, event: PageEvent) {
    wasm::pages::event(page, event);
@@ -1153,6 +1163,9 @@ pub fn uninstall(name: &str) -> Result<Uninstalled, Error> {
    // Before the plugin and its header go.
    needs_restart(name);
    let uninstalled = remove_installed(name);
+   // The wasm host forgets a plugin without saving, which left a removed
+   // plugin's name among the ones switched off.
+   save_choices();
    plugins_changed();
    uninstalled
 }

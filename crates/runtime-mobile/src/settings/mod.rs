@@ -130,8 +130,6 @@ enum Press {
    PickTheme,
    ToggleStaff,
    ToggleRemoteShell,
-   /// Switches between the stable and prerelease update channels.
-   ToggleChannel,
    /// Whether the install page leaves out the plugins that are already on.
    ToggleHideInstalled,
    Back,

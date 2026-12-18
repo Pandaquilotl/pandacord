@@ -1449,6 +1449,20 @@ impl<T: Send> discord_write::HostWithStore<T> for HasSelf<Guest> {
       .ok_or("no thread")?
    }
 
+   async fn set_game_activity(
+      accessor: &Accessor<T, Self>,
+      shown: bool,
+   ) -> Result<(), String> {
+      off_thread(&owner(accessor), move || {
+         crate::platform()
+            .ok_or(crate::discord::DiscordError::NotStarted)
+            .and_then(|platform| platform.set_game_activity(shown))
+            .map_err(|err| err.to_string())
+      })
+      .await
+      .ok_or("no thread")?
+   }
+
    async fn authorize(
       accessor: &Accessor<T, Self>,
       client_id: u64,
@@ -1888,6 +1902,7 @@ pub enum Mounted {
    Shortcut(u64),
    DoubleTap(u64),
    VoiceJoin(u64),
+   Click(u64),
    Page(u64),
    FolderIcon(u64),
 }
@@ -1915,6 +1930,7 @@ impl Drop for Mounted {
          },
          Self::DoubleTap(id) => actions::remove_tap(id),
          Self::VoiceJoin(id) => actions::remove_voice_join(id),
+         Self::Click(id) => actions::remove_click(id),
          Self::Page(id) => pages::close(id),
          Self::FolderIcon(id) => {
             if let Some(platform) = crate::platform() {
@@ -2701,6 +2717,25 @@ impl ui::Host for Guest {
          .table
          .push(Mounted::FolderIcon(id))
          .map_err(|_| ui::UiError::Failed)
+   }
+
+   fn add_message_click(&mut self, tag: u32) -> Result<Resource<Mounted>, ui::UiError> {
+      let id = next_id();
+      actions::add_click(id, self.session.clone(), tag)?;
+      self
+         .table
+         .push(Mounted::Click(id))
+         .map_err(|_| ui::UiError::Failed)
+   }
+
+   fn keys_held(&mut self) -> Option<ui::HeldKeys> {
+      let held = crate::platform()?.keys_held()?;
+      Some(ui::HeldKeys {
+         backspace: held.backspace,
+         shift:     held.shift,
+         ctrl:      held.ctrl,
+         alt:       held.alt,
+      })
    }
 
    fn open_page(

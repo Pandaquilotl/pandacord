@@ -49,7 +49,8 @@ const SOURCES_FILE: &str = "plugin-sources.json";
 const OFFERED_FILE: &str = "repos-offered.json";
 
 /// Repositories every install starts with, added once each. The user can
-/// remove them like any other.
+/// remove them like any other. The plugins moved to Pandaquilotl, but installs
+/// keep this address in their list and sources, and GitHub redirects it.
 const DEFAULTS: [&str; 1] =
    ["https://github.com/xBandaku/pandacord-plugins/releases/latest/download/external.json"];
 
@@ -220,8 +221,13 @@ fn github_name(part: &str) -> bool {
 
 /// The latest release's `external.json`, which `bundle-plugins.ts` reads for
 /// `{ "repo": "owner/repo" }` too.
-fn release_index(owner: &str, repo: &str) -> String {
-   format!("https://github.com/{owner}/{repo}/releases/latest/download/external.json")
+/// `None` when either name is not one GitHub allows. A clone address's `.git` is
+/// dropped, since releases have no such path.
+fn release_index(owner: &str, repo: &str) -> Option<String> {
+   let repo = repo.strip_suffix(".git").unwrap_or(repo);
+   (github_name(owner) && github_name(repo)).then(|| {
+      format!("https://github.com/{owner}/{repo}/releases/latest/download/external.json")
+   })
 }
 
 /// The index URL `input` names: an https URL, `owner/repo`, or a GitHub repo
@@ -244,19 +250,15 @@ pub fn index_url(input: &str) -> Result<String, RepoError> {
          .collect::<Vec<_>>();
       if host.eq_ignore_ascii_case("github.com")
          && let [owner, repo] = segments.as_slice()
-         && github_name(owner)
-         && github_name(repo)
       {
-         return Ok(release_index(owner, repo.trim_end_matches(".git")));
+         return release_index(owner, repo).ok_or_else(bad);
       }
       return Ok(input.to_owned());
    }
-   match input.split_once('/') {
-      Some((owner, repo)) if github_name(owner) && github_name(repo) => {
-         Ok(release_index(owner, repo))
-      },
-      _ => Err(bad()),
-   }
+   input
+      .split_once('/')
+      .and_then(|(owner, repo)| release_index(owner, repo))
+      .ok_or_else(bad)
 }
 
 /// `owner/repo` for a GitHub release index, else `url`.
@@ -275,11 +277,15 @@ pub fn parse_index(index: &str, body: &[u8]) -> Result<Vec<Listed>, String> {
    if body.len() > INDEX_LIMIT {
       return Err(format!("the index is over {} KiB", INDEX_LIMIT >> 10));
    }
-   let entries = serde_json::from_slice::<Vec<Entry>>(body)
+   let entries = serde_json::from_slice::<Vec<serde_json::Value>>(body)
       .map_err(|err| format!("not a plugin index: {err}"))?;
    let mut listed = Vec::<Listed>::new();
    for entry in entries {
-      match entry.resolve(index) {
+      // Read one by one, so an entry of the wrong shape costs only itself.
+      let resolved = serde_json::from_value::<Entry>(entry)
+         .map_err(|err| err.to_string())
+         .and_then(|entry| entry.resolve(index));
+      match resolved {
          Ok(item) if listed.iter().any(|other| other.name == item.name) => {
             log::info!("plugin repo {index}: {} is listed twice", item.name);
          },
@@ -310,11 +316,18 @@ fn io_error(path: &Path) -> impl FnOnce(io::Error) -> RepoError + '_ {
 
 /// A JSON file in Pandacord's home, or `T`'s default when it is missing or
 /// does not parse.
+/// Reads `path`, or the default when it is missing or unreadable. One that
+/// does not parse is kept with `.bad` after its name, since the next change
+/// replaces it.
 fn read_json<T: serde::de::DeserializeOwned + Default>(path: &Path) -> T {
    match std::fs::read(path) {
       Ok(bytes) => {
          serde_json::from_slice(&bytes).unwrap_or_else(|err| {
-            log::warn!("{}: {err}", path.display());
+            let kept = path.with_extension("json.bad");
+            log::warn!("{}: {err}, keeping it as {}", path.display(), kept.display());
+            if let Err(err) = std::fs::copy(path, &kept) {
+               log::warn!("{}: {err}", kept.display());
+            }
             T::default()
          })
       },
@@ -579,6 +592,48 @@ pub fn fetch_verified(download: &Download) -> Result<Vec<u8>, crate::Error> {
    Ok(bytes)
 }
 
+/// `download`'s bytes and URL, through `get`.
+///
+/// A release index links to the latest release, so one fetched before a newer
+/// release lists the hashes of files that are gone. On a mismatch `relist`
+/// reads the index again, and its download counts when it names another hash to check.
+fn fetch_current(
+   download: &Download,
+   get: impl Fn(&Download) -> Result<Vec<u8>, crate::Error>,
+   relist: impl FnOnce() -> Option<Download>,
+) -> Result<(Vec<u8>, String), crate::Error> {
+   match get(download) {
+      Err(err @ crate::Error::HashMismatch { .. }) => {
+         let Some(current) = relist()
+            .filter(|current| current.sha256.is_some() && current.sha256 != download.sha256)
+         else {
+            return Err(err);
+         };
+         get(&current).map(|bytes| (bytes, current.url))
+      },
+      other => other.map(|bytes| (bytes, download.url.clone())),
+   }
+}
+
+/// Reads repository `repo`'s index again, for the catalog too, and returns
+/// where it lists plugin `name`.
+fn relist(repo: &str, name: &str) -> Option<Download> {
+   let listed = fetch_index(repo)
+      .inspect_err(|err| log::info!("plugin repo {repo}: {err}"))
+      .ok()?;
+   let download = listed
+      .iter()
+      .find(|item| item.name == name)
+      .and_then(|item| item.download.clone());
+   with_repos(|repos| {
+      if let Some(known) = repos.iter_mut().find(|known| known.url == repo) {
+         known.state = Fetch::Loaded(listed);
+      }
+   });
+   crate::refresh_settings();
+   download
+}
+
 /// Installs plugin `name` from repository `repo` through the same checks as
 /// any other install, and remembers the repository for its updates.
 pub fn install(
@@ -586,8 +641,8 @@ pub fn install(
    name: &str,
    download: &Download,
 ) -> Result<crate::installer::Installed, crate::Error> {
-   let bytes = fetch_verified(download)?;
-   crate::add(name.to_owned(), bytes, &download.url, Some(repo))
+   let (bytes, url) = fetch_current(download, fetch_verified, || relist(repo, name))?;
+   crate::add(name.to_owned(), bytes, &url, Some(repo))
 }
 
 /// A newer copy of a plugin installed from a repository.
@@ -758,8 +813,14 @@ mod tests {
          index_url("https://github.com/someone/plugins.git").unwrap(),
          "https://github.com/someone/plugins/releases/latest/download/external.json"
       );
+      assert_eq!(
+         index_url("someone/plugins.git").unwrap(),
+         index_url("someone/plugins").unwrap()
+      );
       assert_eq!(index_url(INDEX).unwrap(), INDEX);
       for bad in [
+         "someone/.git",
+         "https://github.com/someone/.git",
          "",
          "http://example.com/index.json",
          "someone",
@@ -844,6 +905,24 @@ mod tests {
    }
 
    #[test]
+   fn an_entry_of_the_wrong_shape_leaves_the_others() {
+      let body = br#"[
+         {"name": "good"},
+         {"description": "no name"},
+         {"name": "odd-credit", "original_authors": ["just a name"]},
+         {"name": "odd-format", "format": "zip"},
+         "not an entry",
+         {"name": "also-good"}
+      ]"#;
+      let names = parse_index(INDEX, body)
+         .unwrap()
+         .into_iter()
+         .map(|item| item.name)
+         .collect::<Vec<_>>();
+      assert_eq!(names, ["good", "also-good"]);
+   }
+
+   #[test]
    fn keeps_lists_and_sources_on_disk() {
       let dir = std::env::temp_dir().join(format!(
          "pandacord-repos-{}-{}",
@@ -860,6 +939,9 @@ mod tests {
       assert_eq!(read_list(&list), [INDEX]);
       std::fs::write(&list, b"not json").unwrap();
       assert_eq!(read_list(&list), Vec::<String>::new());
+      // The next change replaces the file, so what it held is kept beside it.
+      write_json(&list, &[INDEX]).unwrap();
+      assert_eq!(std::fs::read(dir.join("repos.json.bad")).unwrap(), b"not json");
 
       let sources = dir.join(SOURCES_FILE);
       let mut map = BTreeMap::new();
@@ -867,6 +949,40 @@ mod tests {
       write_json(&sources, &map).unwrap();
       assert_eq!(read_json::<Sources>(&sources), map);
       std::fs::remove_dir_all(dir).unwrap();
+   }
+
+   #[test]
+   fn a_newer_release_is_read_again_before_an_install_fails() {
+      let at = |hash: Option<&str>| {
+         Download {
+            url:    "https://example.com/a.js".to_owned(),
+            sha256: hash.map(str::to_owned),
+         }
+      };
+      // The server has only the file the index now lists as `new`.
+      let get = |download: &Download| {
+         match download.sha256.as_deref() {
+            Some("new") => Ok(b"code".to_vec()),
+            hash => {
+               Err(crate::Error::HashMismatch {
+                  url:      download.url.clone(),
+                  expected: hash.unwrap_or_default().to_owned(),
+                  actual:   "new".to_owned(),
+               })
+            },
+         }
+      };
+      let never = || -> Option<Download> { panic!("read the index again for nothing") };
+      assert_eq!(fetch_current(&at(Some("new")), get, never).unwrap().0, b"code");
+      let found = fetch_current(&at(Some("old")), get, || Some(at(Some("new"))));
+      assert_eq!(found.unwrap().0, b"code");
+
+      // An index that still lists the old hash, no hash, another wrong one or
+      // no such plugin never lets unchecked bytes through.
+      for listed in [Some(at(Some("old"))), Some(at(Some("odd"))), Some(at(None)), None] {
+         let failed = fetch_current(&at(Some("old")), get, || listed);
+         assert!(matches!(failed, Err(crate::Error::HashMismatch { .. })));
+      }
    }
 
    #[test]

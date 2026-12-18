@@ -25,11 +25,15 @@ const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?
 </assembly>
 "#;
 
+const ICON: &[u8] = include_bytes!("pandacord.ico");
+
 fn main() {
+   println!("cargo:rerun-if-changed=pandacord.ico");
    winres::embed(
       winres::Kind::App,
       "pandacord.exe",
       "Pandacord launcher for Discord Phoenix",
+      Some(ICON),
       Some(MANIFEST),
    );
 }

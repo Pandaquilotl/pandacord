@@ -1,7 +1,7 @@
 //! Starts every plugin off for one start after two sessions in a row ended
 //! badly, or when the tray asked for it. A session ends badly when Discord
-//! exits within [`STEADY`] of starting or its window stops answering for
-//! [`HUNG_POLLS`] polls, which covers crashes and the freezes users kill.
+//! crashes or is killed within [`STEADY`] of starting or its window stops
+//! answering for [`HUNG_POLLS`] polls, which covers the freezes users kill.
 
 use std::{
    path::{
@@ -9,7 +9,10 @@ use std::{
       PathBuf,
    },
    sync::OnceLock,
-   time::Duration,
+   time::{
+      Duration,
+      Instant,
+   },
 };
 
 use crate::os::{
@@ -45,11 +48,14 @@ pub enum Reason {
 
 static HOME: OnceLock<PathBuf> = OnceLock::new();
 static REASON: OnceLock<Reason> = OnceLock::new();
+/// When this start began, to tell an early exit from a steady one.
+static STARTED: OnceLock<Instant> = OnceLock::new();
 
 /// Counts this start as a bad session until it proves healthy, and turns safe
 /// mode on for the runtime when it should be. Runs before plugins load.
 pub fn begin(home: &Path) {
    let _ = HOME.set(home.to_path_buf());
+   let _ = STARTED.set(Instant::now());
    let asked = std::fs::remove_file(home.join(ASKED_FILE)).is_ok();
    let streak = std::fs::read_to_string(home.join(STREAK_FILE))
       .ok()
@@ -125,11 +131,38 @@ fn write_streak(streak: u32) {
    }
 }
 
-/// A process that exits on its own ended well, however early.
+/// Clears the streak when the process exits on its own and [`ended_well`].
 extern "C" fn clean_exit() {
-   write_streak(0);
+   let ran = STARTED.get().map_or(Duration::ZERO, Instant::elapsed);
+   if ended_well(ran, Os::exit_code()) {
+      write_streak(0);
+   }
+}
+
+/// Whether a session that exited on its own after `ran` was a good one. A
+/// quit or a restart ends well however early, but a panic also leaves through
+/// `exit`, with a failure code.
+fn ended_well(ran: Duration, code: Option<u32>) -> bool {
+   ran >= STEADY || code.is_none_or(|code| code == 0)
 }
 
 unsafe extern "C" {
    fn atexit(callback: extern "C" fn()) -> i32;
+}
+
+#[cfg(test)]
+mod tests {
+   use super::*;
+
+   #[test]
+   fn only_an_early_failure_stays_counted_as_bad() {
+      let early = Duration::from_secs(5);
+      // A Rust panic on the main thread exits with 101.
+      assert!(!ended_well(early, Some(101)));
+      // A quick quit, or Pandacord restarting Discord.
+      assert!(ended_well(early, Some(0)));
+      // No code to go by, so an exit of its own is taken as a good one.
+      assert!(ended_well(early, None));
+      assert!(ended_well(STEADY, Some(101)));
+   }
 }

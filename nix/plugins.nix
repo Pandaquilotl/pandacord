@@ -91,7 +91,6 @@ stdenvNoCC.mkDerivation {
     fileset = lib.fileset.unions (
       [
         scripts
-        ../web/plugins/platform-indicators
         ../web/tools/bundle-plugins.ts
       ]
       ++ lib.optionals (natives != null) [
@@ -111,6 +110,7 @@ stdenvNoCC.mkDerivation {
   dontFixup = true;
   buildPhase = ''
     runHook preBuild
+    mkdir -p web/plugins
     cp ${wasm}/plugins/*.wasm web/plugins/
   ''
   + lib.optionalString (natives != null) ''

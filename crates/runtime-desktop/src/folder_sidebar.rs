@@ -27,6 +27,7 @@ use std::{
       PoisonError,
       atomic::{
          AtomicBool,
+         AtomicUsize,
          Ordering,
       },
    },
@@ -67,10 +68,15 @@ type RowFn = unsafe extern "C" fn(
 /// open.
 type SlideFn =
    unsafe extern "C" fn(*mut c_void, *mut u8, usize, usize, usize, usize) -> *mut c_void;
-/// `fn(out, window, cx, folder: &u64, &progress) -> out`.
-type PublishFn = unsafe extern "C" fn(*mut c_void, usize, usize, *const u64, usize) -> *mut c_void;
-/// `fn(window, cx, &[&settled, folder: &u64, &open])`.
-type SettleFn = unsafe extern "C" fn(usize, usize, *const [usize; 3]);
+/// `fn(out, window, cx, folder: &u64, &progress) -> out`, or from build 101652
+/// `fn(out, id: u32, id: u32, window, folder: &u64, &progress) -> out`. The
+/// detour takes the most and passes them all on, which a function that takes
+/// fewer ignores.
+type PublishFn =
+   unsafe extern "C" fn(*mut c_void, usize, usize, usize, usize, usize) -> *mut c_void;
+/// `fn(window, cx, &[&settled, folder: &u64, &open])`, or from build 101652
+/// `fn(id: u32, id: u32, window, &[..])`, taken the same way.
+type SettleFn = unsafe extern "C" fn(usize, usize, usize, usize, usize, usize);
 /// `f32 rail()`, the server list's width.
 type WidthFn = unsafe extern "C" fn() -> f32;
 
@@ -90,6 +96,9 @@ static ROW: OnceLock<(RowFn, FolderRow)> = OnceLock::new();
 static SLIDE: OnceLock<SlideFn> = OnceLock::new();
 static PUBLISH: OnceLock<PublishFn> = OnceLock::new();
 static SETTLE: OnceLock<SettleFn> = OnceLock::new();
+/// Which of publish's arguments, `out` first, is the folder
+/// ([`FolderRow::folder`]). Settle's state is the one before it.
+static FOLDER: AtomicUsize = AtomicUsize::new(0);
 static WIDTH: OnceLock<WidthFn> = OnceLock::new();
 /// Plugins that want the column.
 static HOLDERS: Mutex<usize> = Mutex::new(0);
@@ -144,6 +153,7 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
       return;
    };
    let _ = SLIDE.set(original);
+   FOLDER.store(row.folder, Ordering::Release);
    // Each original is kept before the next hook, which may fail: a detour whose
    // original is missing would wait for it forever.
    // SAFETY: as above, with the function's own ABI.
@@ -264,36 +274,49 @@ extern "C" fn slide(
 /// what the list's closed one says goes to a folder that does not exist.
 extern "C" fn publish(
    out: *mut c_void,
-   window: usize,
-   cx: usize,
-   folder: *const u64,
-   progress: usize,
+   a: usize,
+   b: usize,
+   c: usize,
+   d: usize,
+   e: usize,
 ) -> *mut c_void {
    let original = *PUBLISH.wait();
-   if !CLOSED.get() {
+   let mut args = [a, b, c, d, e];
+   // The folder's place among the arguments after `out`.
+   let at = FOLDER.load(Ordering::Acquire).wrapping_sub(1);
+   if !CLOSED.get() || at >= args.len() {
       // SAFETY: the original runs with Discord's own arguments.
-      return unsafe { original(out, window, cx, folder, progress) };
+      return unsafe { original(out, a, b, c, d, e) };
    }
-   // SAFETY: the caller's folder id, by reference.
-   let nobody = !unsafe { folder.read() };
-   // SAFETY: as above; the id is only read.
-   unsafe { original(out, window, cx, &raw const nobody, progress) }
+   // SAFETY: that argument is the caller's folder id, by reference.
+   let nobody = !unsafe { ptr::with_exposed_provenance::<u64>(args[at]).read() };
+   args[at] = (&raw const nobody).expose_provenance();
+   let [a, b, c, d, e] = args;
+   // SAFETY: as above; the id is only read during the call.
+   unsafe { original(out, a, b, c, d, e) }
 }
 
 /// [`publish`], for whether the folder is done opening or closing.
-extern "C" fn settle(window: usize, cx: usize, state: *const [usize; 3]) {
+extern "C" fn settle(a: usize, b: usize, c: usize, d: usize, e: usize, f: usize) {
    let original = *SETTLE.wait();
-   if !CLOSED.get() {
+   let mut args = [a, b, c, d, e, f];
+   // The state's place: publish's arguments without `out`, one before the
+   // folder.
+   let at = FOLDER.load(Ordering::Acquire).wrapping_sub(1);
+   if !CLOSED.get() || at >= args.len() {
       // SAFETY: the original runs with Discord's own arguments.
-      return unsafe { original(window, cx, state) };
+      return unsafe { original(a, b, c, d, e, f) };
    }
    // SAFETY: the caller's three references, the second to its folder id.
-   let [settled, folder, open] = unsafe { state.read() };
+   let [settled, folder, open] =
+      unsafe { ptr::with_exposed_provenance::<[usize; 3]>(args[at]).read() };
    // SAFETY: as above.
    let nobody = !unsafe { ptr::with_exposed_provenance::<u64>(folder).read() };
    let state = [settled, (&raw const nobody).expose_provenance(), open];
+   args[at] = (&raw const state).expose_provenance();
+   let [a, b, c, d, e, f] = args;
    // SAFETY: as above; the references are only read during the call.
-   unsafe { original(window, cx, &raw const state) };
+   unsafe { original(a, b, c, d, e, f) };
 }
 
 /// Runs `draw`, which draws the list's entry `index`.

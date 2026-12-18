@@ -3,8 +3,7 @@
 //! have no git and pass the same in `PANDACORD_VERSION`. With neither it is `0`,
 //! older than any site build. A prerelease build (`PANDACORD_PRERELEASE`, the
 //! workflow's run number, or the commit time under Nix) appends `-pre.<run>`,
-//! so it never matches a stable build or another prerelease run, and the
-//! launchers and `update::Channel::of_build` can tell which channel it is.
+//! so it never matches a stable build or another prerelease run.
 
 use std::process::Command;
 

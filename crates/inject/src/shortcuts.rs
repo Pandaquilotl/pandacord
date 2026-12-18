@@ -242,11 +242,11 @@ pub fn sync(app: &Path, launcher: &Path, remove: bool) -> misstep::Result<()> {
          "Close Discord Phoenix and start the standard Discord",
       ),
    ];
-   let icon = crate::discord::client(app).unwrap_or_else(|| app.join("Discord.exe"));
    if remove {
       for (lnk, ..) in &links {
          let _ = fs::remove_file(lnk);
       }
+      let icon = crate::discord::client(app).unwrap_or_else(|| app.join("Discord.exe"));
       init_com()?;
       // Back to Discord, since the launcher they start is about to go.
       for lnk in discord_links()? {
@@ -257,7 +257,7 @@ pub fn sync(app: &Path, launcher: &Path, remove: bool) -> misstep::Result<()> {
    init_com()?;
    for (lnk, args, description) in &links {
       if !lnk.exists() {
-         create(lnk, launcher, args, description, &icon)?;
+         create(lnk, launcher, args, description, launcher)?;
       }
    }
    Ok(())
@@ -277,14 +277,18 @@ pub fn remove_legacy() -> misstep::Result<()> {
    Ok(())
 }
 
-/// Points Discord's own shortcuts at `launcher`. Runs on every start, since
-/// Discord's setup and a new pin write them again.
+/// Points Discord's own shortcuts at `launcher`, and gives Pandacord's its icon.
+/// Runs on every start, since Discord's setup and a new pin write them again.
 pub fn route(app: &Path, launcher: &Path) -> misstep::Result<()> {
    init_com()?;
    // Every shortcut in these folders is read, so one that fails to load
    // leaves the rest to be routed.
    for lnk in discord_links()? {
       let _ = retarget(&lnk, |path| crate::discord::is_client(app, path), launcher);
+   }
+   // Launchers without an icon gave Pandacord's shortcuts Discord's.
+   for lnk in links()?.into_iter().filter(|lnk| is_ours(lnk)) {
+      let _ = brand(&lnk, app, launcher);
    }
    // A Discord update that renames its executable deletes the old one, which
    // these shortcuts took their icon from.
@@ -327,13 +331,15 @@ fn links() -> misstep::Result<Vec<PathBuf>> {
 fn discord_links() -> misstep::Result<Vec<PathBuf>> {
    Ok(links()?
       .into_iter()
-      .filter(|path| {
-         !path
-            .file_name()
-            .and_then(OsStr::to_str)
-            .is_some_and(|name| name.starts_with("Pandacord"))
-      })
+      .filter(|path| !is_ours(path))
       .collect())
+}
+
+fn is_ours(shortcut: &Path) -> bool {
+   shortcut
+      .file_name()
+      .and_then(OsStr::to_str)
+      .is_some_and(|name| name.starts_with("Pandacord"))
 }
 
 fn same_path(left: &Path, right: &Path) -> bool {
@@ -442,6 +448,17 @@ fn retarget(
    shortcut.save()
 }
 
+/// Gives `shortcut` the icon of `launcher` when it starts that and shows
+/// Discord's. One the user picked stays.
+fn brand(shortcut: &Path, app: &Path, launcher: &Path) -> misstep::Result<()> {
+   let shortcut = Shortcut::load(shortcut)?;
+   if !same_path(&shortcut.target, launcher) || !crate::discord::is_client(app, &shortcut.icon) {
+      return Ok(());
+   }
+   shortcut.set_icon(launcher)?;
+   shortcut.save()
+}
+
 /// Points the icon of `shortcut` at `icon` when it starts `launcher` and its
 /// icon file is gone.
 fn repair_icon(shortcut: &Path, launcher: &Path, icon: &Path) -> misstep::Result<()> {
@@ -458,4 +475,29 @@ fn repair_icon(shortcut: &Path, launcher: &Path, icon: &Path) -> misstep::Result
 
 fn until_nul(units: &[u16]) -> &[u16] {
    &units[..units.iter().position(|&unit| unit == 0).unwrap_or(units.len())]
+}
+
+#[cfg(test)]
+mod tests {
+   use super::*;
+
+   #[test]
+   fn only_discords_icon_gives_way_to_the_launchers() {
+      let dir = std::env::temp_dir().join(format!("pandacord-shortcuts-{}", std::process::id()));
+      let app = dir.join("app");
+      fs::create_dir_all(&app).unwrap();
+      let (launcher, discord) = (dir.join("pandacord.exe"), app.join("Discord.exe"));
+      let (picked, other) = (dir.join("picked.ico"), dir.join("other.exe"));
+      init_com().unwrap();
+      let icon_after = |target: &Path, icon: &Path| {
+         let lnk = dir.join("Pandacord.lnk");
+         create(&lnk, target, "", "", icon).unwrap();
+         brand(&lnk, &app, &launcher).unwrap();
+         Shortcut::load(&lnk).unwrap().icon
+      };
+      assert!(same_path(&icon_after(&launcher, &discord), &launcher));
+      assert!(same_path(&icon_after(&launcher, &picked), &picked));
+      assert!(same_path(&icon_after(&other, &discord), &discord));
+      fs::remove_dir_all(&dir).unwrap();
+   }
 }

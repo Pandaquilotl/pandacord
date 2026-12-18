@@ -192,6 +192,34 @@ pub fn sound_volume(percent: u8) -> String {
    format!("sound-volume-{percent}")
 }
 
+/// Preferences for the next stream. The host validates the codec names.
+#[must_use]
+pub fn stream_codecs(video: &str, fallback: &str, audio: &str, force: bool) -> String {
+   format!("stream-codecs:{video}:{fallback}:{audio}:{force}")
+}
+
+names! {
+   /// The sounds [`sound`] plays.
+   Sound {
+      /// Two rising notes.
+      Chime = "chime",
+      /// One long ring.
+      Bell = "bell",
+      /// Two quick blips.
+      Pop = "pop",
+      /// Four rising notes.
+      Fanfare = "fanfare",
+   }
+}
+
+/// The `tweaks.take` name that plays `sound` once, at `percent` (0 to 100) of
+/// full volume and quieter still under [`sound_volume`]. Dropping the result
+/// cuts it off, so keep it until the next one. Windows only.
+#[must_use]
+pub fn sound(sound: Sound, percent: u8) -> String {
+   format!("sound-{}-{percent}", sound.name())
+}
+
 names! {
    /// API endpoints the host matches by name, for `discord.endpoint.named`.
    Api {

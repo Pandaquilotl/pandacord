@@ -189,7 +189,7 @@ let
   steppingStone =
     abi: hash:
     pkgs.fetchurl {
-      url = "https://github.com/xBandaku/pandacord/releases/download/v0.5.1/libphoenix-${abi}.so";
+      url = "https://github.com/Pandaquilotl/pandacord/releases/download/v0.5.1/libphoenix-${abi}.so";
       inherit hash;
     };
 
@@ -199,13 +199,12 @@ let
       ../scripts/pandacord-linux.sh
       ../scripts/pandacord-macos.sh
       ../scripts/install-discord.sh
-      (lib.fileset.fileFilter (file: lib.hasPrefix "frida-" file.name) ../web/plugins)
     ];
   };
 
   natives = pkgs.runCommand "pandacord-site-natives" { } ''
     mkdir $out
-    cp ${committed}/scripts/* ${committed}/web/plugins/frida-* $out/
+    cp ${committed}/scripts/* $out/
     ${lib.concatMapStrings (part: "cp ${part}/* $out/\n") (
       lib.attrValues (lib.filterAttrs (name: _: !lib.hasPrefix "macos" name && name != "ios") parts)
     )}
@@ -233,7 +232,7 @@ let
         release: entries:
         let
           archive = pkgs.fetchurl {
-            url = "https://github.com/xBandaku/pandacord/releases/download/${release}/site.tar.gz";
+            url = "https://github.com/Pandaquilotl/pandacord/releases/download/${release}/site.tar.gz";
             inherit (lib.head entries) sha256;
           };
         in

@@ -1,7 +1,5 @@
 //! Updates Discord itself to a build CI checked against the release the site
-//! serves (`.github/workflows/discord.yml`), which lists it in
-//! `web/discord.json` with each split's SHA-256. Prerelease phones read their
-//! channel's copy instead (`Channel::discord_builds`).
+//! serves, which `web/discord.json` lists with each split's SHA-256.
 //!
 //! The splits this phone needs come from the tracker the file names, each
 //! checked against its hash, and merge with the site's loader and the
@@ -295,7 +293,7 @@ fn newer() -> Result<Option<Build>, String> {
    if !crate::loader::pandacord_signed() {
       return Err("signed with another key, so an update signed here cannot replace it".to_owned());
    }
-   let url = phoenix_runtime::update::channel().discord_builds();
+   let url = format!("{}discord.json", phoenix_runtime::update::ASSETS);
    let body = fetch::get(&url).map_err(|err| err.to_string())?;
    let builds =
       serde_json::from_slice::<Builds>(&body).map_err(|err| format!("discord.json: {err}"))?;

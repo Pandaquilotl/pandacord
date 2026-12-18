@@ -1,7 +1,7 @@
 # The circus effects behind flake.nix's herculesCI, one subcommand per step. Each reads the
 # GitToken that nix/publish.nix maps to `git` from the effect's secrets file.
 
-const REPO = "https://api.github.com/repos/xBandaku/pandacord"
+const REPO = "https://api.github.com/repos/Pandaquilotl/pandacord"
 const PRERELEASE = "prerelease-build"
 
 def headers [] {
@@ -53,11 +53,6 @@ def upload [release: record, file: path] {
    send patch $"releases/assets/($uploaded.id)" {name: $name} | ignore
 }
 
-# deploy-site.yml publishes both channels from their releases.
-def deploy [] {
-   send post dispatches {event_type: deploy-site} | ignore
-}
-
 def main [] {
    error make {msg: "usage: publish.nu tag | release | prerelease"}
 }
@@ -98,7 +93,6 @@ def "main release" [--version: string, --site: path] {
    for asset in (ls ($site | path join assets) | get name) {
       upload $release $asset
    }
-   deploy
 }
 
 # Moves the rolling prerelease-build release to this push. The Windows launcher updates itself
@@ -122,5 +116,4 @@ def "main prerelease" [--rev: string, --site: path] {
       $existing => { send patch $"releases/($existing.id)" $spec }
    }
    upload $release ($site | path join site.tar.gz)
-   deploy
 }

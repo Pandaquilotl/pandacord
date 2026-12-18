@@ -40,202 +40,21 @@ use crate::{
 };
 /// This build's version, `<UTC commit date>-<short hash>` (`build.rs`).
 pub const VERSION: &str = env!("PHOENIX_VERSION");
-pub const SITE: &str = "https://github.com/xBandaku/pandacord/";
-/// Pandacord's own site, the stable channel's assets: `version.json`, the
-/// loaders, launchers and plugin list.
+pub const SITE: &str = "https://github.com/Pandaquilotl/pandacord/";
+/// Pandacord's own site: `version.json`, the loaders, launchers and plugin
+/// list.
 ///
 /// `scripts/publish-runtime.py` makes it, and the launcher (`crates/inject`)
-/// reads the same place. Every channel's URL is built from this by
-/// [`Channel::assets`]; use [`assets`] for the running install's.
-pub const ASSETS: &str = "https://xbandaku.github.io/pandacord-runtime/";
+/// reads the same place.
+pub const ASSETS: &str = "https://pandaquilotl.github.io/pandacord-runtime/";
 /// Where `bundle-plugins.ts` reads the version from the loader the site ships.
 #[used]
 static MARKER: &str = concat!("phoenix-version:", env!("PHOENIX_VERSION"), ";");
 
-/// Where an install takes Pandacord from. The site serves each channel's
-/// `version.json`, loaders and plugins under its own path, and the launchers
-/// read the same `channel=` line of `launcher.conf` this does.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Channel {
-   /// Releases from `main`, at the site's root.
-   #[default]
-   Stable,
-   /// Builds of the `prerelease` branch, under `prerelease/`, with
-   /// changes before they reach a release.
-   Prerelease,
-}
-
-impl Channel {
-   pub const ALL: [Self; 2] = [Self::Stable, Self::Prerelease];
-
-   /// The name `launcher.conf` and `PANDACORD_CHANNEL` use.
-   #[must_use]
-   pub const fn name(self) -> &'static str {
-      match self {
-         Self::Stable => "stable",
-         Self::Prerelease => "prerelease",
-      }
-   }
-
-   #[must_use]
-   pub const fn label(self) -> &'static str {
-      match self {
-         Self::Stable => "Stable",
-         Self::Prerelease => "Prerelease",
-      }
-   }
-
-   #[must_use]
-   pub fn parse(name: &str) -> Option<Self> {
-      Self::ALL
-         .into_iter()
-         .find(|channel| channel.name() == name.trim())
-   }
-
-   /// The channel's base URL, ending in `/`.
-   #[must_use]
-   pub fn assets(self) -> String {
-      match self {
-         Self::Stable => ASSETS.to_owned(),
-         Self::Prerelease => format!("{ASSETS}prerelease/"),
-      }
-   }
-
-   /// The channel's `web/discord.json`, from the build its `version.json`
-   /// came from.
-   #[must_use]
-   pub fn discord_builds(self) -> String {
-      format!("{}discord.json", self.assets())
-   }
-
-   /// The channel this build was published on. Prerelease builds carry
-   /// `-pre.<run>` in their version (`build.rs`).
-   #[must_use]
-   pub fn of_build() -> Self {
-      Self::of_version(VERSION)
-   }
-
-   /// The channel loader `version` was published on.
-   #[must_use]
-   pub fn of_version(version: &str) -> Self {
-      if version.contains("-pre.") {
-         Self::Prerelease
-      } else {
-         Self::Stable
-      }
-   }
-
-   /// The last `channel=` line of `launcher.conf`'s `text`. A missing or
-   /// unknown one is stable, so a typo never strands an install.
-   #[must_use]
-   pub fn from_conf(text: &str) -> Self {
-      text
-         .lines()
-         .rev()
-         .find_map(|line| {
-            let (key, value) = line.split_once('=')?;
-            (key.trim() == "channel").then_some(value)
-         })
-         .and_then(Self::parse)
-         .unwrap_or_default()
-   }
-}
-
-/// The channel this run takes updates from: what `launcher.conf` said when
-/// first asked, or what [`select_channel`] set since.
-static CHANNEL: Mutex<Option<Channel>> = Mutex::new(None);
-
-/// Where every platform keeps the channel, beside the desktop launchers'
-/// other settings.
-const CONF: &str = "launcher.conf";
-
-/// The channel this run's update checks, plugin downloads and catalog use.
-/// Desktop keeps the one it started with until Discord restarts, since the
-/// launcher fetched the running loader from it.
-#[must_use]
-pub fn channel() -> Channel {
-   let mut current = CHANNEL.lock().unwrap_or_else(PoisonError::into_inner);
-   if let Some(channel) = *current {
-      return channel;
-   }
-   // Before the runtime starts there is no home to read, and nothing fetches.
-   let Some(state) = crate::state() else {
-      return Channel::default();
-   };
-   let channel = match fs::read_to_string(state.home.join(CONF)) {
-      Ok(text) => Channel::from_conf(&text),
-      Err(err) => {
-         if err.kind() != ErrorKind::NotFound {
-            log::warn!("{CONF}: {err}, using the stable channel");
-         }
-         Channel::default()
-      },
-   };
-   *current = Some(channel);
-   channel
-}
-
-/// The running install's base URL, ending in `/`.
-#[must_use]
-pub fn assets() -> String {
-   channel().assets()
-}
-
-/// The running channel's `discord.json`, the Discord builds its release is
-/// tested with. Blocks on the network.
-pub fn discord_builds() -> Result<Vec<u8>, crate::fetch::FetchError> {
-   discord_builds_of(channel())
-}
-
-/// `channel`'s `discord.json`, which may not be the running one: switching
-/// channels checks the Discord build the target is tested with first.
+/// The site's `discord.json`, the Discord builds its release is tested with.
 /// Blocks on the network.
-pub fn discord_builds_of(channel: Channel) -> Result<Vec<u8>, crate::fetch::FetchError> {
-   crate::fetch::get(&channel.discord_builds())
-}
-
-/// Switches this run to `channel` and saves it in `launcher.conf`.
-///
-/// The file's other lines stay. This is for mobile, where the in-app updater
-/// moves the loader over; desktop saves through its launcher config and
-/// switches on the next start.
-pub fn select_channel(channel: Channel) -> Result<(), String> {
-   let state = crate::state().ok_or("the runtime has not started")?;
-   let path = state.home.join(CONF);
-   let text = match fs::read_to_string(&path) {
-      Ok(text) => text,
-      Err(err) if err.kind() == ErrorKind::NotFound => String::new(),
-      Err(err) => return Err(format!("{}: {err}", path.display())),
-   };
-   atomic_file::replace(&path, with_channel(&text, channel).as_bytes())
-      .map_err(|err| format!("{}: {err}", path.display()))?;
-   *CHANNEL.lock().unwrap_or_else(PoisonError::into_inner) = Some(channel);
-   // What the last check found and the catalog came from the other channel.
-   *FOUND.lock().unwrap_or_else(PoisonError::into_inner) = None;
-   *CATALOG.lock().unwrap_or_else(PoisonError::into_inner) = Catalog::Unfetched;
-   log::info!("update channel: {}", channel.name());
-   crate::refresh_settings();
-   Ok(())
-}
-
-/// `conf` with its `channel=` lines replaced by one for `channel`.
-fn with_channel(conf: &str, channel: Channel) -> String {
-   let mut text = conf
-      .lines()
-      .filter(|line| {
-         line
-            .split_once('=')
-            .is_none_or(|(key, _)| key.trim() != "channel")
-      })
-      .fold(String::new(), |mut text, line| {
-         text.push_str(line);
-         text.push('\n');
-         text
-      });
-   text.push_str("channel=");
-   text.push_str(channel.name());
-   text.push('\n');
-   text
+pub fn discord_builds() -> Result<Vec<u8>, crate::fetch::FetchError> {
+   crate::fetch::get(&format!("{ASSETS}discord.json"))
 }
 
 /// What replaces the running loader with the site's newer one.
@@ -289,17 +108,10 @@ fn loader_updates() -> LoaderUpdates {
    crate::platform().map_or_else(LoaderUpdates::default, crate::Platform::loader_updates)
 }
 
-/// Whether the site's `loader` is one to install over `running`: a newer
-/// build, or after a channel switch any build other than this one, which may
-/// be older.
-fn wanted(loader: &str, running: &str, channel: Channel) -> bool {
-   loader > running || (Channel::of_version(running) != channel && loader != running)
-}
-
 /// Whether to offer the site's `loader` to an install whose `running` loader
-/// `updates` replaces.
-fn offered(loader: &str, running: &str, channel: Channel, updates: &LoaderUpdates) -> bool {
-   !updates.development() && wanted(loader, running, channel)
+/// `updates` replaces: a newer build, as versions sort by date.
+fn offered(loader: &str, running: &str, updates: &LoaderUpdates) -> bool {
+   !updates.development() && loader > running
 }
 
 #[derive(serde::Deserialize)]
@@ -338,7 +150,7 @@ pub struct DiscordLoader {
 impl Site {
    pub(crate) fn fetch() -> Result<Self, String> {
       let body =
-         crate::fetch::get(&format!("{}version.json", assets())).map_err(|err| err.to_string())?;
+         crate::fetch::get(&format!("{ASSETS}version.json")).map_err(|err| err.to_string())?;
       let mut site: Self =
          serde_json::from_slice(&body).map_err(|err| format!("version.json: {err}"))?;
       site.registry = crate::plugin_registry::fetch();
@@ -603,7 +415,7 @@ pub fn fetch_catalog() {
       *catalog = Catalog::Loading;
    }
    thread::spawn(|| {
-      let fetched = match crate::fetch::get(&format!("{}plugins/index.json", assets())) {
+      let fetched = match crate::fetch::get(&format!("{ASSETS}plugins/index.json")) {
          Ok(body) => {
             serde_json::from_slice::<Vec<Listed>>(&body).map_err(|err| err.to_string())
          },
@@ -648,8 +460,7 @@ pub fn install_listed(name: &str) -> Result<crate::installer::Installed, crate::
    }
    let format = item.map_or(Format::Js, |entry| entry.format);
    crate::install(&format!(
-      "{}plugins/{name}.{}",
-      assets(),
+      "{ASSETS}plugins/{name}.{}",
       format.extension()
    ))
 }
@@ -689,12 +500,11 @@ fn query() -> Result<Option<Update>, String> {
    // launcher keeps the loader it lists for it, and the site's plugins are
    // the newest loader's.
    let updates = loader_updates();
-   let channel = channel();
    // A development build is never offered the site's loader, but the site's
    // plugins may need it, so each changed one is checked for what it declares.
-   let screen = updates.development() && wanted(&site.loader, VERSION, channel);
+   let screen = updates.development() && site.loader.as_str() > VERSION;
    let loader =
-      (kept.is_none() && offered(&site.loader, VERSION, channel, &updates)).then_some(site.loader);
+      (kept.is_none() && offered(&site.loader, VERSION, &updates)).then_some(site.loader);
    // Plugins come along with an in-app loader update, so one tap brings both.
    // Elsewhere the site's plugins would run on this older loader, so they wait
    // for the new one.
@@ -869,7 +679,7 @@ pub fn download_verified(asset: &str, magic: &[u8], expected_crc: u32) -> Result
 }
 
 fn fetch_asset(asset: &str) -> Result<Vec<u8>, String> {
-   crate::fetch::get(&format!("{}plugins/{asset}", assets()))
+   crate::fetch::get(&format!("{ASSETS}plugins/{asset}"))
       .map_err(|err| format!("download {asset}: {err}"))
 }
 
@@ -1577,77 +1387,8 @@ mod tests {
       assert!(old.launcher_crcs.is_empty() && old.loader_crcs.is_empty());
    }
 
-   #[test]
-   fn reads_and_writes_the_channel() {
-      assert_eq!(Channel::from_conf(""), Channel::Stable);
-      assert_eq!(
-         Channel::from_conf("onboarded=true\nchannel = prerelease\r\n"),
-         Channel::Prerelease
-      );
-      assert_eq!(
-         Channel::from_conf("channel=prerelease\nchannel=beta\n"),
-         Channel::Stable
-      );
-      let conf = with_channel(
-         "onboarded=true\nchannel=stable\nauto_update=false",
-         Channel::Prerelease,
-      );
-      assert_eq!(
-         conf,
-         "onboarded=true\nauto_update=false\nchannel=prerelease\n"
-      );
-      assert_eq!(
-         Channel::from_conf(&with_channel(&conf, Channel::Stable)),
-         Channel::Stable
-      );
-      assert_eq!(Channel::Stable.assets(), ASSETS);
-      assert_eq!(
-         Channel::Prerelease.assets(),
-         "https://xbandaku.github.io/pandacord-runtime/prerelease/"
-      );
-   }
-
-   #[test]
-   fn reads_each_channels_discord_builds() {
-      assert_eq!(
-         Channel::Stable.discord_builds(),
-         "https://xbandaku.github.io/pandacord-runtime/discord.json"
-      );
-      assert_eq!(
-         Channel::Prerelease.discord_builds(),
-         "https://xbandaku.github.io/pandacord-runtime/prerelease/discord.json"
-      );
-   }
-
-   #[test]
-   fn tells_prerelease_builds_apart() {
-      assert_eq!(
-         Channel::of_version("2026.12.07.1200-abc1234"),
-         Channel::Stable
-      );
-      assert_eq!(
-         Channel::of_version("2026.12.07.1200-abc1234-pre.42"),
-         Channel::Prerelease
-      );
-      assert_eq!(Channel::of_version("0"), Channel::Stable);
-   }
-
-   #[test]
-   fn offers_older_loaders_only_across_channels() {
-      let same = Channel::of_build();
-      let other = if same == Channel::Stable {
-         Channel::Prerelease
-      } else {
-         Channel::Stable
-      };
-      assert!(!wanted(VERSION, VERSION, same) && !wanted(VERSION, VERSION, other));
-      assert!(!wanted("", VERSION, same));
-      assert!(wanted("", VERSION, other));
-      assert!(wanted(&format!("{VERSION}z"), VERSION, same));
-   }
-
-   /// Every combination of who updates the loader, which channel the install
-   /// follows, and how the site's loader compares with the running one.
+   /// Every combination of who updates the loader and how the site's loader
+   /// compares with the running one.
    #[test]
    fn offers_the_site_loader_only_to_installs_that_take_it() {
       const RUNNING: &str = "2026.12.07.1200-abc1234";
@@ -1655,48 +1396,26 @@ mod tests {
       const OLDER: &str = "2026.12.01.0900-0123456";
       let dev = LoaderUpdates::Development(Some(PathBuf::from("target/release/phoenix.dll")));
       let cases = [
-         // Managed (in-app) and by hand behave alike: a newer loader, or after
-         // a channel switch any other one.
-         (LoaderUpdates::InApp, Channel::Stable, NEWER, true),
-         (LoaderUpdates::InApp, Channel::Stable, OLDER, false),
-         (LoaderUpdates::InApp, Channel::Stable, RUNNING, false),
-         (LoaderUpdates::InApp, Channel::Prerelease, NEWER, true),
-         (LoaderUpdates::InApp, Channel::Prerelease, OLDER, true),
-         (LoaderUpdates::InApp, Channel::Prerelease, RUNNING, false),
-         (LoaderUpdates::ByHand, Channel::Stable, NEWER, true),
-         (LoaderUpdates::ByHand, Channel::Prerelease, OLDER, true),
-         (LoaderUpdates::ByHand, Channel::Stable, RUNNING, false),
+         // Managed (in-app) and by hand behave alike.
+         (LoaderUpdates::InApp, NEWER, true),
+         (LoaderUpdates::InApp, OLDER, false),
+         (LoaderUpdates::InApp, RUNNING, false),
+         (LoaderUpdates::ByHand, NEWER, true),
+         (LoaderUpdates::ByHand, OLDER, false),
+         (LoaderUpdates::ByHand, RUNNING, false),
          // A development build never is, whatever the site has.
-         (dev.clone(), Channel::Stable, NEWER, false),
-         (dev.clone(), Channel::Stable, OLDER, false),
-         (dev.clone(), Channel::Stable, RUNNING, false),
-         (dev.clone(), Channel::Prerelease, NEWER, false),
-         (dev.clone(), Channel::Prerelease, OLDER, false),
-         (dev.clone(), Channel::Prerelease, RUNNING, false),
-         (
-            LoaderUpdates::Development(None),
-            Channel::Prerelease,
-            NEWER,
-            false,
-         ),
+         (dev.clone(), NEWER, false),
+         (dev.clone(), OLDER, false),
+         (dev, RUNNING, false),
+         (LoaderUpdates::Development(None), NEWER, false),
       ];
-      for (updates, channel, site, expected) in cases {
+      for (updates, site, expected) in cases {
          assert_eq!(
-            offered(site, RUNNING, channel, &updates),
+            offered(site, RUNNING, &updates),
             expected,
-            "{updates:?} on {channel:?} offered {site} over {RUNNING}"
+            "{updates:?} offered {site} over {RUNNING}"
          );
       }
-      // A prerelease build on the prerelease channel takes only newer ones.
-      let pre = "2026.12.07.1200-abc1234-pre.42";
-      assert!(!offered(
-         OLDER,
-         pre,
-         Channel::Prerelease,
-         &LoaderUpdates::InApp
-      ));
-      assert!(offered(OLDER, pre, Channel::Stable, &LoaderUpdates::InApp));
-      assert!(!offered(OLDER, pre, Channel::Stable, &dev));
    }
 
    #[test]

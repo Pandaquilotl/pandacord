@@ -14,10 +14,6 @@
 //! site ships a newer launcher. Discord's own files stay untouched, so its
 //! updates never undo Pandacord. `--uninstall` removes both.
 //!
-//! `--channel <stable|prerelease>`, or `PANDACORD_CHANNEL`, saves the update
-//! channel in `launcher.conf` before the download, so an install whose
-//! prerelease won't start can go back to stable without Pandacord's settings.
-//!
 //! `--discord <dir>`, or `PANDACORD_DISCORD`, starts the Discord Phoenix in
 //! `dir` (an install folder holding `app`, or the folder holding the
 //! executable). Installing saves it in `discord.txt`, which later starts
@@ -26,7 +22,7 @@
 //!
 //! When it finds none, it offers to install Discord Phoenix into
 //! `%LOCALAPPDATA%\DiscordPhoenix\app`, the official installer's folder: the
-//! build the channel's `discord.json` pins, or the newest on one of Discord's
+//! build the site's `discord.json` pins, or the newest on one of Discord's
 //! channels. `--install-discord` offers the same and replaces the Discord
 //! there, keeping its data, then exits without starting it.
 //!
@@ -118,7 +114,7 @@ mod windows {
    /// Pandacord's own site, which serves the runtime and launcher built from
    /// this tree (`scripts/publish-runtime.py`).
    /// `runtime::update::ASSETS` names the same place for the runtime.
-   const SITE: &str = "https://xbandaku.github.io/pandacord-runtime";
+   const SITE: &str = "https://pandaquilotl.github.io/pandacord-runtime";
    /// The environment variable that points the launcher at another site, such
    /// as a local one for testing.
    const SITE_VAR: &str = "PANDACORD_SITE";
@@ -432,84 +428,11 @@ mod windows {
 
    /// Set for the launcher a self-update starts, so it doesn't update again.
    const SELF_UPDATED: &str = "PANDACORD_SELF_UPDATED";
-   /// Picks the update channel like `--channel`.
-   const CHANNEL_VAR: &str = "PANDACORD_CHANNEL";
    /// Picks the Discord install like `--discord`. Discord inherits it, so
    /// every restart through the launcher starts the same install.
    const DISCORD_VAR: &str = "PANDACORD_DISCORD";
 
-   /// Where the launcher takes Pandacord from, as `crates/runtime/src/update.rs`
-   /// names them in `launcher.conf`.
-   #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-   enum Channel {
-      #[default]
-      Stable,
-      Prerelease,
-   }
-
-   impl Channel {
-      fn parse(name: &str) -> Option<Self> {
-         match name.trim() {
-            "stable" => Some(Self::Stable),
-            "prerelease" => Some(Self::Prerelease),
-            _ => None,
-         }
-      }
-
-      const fn name(self) -> &'static str {
-         match self {
-            Self::Stable => "stable",
-            Self::Prerelease => "prerelease",
-         }
-      }
-
-      /// Where `site` serves this channel's `version.json` and `plugins/`.
-      fn base(self, site: &str) -> String {
-         match self {
-            Self::Stable => site.to_owned(),
-            Self::Prerelease => format!("{site}/prerelease"),
-         }
-      }
-
-      /// The channel loader `version` was published on: prerelease builds
-      /// carry `-pre.<run>`.
-      fn of_version(version: &str) -> Self {
-         if version.contains("-pre.") {
-            Self::Prerelease
-         } else {
-            Self::Stable
-         }
-      }
-
-      /// The last `channel=` line of `conf`; a missing or unknown one is
-      /// stable.
-      fn from_conf(conf: &str) -> Self {
-         conf
-            .lines()
-            .rev()
-            .find_map(|line| {
-               let (key, value) = line.split_once('=')?;
-               (key.trim() == "channel").then_some(value)
-            })
-            .and_then(Self::parse)
-            .unwrap_or_default()
-      }
-   }
-
-   /// `--channel <name>`, which comes before the other arguments.
-   fn channel_arg(
-      args: &mut std::iter::Peekable<impl Iterator<Item = OsString>>,
-   ) -> misstep::Result<Option<Channel>> {
-      if args.next_if(|arg| arg == "--channel").is_none() {
-         return Ok(None);
-      }
-      let name = args
-         .next()
-         .context("--channel needs stable or prerelease")?;
-      named_channel(&name.to_string_lossy()).map(Some)
-   }
-
-   /// `--discord <dir>`, which comes after `--channel`.
+   /// `--discord <dir>`, which comes before the other arguments.
    fn discord_arg(
       args: &mut std::iter::Peekable<impl Iterator<Item = OsString>>,
    ) -> misstep::Result<Option<PathBuf>> {
@@ -629,7 +552,7 @@ mod windows {
          match action {
             Action::Start => return Ok(true),
             Action::InstallDiscord => {
-               if let Err(err) = reinstall_discord(local, home, None) {
+               if let Err(err) = reinstall_discord(local, home) {
                   alert(&describe(&err));
                }
             },
@@ -819,14 +742,12 @@ mod windows {
    /// run installs Pandacord, else `PANDACORD_DISCORD`'s, else the saved one
    /// unless this run installs, else the only Phoenix install found or the
    /// one the user picks, which is saved. With none found, the one the user
-   /// installs from the `wanted` channel's pins. `None` when the user closed a
-   /// picker.
+   /// installs. `None` when the user closed a picker.
    fn discord_app(
       local: &Path,
       home: &Path,
       asked: Option<PathBuf>,
       installing: bool,
-      wanted: Option<Channel>,
    ) -> misstep::Result<Option<PathBuf>> {
       let var = env::var_os(DISCORD_VAR)
          .filter(|dir| !dir.is_empty())
@@ -848,8 +769,7 @@ mod windows {
                let app = default_app(local);
                // Never over a Discord already there.
                let missing = crate::discord::client(&app).is_none();
-               if missing && install_discord(local, home, channel(local, &app, wanted)?)?.is_none()
-               {
+               if missing && install_discord(local, home)?.is_none() {
                   return Ok(None);
                }
                return Ok(Some(app));
@@ -1166,36 +1086,13 @@ mod windows {
       0
    }
 
-   /// Whether a self-update started this launcher, and the channel
-   /// `PANDACORD_CHANNEL` asks for. Both are removed, so Discord and the
-   /// launcher an in-app restart starts don't inherit them: that restart
-   /// follows a channel switched in Pandacord's settings since.
-   fn take_env() -> (bool, Option<String>) {
+   /// Whether a self-update started this launcher. Removed, so Discord and the
+   /// launcher an in-app restart starts don't inherit it.
+   fn take_self_updated() -> bool {
       let self_updated = env::var_os(SELF_UPDATED).is_some();
-      let channel = env::var(CHANNEL_VAR).ok().filter(|name| !name.is_empty());
       // SAFETY: the launcher is single-threaded.
-      unsafe {
-         env::remove_var(SELF_UPDATED);
-         env::remove_var(CHANNEL_VAR);
-      }
-      (self_updated, channel)
-   }
-
-   /// The channel `--channel`, or else `var`, asks for, if any.
-   fn asked_channel(
-      args: &mut std::iter::Peekable<impl Iterator<Item = OsString>>,
-      var: Option<&str>,
-   ) -> misstep::Result<Option<Channel>> {
-      if let Some(channel) = channel_arg(args)? {
-         return Ok(Some(channel));
-      }
-      var.map(named_channel).transpose()
-   }
-
-   fn named_channel(name: &str) -> misstep::Result<Channel> {
-      Channel::parse(name).with_context(|| {
-         format!("There is no Pandacord channel named {name:?}. Use stable or prerelease.")
-      })
+      unsafe { env::remove_var(SELF_UPDATED) };
+      self_updated
    }
 
    /// `launcher.conf` in Pandacord's home beside `app`'s data, which its
@@ -1204,51 +1101,6 @@ mod windows {
       crate::discord::data_dir(local, app)
          .join("pandacord")
          .join("launcher.conf")
-   }
-
-   /// The channel to update from: the one asked for, saved first so
-   /// Pandacord's settings and later starts follow it, or the saved one.
-   fn channel(local: &Path, app: &Path, asked: Option<Channel>) -> misstep::Result<Channel> {
-      let path = conf_path(local, app);
-      let conf = match fs::read_to_string(&path) {
-         Ok(conf) => conf,
-         Err(err) if err.kind() == io::ErrorKind::NotFound => String::new(),
-         // Saving would drop the file's other settings unseen.
-         Err(err) if asked.is_some() => {
-            misstep::bail!("Pandacord couldn't read {}: {err}", path.display());
-         },
-         Err(_) => return Ok(Channel::default()),
-      };
-      let Some(asked) = asked else {
-         return Ok(Channel::from_conf(&conf));
-      };
-      // Without a line it is stable, so going back needs no file.
-      if Channel::from_conf(&conf) != asked {
-         let fresh = path.with_extension("conf.launcher");
-         fs::create_dir_all(path.parent().unwrap_or(local))
-            .and_then(|()| fs::write(&fresh, with_channel(&conf, asked)))
-            .and_then(|()| fs::rename(&fresh, &path))
-            .with_context(|| format!("Pandacord couldn't save its channel in {}.", path.display()))?;
-      }
-      Ok(asked)
-   }
-
-   /// `conf` with its `channel=` lines replaced by one for `channel`.
-   fn with_channel(conf: &str, channel: Channel) -> String {
-      let mut text = String::new();
-      for line in conf.lines() {
-         if line
-            .split_once('=')
-            .is_none_or(|(key, _)| key.trim() != "channel")
-         {
-            text.push_str(line);
-            text.push('\n');
-         }
-      }
-      text.push_str("channel=");
-      text.push_str(channel.name());
-      text.push('\n');
-      text
    }
 
    /// Moves an install's folder from its old name to Pandacord's the first time the
@@ -1297,12 +1149,11 @@ mod windows {
          .map(PathBuf::from)
          .context("Windows didn't say where your AppData folder is (LOCALAPPDATA is unset).")?;
       let home = local.join("Pandacord");
-      let (self_updated, channel_var) = take_env();
+      let self_updated = take_self_updated();
       let mut args = env::args_os().skip(1).peekable();
       if let Some(pid) = wait_pid(&mut args)? {
          wait_for_exit(pid, Duration::from_secs(15));
       }
-      let asked = asked_channel(&mut args, channel_var.as_deref())?;
       let asked_app = discord_arg(&mut args)?;
       if !modes(&local, &home, &mut args)? {
          return Ok(());
@@ -1312,14 +1163,14 @@ mod windows {
          return Ok(());
       }
       if args.peek().is_some_and(|arg| arg == "--install-discord") {
-         return reinstall_discord(&local, &home, asked);
+         return reinstall_discord(&local, &home);
       }
       let args: Vec<OsString> = args.collect();
       migrate_home(&local, &home);
       let installing =
          !dev_run(&args) && !same_file(&env::current_exe()?, &home.join("pandacord.exe"));
       let mut args = args.into_iter().peekable();
-      let Some(app) = discord_app(&local, &home, asked_app, installing, asked)? else {
+      let Some(app) = discord_app(&local, &home, asked_app, installing)? else {
          return Ok(());
       };
       migrate_data(&local, &app);
@@ -1345,7 +1196,7 @@ mod windows {
       };
       let dll = if let Some(path) = &explicit {
          PathBuf::from(path)
-      } else if let Some(dll) = install(&local, &home, &app, self_updated, asked)? {
+      } else if let Some(dll) = install(&local, &home, &app, self_updated)? {
          dll
       } else {
          return Ok(());
@@ -1398,9 +1249,9 @@ mod windows {
 
    /// `--install-discord`: installs the build the user picks in place of the
    /// official installer's Discord, without starting it.
-   fn reinstall_discord(local: &Path, home: &Path, asked: Option<Channel>) -> misstep::Result<()> {
+   fn reinstall_discord(local: &Path, home: &Path) -> misstep::Result<()> {
       let app = default_app(local);
-      if let Some(version) = install_discord(local, home, channel(local, &app, asked)?)? {
+      if let Some(version) = install_discord(local, home)? {
          alert(&format!(
             "Discord {version} is installed in {}.",
             app.display()
@@ -1413,16 +1264,10 @@ mod windows {
    /// installer's folder, in place of any there, and saves it as the one to
    /// start. Discord's data beside it stays. The installed version, `None`
    /// when the user canceled.
-   fn install_discord(
-      local: &Path,
-      home: &Path,
-      channel: Channel,
-   ) -> misstep::Result<Option<String>> {
+   fn install_discord(local: &Path, home: &Path) -> misstep::Result<Option<String>> {
       let app = default_app(local);
       let installed = crate::discord::phoenix(&app).and_then(|exe| crate::discord::version(&exe));
-      let pins = site()
-         .ok()
-         .map(|root| format!("{}/discord.json", channel.base(&root)));
+      let pins = site().ok().map(|site| format!("{site}/discord.json"));
       let builds = crate::install::builds(pins.as_deref(), PLATFORM);
       let Some(first) = builds.first() else {
          misstep::bail!(
@@ -1670,19 +1515,16 @@ mod windows {
    /// Copies this launcher into `home`, adds its shortcuts once, and brings
    /// the launcher and `phoenix.dll` up to the site's versions. A failed
    /// update keeps what is already there, so Pandacord still starts offline.
-   /// `None` when a newer launcher took over the start. A loader from another
-   /// channel than the one `asked` or saved is replaced even with updates off,
-   /// and a Discord build in `app` the newest loader no longer runs on gets
-   /// the one the site keeps for it. One older than the channel's pin keeps
-   /// a loader that downloads that pin until it is staged.
+   /// `None` when a newer launcher took over the start. A Discord build in `app`
+   /// the newest loader no longer runs on gets the one the site keeps for it.
+   /// One older than the site's pin keeps a loader that downloads that pin until
+   /// it is staged.
    fn install(
       local: &Path,
       home: &Path,
       app: &Path,
       self_updated: bool,
-      asked: Option<Channel>,
    ) -> misstep::Result<Option<PathBuf>> {
-      let channel = channel(local, app, asked)?;
       fs::create_dir_all(home)?;
       let launcher = home.join("pandacord.exe");
       // What the last self-update moved aside, once that launcher exited.
@@ -1705,13 +1547,11 @@ mod windows {
       let dll = home.join("phoenix.dll");
       let auto = auto_update(local, app);
       let installed = fs::read_to_string(home.join("version.txt")).unwrap_or_default();
-      let switching = Channel::of_version(installed.trim()) != channel;
       // A missing DLL is always downloaded, whatever the setting says.
-      if dll.is_file() && !auto && !switching {
+      if dll.is_file() && !auto {
          return Ok(Some(dll));
       }
-      let updated = site().and_then(|root| {
-         let site = channel.base(&root);
+      let updated = site().and_then(|site| {
          let manifest =
             crate::http::text(&format!("{site}/version.json"), Duration::from_secs(10))?;
          // A failed self-update never stops Discord from starting with this
@@ -1728,9 +1568,8 @@ mod windows {
             .as_deref()
             .and_then(|build| crate::loaders::mapped(&manifest, build, PLATFORM));
          let source = if let Some(old) = mapped {
-            // Both channels' site keeps it at its root.
             Source {
-               url:     format!("{root}/loaders/{}/{LOADER_ASSET}", old.release),
+               url:     format!("{site}/loaders/{}/{LOADER_ASSET}", old.release),
                version: old.version,
                crc:     old.crc,
             }
@@ -1738,8 +1577,7 @@ mod windows {
             let version = loader_version(&manifest).context("version.json has no loader")?;
             // A channel install is never staged into, so holding for its pin
             // would keep the old loader until Discord's own updater catches up.
-            if !switching
-               && installed.trim() != version
+            if installed.trim() != version
                && crate::channel::root(app).is_none()
                && fetches_discord(&dll)
                && let Some(pin) = waiting_for(&site, build.as_deref())
@@ -2081,32 +1919,7 @@ mod windows {
       }
 
       #[test]
-      fn reads_and_saves_the_channel() {
-         use super::Channel;
-
-         assert_eq!(Channel::from_conf(""), Channel::Stable);
-         assert_eq!(
-            Channel::from_conf("auto_update=true\r\nchannel = prerelease\r\n"),
-            Channel::Prerelease
-         );
-         assert_eq!(Channel::from_conf("channel=nightly\n"), Channel::Stable);
-         assert_eq!(
-            super::with_channel("onboarded=true\nchannel=stable\n", Channel::Prerelease),
-            "onboarded=true\nchannel=prerelease\n"
-         );
-         assert_eq!(Channel::Stable.base("https://a.test"), "https://a.test");
-         assert_eq!(
-            Channel::Prerelease.base("https://a.test"),
-            "https://a.test/prerelease"
-         );
-         assert_eq!(
-            Channel::of_version("2026.12.07.1200-abc1234-pre.3"),
-            Channel::Prerelease
-         );
-         assert_eq!(
-            Channel::of_version("2026.12.07.1200-abc1234"),
-            Channel::Stable
-         );
+      fn takes_a_discord_folder() {
          let args = |list: &[&str]| {
             list
                .iter()
@@ -2115,16 +1928,6 @@ mod windows {
                .into_iter()
                .peekable()
          };
-         let mut given = args(&["--channel", "prerelease", "--uninstall"]);
-         assert_eq!(
-            super::channel_arg(&mut given).unwrap(),
-            Some(Channel::Prerelease)
-         );
-         assert_eq!(given.next().as_deref(), Some("--uninstall".as_ref()));
-         assert_eq!(super::channel_arg(&mut args(&["--", "x"])).unwrap(), None);
-         assert!(super::channel_arg(&mut args(&["--channel", "beta"])).is_err());
-         assert!(super::channel_arg(&mut args(&["--channel"])).is_err());
-
          let mut given = args(&["--discord", "C:\\Canary", "--", "x"]);
          assert_eq!(
             super::discord_arg(&mut given).unwrap(),
@@ -2192,7 +1995,7 @@ mod windows {
       #[test]
       fn allows_https_or_localhost_sites() {
          for ok in [
-            "https://xbandaku.github.io/pandacord-runtime",
+            "https://pandaquilotl.github.io/pandacord-runtime",
             "http://127.0.0.1:8765",
             "http://localhost",
             "http://localhost/x",
@@ -2200,7 +2003,7 @@ mod windows {
             assert!(super::site_allowed(ok), "{ok}");
          }
          for bad in [
-            "http://xbandaku.github.io",
+            "http://pandaquilotl.github.io",
             "http://localhost.evil.com",
             "http://127.0.0.1.evil.com",
             "ftp://x",

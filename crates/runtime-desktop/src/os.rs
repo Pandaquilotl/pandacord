@@ -2,6 +2,7 @@
 //! Every other file in this crate is the same on all three.
 
 use phoenix_hook::image::Image;
+use phoenix_runtime::HeldKeys;
 
 /// What this crate needs from the OS it runs on, picked at build time as
 /// [`Os`].
@@ -62,6 +63,17 @@ pub trait DesktopOs {
    fn hung() -> bool {
       false
    }
+
+   /// The code this process is exiting with, asked from an `atexit` handler,
+   /// where the OS can tell.
+   // ponytail: Windows only; elsewhere every exit through `exit` looks alike.
+   fn exit_code() -> Option<u32> {
+      None
+   }
+
+   /// The keys held down for a click on Discord's window, `None` where this
+   /// OS can't tell.
+   fn keys_held() -> Option<HeldKeys>;
 }
 
 #[cfg(target_os = "linux")] pub use linux::Linux as Os;
@@ -76,6 +88,7 @@ mod windows {
       image::Image,
       x86,
    };
+   use phoenix_runtime::HeldKeys;
 
    use super::DesktopOs;
 
@@ -86,6 +99,8 @@ mod windows {
    #[link(name = "kernel32")]
    unsafe extern "system" {
       fn GetCurrentThreadId() -> u32;
+      fn GetCurrentProcess() -> *mut c_void;
+      fn GetExitCodeProcess(process: *mut c_void, code: *mut u32) -> i32;
    }
 
    #[link(name = "user32")]
@@ -188,6 +203,26 @@ mod windows {
          unsafe { EnumWindows(hung_window, (&raw mut found).addr().cast_signed()) };
          found.1
       }
+
+      /// `ExitProcess` records the code before the DLLs detach, which is when
+      /// this DLL's `atexit` handlers run.
+      fn exit_code() -> Option<u32> {
+         let mut code = 0;
+         // SAFETY: the current process's pseudo handle and a local to fill.
+         let read = unsafe { GetExitCodeProcess(GetCurrentProcess(), &raw mut code) } != 0;
+         read.then_some(code)
+      }
+
+      fn keys_held() -> Option<HeldKeys> {
+         // SAFETY: no preconditions.
+         let down = |key: i32| unsafe { GetAsyncKeyState(key) } < 0;
+         Some(HeldKeys {
+            backspace: down(0x08),
+            shift:     down(0x10),
+            ctrl:      down(0x11),
+            alt:       down(0x12),
+         })
+      }
    }
 
    /// Sets the flag in `lparam`'s `(pid, hung)` when `hwnd` is one of that
@@ -283,6 +318,7 @@ mod linux {
       image::Image,
       x86,
    };
+   use phoenix_runtime::HeldKeys;
 
    use super::DesktopOs;
 
@@ -841,6 +877,10 @@ mod linux {
       fn primary_held() -> Option<bool> {
          None
       }
+
+      fn keys_held() -> Option<HeldKeys> {
+         Some(crate::shortcuts::linux::held())
+      }
    }
 }
 
@@ -858,6 +898,7 @@ mod macos {
       image::Image,
       x86,
    };
+   use phoenix_runtime::HeldKeys;
    use phoenix_sigs::locate::macos::{
       RELAUNCH_SCRIPT,
       Relaunch,
@@ -967,6 +1008,10 @@ mod macos {
       }
 
       fn primary_held() -> Option<bool> {
+         None
+      }
+
+      fn keys_held() -> Option<HeldKeys> {
          None
       }
    }

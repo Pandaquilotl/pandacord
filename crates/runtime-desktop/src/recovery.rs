@@ -459,7 +459,7 @@ fn swap(dest: &Path, bytes: &[u8]) -> Result<(), String> {
 mod tests {
    #[test]
    fn reads_values_from_generated_launchers() {
-      let linux = "#!/bin/sh\nhome='/home/a/.local/share/pandacord'\nsite='https://xbandaku.github.io/pandacord-runtime'\n\
+      let linux = "#!/bin/sh\nhome='/home/a/.local/share/pandacord'\nsite='https://pandaquilotl.github.io/pandacord-runtime'\n\
                    fetch() { curl; }\ndiscord='/home/a/Apps/it'\\''s Discord.AppImage'\npids= pandacord=\n";
       assert_eq!(
          super::script_value(linux, "discord").as_deref(),
@@ -467,7 +467,7 @@ mod tests {
       );
       assert_eq!(
          super::script_value(linux, "site").as_deref(),
-         Some("https://xbandaku.github.io/pandacord-runtime")
+         Some("https://pandaquilotl.github.io/pandacord-runtime")
       );
       let macos = "#!/bin/sh\nhome='/Users/a/Library/Application \
                    Support/Pandacord'\ndiscord='/Applications/Discord \
