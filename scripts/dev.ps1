@@ -75,9 +75,16 @@ function Forward-DebugShell {
 }
 
 # Desktop's shell is always on, so it wants the per-start token it writes
-# beside its plugins.
+# beside its plugins. On the phone the shell carries the same token, which
+# adb reads out of Pandacord's home under the app's files dir.
 function Get-DebugHeaders {
-   if (-not $Desktop) { return @{} }
+   if (-not $Desktop) {
+      $token = (adb exec-out run-as com.discord cat files/phoenix/debug-shell-token 2>$null | Out-String).Trim()
+      if ($token -match '^[0-9a-f]{32}$') { return @{ "X-Pandacord-Token" = $token } }
+      # run-as and cat print their errors where the token would be.
+      Write-Warning "No debug shell token from the phone, so it will refuse requests. $token"
+      return @{}
+   }
    # The loader writes the token under the running install's data folder:
    # DiscordPhoenix for the official install, <channel>\phoenix for a Discord
    # channel install. Take the most recently written, which is the live one.

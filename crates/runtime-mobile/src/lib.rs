@@ -208,6 +208,13 @@ impl Platform for Mobile {
    }
 
    fn started(&self, _first_run: bool, _plugins: &[String]) {
+      // Any app on the phone could reach the shell's `/eval` and the session,
+      // so it carries this start's token, written where adb reads it.
+      if let Some(state) = phoenix_runtime::state() {
+         let _ = std::fs::create_dir_all(state.plugins_dir());
+         phoenix_runtime::remote
+            ::require_token(&state.plugins_dir().with_file_name("debug-shell-token"));
+      }
       // The shell is a saved setting here, so it comes back on at launch.
       phoenix_runtime::remote::ensure_started();
       #[cfg(target_os = "android")]
