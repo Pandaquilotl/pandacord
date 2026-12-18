@@ -62,7 +62,7 @@ pub fn run(released: &Path, current: &Path) -> misstep::Result<()> {
             broken.push(format!("world {world} no longer imports {import}"));
          } else if matches!(key, WorldKey::Name(_))
             && let Some(after) = new.worlds[new_id].imports.get(key)
-            && pair.changed_world_function(before, after)
+            && pair.changed_world_item(before, after, false)
          {
             broken.push(format!("world {world} import {import} changed"));
          }
@@ -81,7 +81,7 @@ pub fn run(released: &Path, current: &Path) -> misstep::Result<()> {
          } else if let WorldKey::Interface(id) = key {
             exported.insert(*id);
          } else if let Some(before) = old.worlds[old_id].exports.get(key)
-            && pair.changed_world_function(before, after)
+            && pair.changed_world_item(before, after, true)
          {
             broken.push(format!("world {world} export {export} changed"));
          }
@@ -132,13 +132,21 @@ struct Pair<'a> {
 }
 
 impl Pair<'_> {
-   fn changed_world_function(&self, before: &WorldItem, after: &WorldItem) -> bool {
+   fn changed_world_item(&self, before: &WorldItem, after: &WorldItem, exported: bool) -> bool {
       match (before, after) {
          (WorldItem::Function(before), WorldItem::Function(after)) => {
             !self.same_function(before, after)
          },
-         (WorldItem::Function(_), _) | (_, WorldItem::Function(_)) => true,
-         _ => false,
+         (WorldItem::Interface { id: before, .. }, WorldItem::Interface { id: after, .. }) => {
+            let (before, after) = (&self.old.interfaces[*before], &self.new.interfaces[*after]);
+            before.types.iter().any(|(name, &old)| {
+               after.types.get(name).is_none_or(|&new| !self.same_id(old, new))
+            }) || before.functions.iter().any(|(name, old)| {
+               after.functions.get(name).is_none_or(|new| !self.same_function(old, new))
+            }) || (exported && before.functions.len() < after.functions.len())
+         },
+         (WorldItem::Type { .. }, WorldItem::Type { .. }) => false,
+         _ => true,
       }
    }
 
