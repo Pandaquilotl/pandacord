@@ -43,7 +43,7 @@ async function demo() {
 demo().catch(() => { $("sent").textContent = "The demo didn't load. Reload the page to try again."; });
 
 // The plugin list: the newest from GitHub, or the copy published with this page.
-const NEWEST = "https://raw.githubusercontent.com/xBandaku/pandacord-plugins/main/external.json";
+const NEWEST = "https://raw.githubusercontent.com/Pandaquilotl/pandacord-plugins/main/external.json";
 const FIRST = 16;
 const read = async (url) => { const answer = await fetch(url); if (!answer.ok) throw new Error(url); return answer.json(); };
 
