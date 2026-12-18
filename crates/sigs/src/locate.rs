@@ -1917,11 +1917,12 @@ pub const LOCATORS: &[Locator] = &[
       run:      |ix| {
          let found = rail::folder_row(ix)?;
          Ok(format!(
-            "draw {}, id at row+{:#x}, slide {}, publish {}, settle {}",
+            "draw {}, id at row+{:#x}, slide {}, publish {} (folder argument {}), settle {}",
             hookable(ix, found.draw)?,
             found.id,
             hookable(ix, found.slide)?,
             hookable(ix, found.publish)?,
+            found.folder,
             hookable(ix, found.settle)?
          ))
       },
