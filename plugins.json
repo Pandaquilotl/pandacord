@@ -1,5 +1,31 @@
 [
   {
+    "name": "always-expand-roles",
+    "description": "Always expands the role list in profile popouts (Desktop)",
+    "version": "1.0.0",
+    "author": "michei69",
+    "platform": [
+      "desktop"
+    ],
+    "tags": [
+      "interface",
+      "roles"
+    ],
+    "format": "wasm",
+    "sha256": "36a076cf9d4dd78b368b58f51c23dfd15ee4db5fec6a0546636f342c24f6e35c"
+  },
+  {
+    "name": "always-super",
+    "description": "Sends every reaction you add as a super reaction",
+    "version": "1.0.1",
+    "author": "Vimjoyer",
+    "tags": [
+      "reactions"
+    ],
+    "format": "wasm",
+    "sha256": "97b98aeeab8ec68578c06cac0caf853b1e729c925bacbf3d18ebbc16ceaa7c5e"
+  },
+  {
     "name": "anonymise-file-names",
     "description": "Replaces the names of files you upload with random or fixed ones.",
     "version": "0.1.0",
@@ -189,6 +215,21 @@
     "sha256": "538205648d4113ef6a8785d45597e3475abe29db5e289c856e30b2e189276e40"
   },
   {
+    "name": "bigger-stream-preview",
+    "description": "Opens the preview of someone's stream full size from the menu on them (Desktop)",
+    "version": "1.0.0",
+    "author": "amaanq",
+    "platform": [
+      "desktop"
+    ],
+    "tags": [
+      "voice",
+      "media"
+    ],
+    "format": "wasm",
+    "sha256": "542b44d4a9048ad315e67f2aee2e716a1580c0b24141769ef1197ae2b3fa49e1"
+  },
+  {
     "name": "block-keywords",
     "description": "Hides messages that contain words you choose.",
     "version": "0.1.3",
@@ -211,6 +252,18 @@
     ],
     "format": "js",
     "sha256": "a6cce01bd80edbe29ae361d7cae69de9a6e8f5a380ec1039f6b6511206582d22"
+  },
+  {
+    "name": "blur-nsfw",
+    "description": "Blurs images, videos, and GIFs in NSFW channels until clicked",
+    "version": "0.3.1",
+    "author": "toxin.zero",
+    "tags": [
+      "media",
+      "privacy"
+    ],
+    "format": "wasm",
+    "sha256": "555f5986572606d66cb6ef3a28f0481eedc920b6ed6839d79744e5f4384cecf7"
   },
   {
     "name": "bypass-status",
@@ -337,6 +390,21 @@
     ],
     "format": "js",
     "sha256": "2e064fe9b65c5298bb4c6b109f3900682f2c0ca359599c2f1d0d110f99a18faf"
+  },
+  {
+    "name": "collapse-channels",
+    "description": "Collapses the channel list to the server rail and brings it back, from a header button or a shortcut",
+    "version": "0.2.1",
+    "author": "mynameistito",
+    "platform": [
+      "desktop"
+    ],
+    "tags": [
+      "appearance",
+      "shortcuts"
+    ],
+    "format": "wasm",
+    "sha256": "74d72af1fd0f90b9ea7cb84dbf36b1294365dc5038bbbf452da619a8c97369df"
   },
   {
     "name": "collapsible-ui",
@@ -494,27 +562,18 @@
     "sha256": "a1138dc81e129982777d9be65026788d1e957c1c8c915007232678a7a117845c"
   },
   {
-    "name": "custom-commands",
-    "description": "Makes your own slash commands that send text you saved.",
-    "version": "0.1.1",
-    "author": "V, Luny",
-    "platform": "desktop",
-    "original_authors": [
-      {
-        "name": "V",
-        "id": "343383572805058560"
-      },
-      {
-        "name": "Luny",
-        "id": "821472922140803112"
-      }
+    "name": "ctrl-enter-send",
+    "description": "Enter starts a new line and Ctrl+Enter sends (Desktop)",
+    "version": "0.1.0",
+    "author": "Sunbird",
+    "platform": [
+      "desktop"
     ],
     "tags": [
-      "chat",
-      "commands"
+      "chat"
     ],
-    "format": "js",
-    "sha256": "cc0c6f583a6a2b073a63e74cca371a4234660f09bee1d87aabed865130038ab4"
+    "format": "wasm",
+    "sha256": "af866e27c0a65c4e704dfd7a9261dd219df084af72c437b7b32d4eeeda3454a5"
   },
   {
     "name": "custom-idle",
@@ -625,6 +684,20 @@
     "sha256": "5591547a2695cc4858f366aade45c2c293787c66e8a85eaef5b47364708ef3fd"
   },
   {
+    "name": "double-click-voice-channel",
+    "description": "Requires double-clicking a voice channel to join it instead of a single click",
+    "version": "0.1.0",
+    "author": "BitokuSH",
+    "platform": [
+      "desktop"
+    ],
+    "tags": [
+      "voice"
+    ],
+    "format": "wasm",
+    "sha256": "7c5e4392aa8289b05b427021e8c0ba0f5356f708faa816390f4e823679075814"
+  },
+  {
     "name": "download-all-attachments",
     "description": "Opens every file attached to a message in your browser, to save them in one go.",
     "version": "0.1.1",
@@ -668,6 +741,18 @@
     "sha256": "9128a1512d7b7061eb00ea1eff862427cb0b55e7e852e5d72df31a8b971245ac"
   },
   {
+    "name": "emoji-spam",
+    "description": "Reacts to a message with a series of emojis, or spells a word in letter emojis",
+    "version": "1.0.0",
+    "author": "vimjoyer",
+    "tags": [
+      "reactions",
+      "fun"
+    ],
+    "format": "wasm",
+    "sha256": "58b627203814454e585885742a57df17c366f773b8f8dc03d24d018c95ecb4c0"
+  },
+  {
     "name": "export-messages",
     "description": "Copies the newest messages of a channel as plain text.",
     "version": "0.1.0",
@@ -690,6 +775,24 @@
     "sha256": "ad5f6d100dfc7b96908b9ee8220709b541f69f5633c452a4986029ab045b4471"
   },
   {
+    "name": "favorite-anything",
+    "description": "Adds the GIF favorite star to images, image links and videos (Windows, x86-64 Linux, Android and iOS media viewer)",
+    "version": "0.4.2",
+    "author": "TheUnrealZaka, Nouvborne",
+    "platform": [
+      "android",
+      "ios",
+      "windows-x86_64",
+      "linux-x86_64"
+    ],
+    "tags": [
+      "gifs",
+      "media"
+    ],
+    "format": "wasm",
+    "sha256": "ee145cc3f6f6ad5a36fe5c87659164fe0c530db6aad8855114704e40fbdf508e"
+  },
+  {
     "name": "find-reply",
     "description": "Jumps from a message to the replies it got.",
     "version": "0.1.2",
@@ -707,6 +810,18 @@
     ],
     "format": "js",
     "sha256": "0798ca2826c4cd22b95d613b552b2d7a0d60619dfea63e11b3f77a901fa4ae96"
+  },
+  {
+    "name": "fix-embeds",
+    "description": "Rewrites X/Twitter, Instagram, TikTok, and custom links for working embeds",
+    "version": "1.3.1",
+    "author": "cmdr-chara",
+    "tags": [
+      "links",
+      "media"
+    ],
+    "format": "wasm",
+    "sha256": "0697d2b16fd1bf4fc83e111c5a892d5528f92cd51c1a68879ae5d81dfe0e9799"
   },
   {
     "name": "font-loader",
@@ -729,8 +844,8 @@
   },
   {
     "name": "friend-codes",
-    "description": "Adds /friendcode to create, list and revoke friend invite links, so people can add you without your username.",
-    "version": "0.1.2",
+    "description": "Adds /friendcode to create, list and revoke all of your friend invite links, so people can add you without your username.",
+    "version": "0.1.3",
     "author": "HypedDomi",
     "platform": "desktop",
     "warning": "Experimental, not tested on live Discord yet.",
@@ -745,31 +860,7 @@
       "commands"
     ],
     "format": "js",
-    "sha256": "6ca4b57c354d4fd38323d13317a747c7ff6889bf9cff76284943933d5bb10af0"
-  },
-  {
-    "name": "friend-invites",
-    "description": "Makes, lists and cancels friend invite links with /friend-invites.",
-    "version": "0.1.0",
-    "author": "afn, Dziurwa",
-    "platform": "desktop",
-    "warning": "Experimental, not tested on live Discord yet.",
-    "original_authors": [
-      {
-        "name": "afn",
-        "id": "420043923822608384"
-      },
-      {
-        "name": "Dziurwa",
-        "id": "1001086404203389018"
-      }
-    ],
-    "tags": [
-      "friends",
-      "commands"
-    ],
-    "format": "js",
-    "sha256": "d5b289852445e4055c94b8e679c4cb15fc0aeb591f9f6a959d2eddbf730fc22f"
+    "sha256": "87d56144b87942ac9c5107926df50730fd2912b61721abd0ac1839703ba7a25c"
   },
   {
     "name": "friend-tags",
@@ -815,6 +906,21 @@
     "sha256": "bb4fe7dea5d2cacffc046bd50f8e2b93359eb34e8e910a46fb95b79a56ef1ac3"
   },
   {
+    "name": "game-activity-toggle",
+    "description": "Adds a game activity button next to Mute button (Desktop)",
+    "version": "1.2.0",
+    "author": "yeongaori",
+    "platform": [
+      "desktop"
+    ],
+    "tags": [
+      "games",
+      "privacy"
+    ],
+    "format": "wasm",
+    "sha256": "5368334b5234dbd5a6273fbab456fce76376db8e327c6250dfaf928f73388824"
+  },
+  {
     "name": "ghosted",
     "description": "Lists the DMs in which you have not answered yet, with /ghosted.",
     "version": "0.1.1",
@@ -845,6 +951,45 @@
     ],
     "format": "js",
     "sha256": "8406b3311bc65fad4f4067c3b49a59f8a2b1ee0459090163f9097cc835a0b719"
+  },
+  {
+    "name": "gif-names",
+    "description": "Names your GIFs so :name: in a message sends them, with a library of every name",
+    "version": "1.0.1",
+    "author": "vimjoyer",
+    "tags": [
+      "gifs",
+      "chat"
+    ],
+    "format": "wasm",
+    "sha256": "7b1104ea075df20d519bf4ff6de245f346467a474f59821352a9b4019282c778"
+  },
+  {
+    "name": "gif-paste",
+    "description": "Puts a GIF chosen in the picker into the message box instead of sending it (Desktop)",
+    "version": "0.1.0",
+    "author": "Sunbird",
+    "platform": [
+      "desktop"
+    ],
+    "tags": [
+      "gifs",
+      "chat"
+    ],
+    "format": "wasm",
+    "sha256": "f5a6194cd21e1d10762d1b25e95c0a98ad722056258221d2242d842a0d434b9f"
+  },
+  {
+    "name": "gif-shuffle",
+    "description": "Adds a button to the GIF picker that sends a random favorite GIF",
+    "version": "0.1.0",
+    "author": "amaanq",
+    "tags": [
+      "gifs",
+      "fun"
+    ],
+    "format": "wasm",
+    "sha256": "88a08abd0892cf8f20e91a0b52fc0ae2698d012c153045aef163b56f9503ca56"
   },
   {
     "name": "github-repos",
@@ -909,7 +1054,7 @@
   {
     "name": "google-that",
     "description": "Adds /google, which sends a Google search link for whatever you type.",
-    "version": "0.1.3",
+    "version": "0.1.4",
     "author": "Samwich, krystalskullofficial",
     "platform": "desktop",
     "original_authors": [
@@ -927,7 +1072,7 @@
       "commands"
     ],
     "format": "js",
-    "sha256": "6d857cd252d5cd42b726914d89c6a3183e00cca1cc42a8cd9a801e581f5f7d83"
+    "sha256": "521ecefcc6990010b59addad15cdd9b859c78214fb4836885869783ca29150f7"
   },
   {
     "name": "guild-picker-dumper",
@@ -984,6 +1129,17 @@
     ],
     "format": "js",
     "sha256": "988b6b54ca8f5585628825ab466fe978c9f7904a1c34efe53b43524e79558262"
+  },
+  {
+    "name": "hide-composer-buttons",
+    "description": "Hides extra buttons in the message bar (Gift, Voice Message, etc.)",
+    "version": "1.1.0",
+    "author": "mantikafasi",
+    "tags": [
+      "interface"
+    ],
+    "format": "wasm",
+    "sha256": "debd732bab1c6a4e29edcf160e0c4a19b9a0bd5be8157bfaed2013f2ba31e135"
   },
   {
     "name": "hide-messages",
@@ -1393,6 +1549,18 @@
     "sha256": "3d90eb0c2ba232d0012d0398cc289214d61a162ec136e7b31f2e02af146a4ee3"
   },
   {
+    "name": "message-tags",
+    "description": "Saves text as tags that /name sends or a shortcut types, managed with /tags",
+    "version": "0.1.0",
+    "author": "Bilgi, based on Vencord's MessageTags by V and Luny",
+    "tags": [
+      "chat",
+      "commands"
+    ],
+    "format": "wasm",
+    "sha256": "6a6f3311bec81a64609d8e9a24c3304c1f9235be26e274147a7d9cfac6ea0bcf"
+  },
+  {
     "name": "message-translate",
     "description": "Translates new messages by itself in the channels you turn it on for. Uses Google Translate.",
     "version": "0.1.2",
@@ -1415,7 +1583,7 @@
   {
     "name": "more-commands",
     "description": "Adds kaomoji commands such as /lenny, /smug and /happy.",
-    "version": "0.1.3",
+    "version": "0.1.4",
     "author": "ArjixWasTaken, Amy, Samu, zyqunix, Shady Goat, thororen, Korbo, verticalsync., Samwich, Fafa, Jacob.Tm, voidbbg",
     "platform": "desktop",
     "original_authors": [
@@ -1474,7 +1642,21 @@
       "fun"
     ],
     "format": "js",
-    "sha256": "1a54f003369f91c3a7472b49c5a4280fe2b8e116bec82839187aaeb2bd2c1ca5"
+    "sha256": "f332d98be7dfbdf1a785814a642197c292ea4077b2a6e0ffd79e4bc33165c3db"
+  },
+  {
+    "name": "more-quick-reactions",
+    "description": "Shows more quick reactions in the message hover bar",
+    "version": "0.1.0",
+    "author": "MLB-11",
+    "platform": [
+      "desktop"
+    ],
+    "tags": [
+      "reactions"
+    ],
+    "format": "wasm",
+    "sha256": "c514157e6a6e7c8a60d9f8b47f4c1ae15ab3c7e36b4475ddc6355bb5f898d37c"
   },
   {
     "name": "more-user-tags",
@@ -1577,6 +1759,34 @@
     "sha256": "96631d6d9b442d67e80e39fd22c0e24b88f61aa706166c64145625eb4a2e5f37"
   },
   {
+    "name": "no-accidental-calls",
+    "description": "Hides the call buttons at the top of a DM, so a stray tap can't ring someone",
+    "version": "0.1.0",
+    "author": "bilgi42",
+    "tags": [
+      "voice",
+      "interface"
+    ],
+    "format": "wasm",
+    "sha256": "d12027bd591ea9573817197ea361a5dc82c3e7743244769b925b2b737d15d376"
+  },
+  {
+    "name": "no-animations",
+    "description": "Turns off various Discord animations (Desktop)",
+    "version": "0.1.0",
+    "author": "sin-ack",
+    "platform": [
+      "windows-x86_64",
+      "linux-x86_64",
+      "macos-x86_64"
+    ],
+    "tags": [
+      "appearance"
+    ],
+    "format": "wasm",
+    "sha256": "4ebf641ff8f14508cd7a0f71d05a5ae1f51ef0ad8c43a1069689315d14f5021d"
+  },
+  {
     "name": "no-blocked-messages",
     "description": "Drops new messages from people you blocked, so not even the \"blocked message\" line shows.",
     "version": "0.1.1",
@@ -1605,6 +1815,20 @@
     "sha256": "eba5f1b89d90395eeb059a2eef52fb4f8f26796bcb8ada096ba5fd77f34dac70"
   },
   {
+    "name": "no-f1",
+    "description": "Stops F1 from opening Discord's help page (Desktop)",
+    "version": "0.1.0",
+    "author": "Rum1ka",
+    "platform": [
+      "desktop"
+    ],
+    "tags": [
+      "shortcuts"
+    ],
+    "format": "wasm",
+    "sha256": "18eee4632bb28f7e829634c9237422bff85f7716bae5f9e41884f5e92d5b1784"
+  },
+  {
     "name": "no-pending-count",
     "description": "Hides the number badges for friend requests and message requests.",
     "version": "0.1.1",
@@ -1622,6 +1846,17 @@
     ],
     "format": "js",
     "sha256": "5d5a85fc4015942f9719db248e32d6d1f3fd20f6b3a3e40cef943e789da658e6"
+  },
+  {
+    "name": "no-profile-themes",
+    "description": "Strips profile themes, effects, avatar decorations, and name styles",
+    "version": "0.3.0",
+    "author": "amaanq",
+    "tags": [
+      "appearance"
+    ],
+    "format": "wasm",
+    "sha256": "47b435b32b8b22f6138ef0030edbe43d890d0a4abfff2e0e3866d26210198e42"
   },
   {
     "name": "no-reply-mention",
@@ -1656,6 +1891,17 @@
     "sha256": "a3a8a03753f172ccc800b4036bc6611074f0dcdcfd80fe45878425c9c924d47b"
   },
   {
+    "name": "no-telemetry",
+    "description": "Blocks Discord's analytics events and client metrics",
+    "version": "0.1.0",
+    "author": "Toxin.Zero, Fluxenite",
+    "tags": [
+      "privacy"
+    ],
+    "format": "wasm",
+    "sha256": "23f45fc9dbc26b964bbe9accda1b91a8b30fe838ab16f1a20ebd2753ee2fc2d9"
+  },
+  {
     "name": "normalize-message-links",
     "description": "Turns PTB, Canary and discordapp.com message links into normal discord.com links when you send them.",
     "version": "0.1.2",
@@ -1673,6 +1919,20 @@
     ],
     "format": "js",
     "sha256": "28bf90fa2f53d6513551f9a08c7d610146e106380881ed1d544153beb90848af"
+  },
+  {
+    "name": "notification-volume",
+    "description": "Plays notification, call and other app sounds quieter",
+    "version": "0.1.0",
+    "author": "verstummter",
+    "platform": [
+      "desktop"
+    ],
+    "tags": [
+      "notifications"
+    ],
+    "format": "wasm",
+    "sha256": "cf328746e654fb8a7b18b35fa75ec0129f294ea8e3bb1ff555367f6d9f826c1d"
   },
   {
     "name": "pending-friend-request",
@@ -1812,6 +2072,39 @@
     "sha256": "3fe3d2da9cbfa0346149fac1cbbf6c46888dea6d213706d52b9e2b50b6ca9b44"
   },
   {
+    "name": "questify",
+    "description": "Sorts, filters, recolors and announces quests, and hides their promotions",
+    "version": "0.3.0",
+    "author": "Glitxh, based on Equicord's Questify by Etorix",
+    "tags": [
+      "notifications"
+    ],
+    "format": "wasm",
+    "sha256": "c8da6adfd0d1a751fb93ed612747e4248d88f975f086e31ba9f3a47b6ad359c7"
+  },
+  {
+    "name": "quick-delete",
+    "description": "Adds a message action that deletes your message without asking to confirm",
+    "version": "1.1.0",
+    "author": "UX-ZERO, amaanq",
+    "tags": [
+      "chat"
+    ],
+    "format": "wasm",
+    "sha256": "cfd809fb9bd5ad3ae96cad91910bdd4ff0b15c5b9fe98739f7ac5c1e4d6fde9e"
+  },
+  {
+    "name": "quick-mention",
+    "description": "Adds Quick Mention to the message menu",
+    "version": "1.0.0",
+    "author": "kemo, Zergiv2",
+    "tags": [
+      "chat"
+    ],
+    "format": "wasm",
+    "sha256": "3834e39879f24e263b18758bb56fa82b6291c738e683113027b540b013bc87a2"
+  },
+  {
     "name": "quick-theme-switcher",
     "description": "Switches between your installed themes with Alt+T or /theme.",
     "version": "0.1.0",
@@ -1832,24 +2125,19 @@
     "sha256": "5e463992150c0d26a82fe915b7de9b4331fa32514127bb8e72fef0f119e12eec"
   },
   {
-    "name": "read-all-notifications",
-    "description": "Adds a button under Home that marks every server as read.",
-    "version": "0.1.1",
-    "author": "kemo",
-    "platform": "desktop",
-    "warning": "Experimental, not tested on live Discord yet.",
-    "original_authors": [
-      {
-        "name": "kemo",
-        "id": "715746190813298788"
-      }
+    "name": "read-all",
+    "description": "Adds a button under Home in the server list that marks every server as read (Desktop)",
+    "version": "1.3.0",
+    "author": "acasamit, toxin.zero",
+    "platform": [
+      "desktop"
     ],
     "tags": [
       "servers",
       "notifications"
     ],
-    "format": "js",
-    "sha256": "3ff1147ca5423da596fcb0c9f3376beb3cc43640b7cb6475a32e9b481d44595a"
+    "format": "wasm",
+    "sha256": "1acbfa28f717c84f178c4a5fc4264542f455a4d1d250f93d0d0a17b32d882c52"
   },
   {
     "name": "relationship-notifier",
@@ -2084,6 +2372,20 @@
     "sha256": "a21af12d1a83076c980f18f4d56ac240f5455d960930f5c3c5b6528ddd6bbd73"
   },
   {
+    "name": "send-and-forget",
+    "description": "Stays in the current channel after forwarding a message to one channel or DM (Desktop)",
+    "version": "0.2.0",
+    "author": "amaanq",
+    "platform": [
+      "desktop"
+    ],
+    "tags": [
+      "chat"
+    ],
+    "format": "wasm",
+    "sha256": "b7d4291d494fe5aa46c7cc449ef324c767d9451f1b8cdec412a2e320108b29b6"
+  },
+  {
     "name": "send-timestamps",
     "description": "Turns a time typed between backticks, like `18:30`, into a timestamp everyone sees in their own time zone.",
     "version": "0.1.2",
@@ -2151,6 +2453,18 @@
     ],
     "format": "js",
     "sha256": "587e1cb27fb0d49a460b4e7f4789d65f684aedc0f7f803c78ac4701b9240d958"
+  },
+  {
+    "name": "session-notifier",
+    "description": "Notifies you when your account signs in on a new device",
+    "version": "1.0.0",
+    "author": "andruhan123YT, based on Vencord's BetterSessions by amia",
+    "tags": [
+      "notifications",
+      "privacy"
+    ],
+    "format": "wasm",
+    "sha256": "778c09cf6c68a8463158d46cc77fb4b66944afb492b7ab6db4f295603c19765c"
   },
   {
     "name": "show-badges-in-chat",
@@ -2408,6 +2722,18 @@
     "sha256": "7df42de6d125af8284e8813f07c2a26c758758a444719a4758c022bb01c54ee1"
   },
   {
+    "name": "spoiler-mode",
+    "description": "Adds a toggle to automatically spoiler everything you send",
+    "version": "1.4.0",
+    "author": "cmdr-chara",
+    "tags": [
+      "media",
+      "privacy"
+    ],
+    "format": "wasm",
+    "sha256": "8bba13831fceaaa3605edc482062a1b2c0f8dd5c92d0d881c909a3f321040f21"
+  },
+  {
     "name": "spotify-crack",
     "description": "Keeps Spotify playing while you talk in voice, and keeps showing it while you are idle.",
     "version": "0.1.0",
@@ -2496,6 +2822,21 @@
     "sha256": "174364f52811232cefb33c93dddbdfd0a70c140db4425d39f1e113e31c8c1aab"
   },
   {
+    "name": "stream-codec-selector",
+    "description": "Choose preferred video and audio codecs and a fallback video codec for streams",
+    "version": "1.1.2",
+    "author": "xx8008",
+    "platform": [
+      "desktop"
+    ],
+    "tags": [
+      "voice",
+      "media"
+    ],
+    "format": "wasm",
+    "sha256": "b7f254f1b4363b9f277e21e92149f2aa6294267035b8eff3a21d4f4830780969"
+  },
+  {
     "name": "talk-in-reverse",
     "description": "Sends your messages backwards. Off until you turn it on.",
     "version": "0.1.2",
@@ -2513,6 +2854,18 @@
     ],
     "format": "js",
     "sha256": "cf749d4ec13e33b92603bee13c65cf5821f6bdb1656d5304adc34c7d417c0b39"
+  },
+  {
+    "name": "taptap",
+    "description": "Double-tap a message to reply, or your own to edit",
+    "version": "1.2.0",
+    "author": "mantikafasi",
+    "tags": [
+      "chat",
+      "shortcuts"
+    ],
+    "format": "wasm",
+    "sha256": "325155c9325ca4d3685618ac663e224a1f6607e40f0de3e09d1c60ab60fb2541"
   },
   {
     "name": "text-replace",
@@ -2729,28 +3082,15 @@
     "sha256": "5b607032050f127af40905265515ee6246562f95a271149fd71b0f9d09b1a9b0"
   },
   {
-    "name": "user-voice-show",
-    "description": "Marks people who are in a voice channel, in the member list and your DMs.",
-    "version": "0.1.0",
-    "author": "Nuckyz, LordElias",
-    "platform": "desktop",
-    "warning": "Experimental, not tested on live Discord yet.",
-    "original_authors": [
-      {
-        "name": "Nuckyz",
-        "id": "235834946571337729"
-      },
-      {
-        "name": "LordElias",
-        "id": "319460781567639554"
-      }
-    ],
+    "name": "valid-user",
+    "description": "Fixes mentions of people Phoenix hasn't loaded showing up as @unknown-user",
+    "version": "1.1.1",
+    "author": "yuax",
     "tags": [
-      "voice",
-      "friends"
+      "chat"
     ],
-    "format": "js",
-    "sha256": "9f8d7fee45830b5ab31949114a992f27e6e151e03c252793b6a72616c51038c1"
+    "format": "wasm",
+    "sha256": "c98bfcb6883386ef483f4cf9705bf1a5165733d9f670ded9b54b6cb505cb75e6"
   },
   {
     "name": "view-icons",
@@ -2875,6 +3215,18 @@
     ],
     "format": "js",
     "sha256": "523483c53d58f930722e9fd59f59fdb7d680a8c4123efc487c4d20310a0f0ec5"
+  },
+  {
+    "name": "voice-indicator",
+    "description": "Shows a speaker icon next to the name of anyone in a voice channel you can see",
+    "version": "0.1.0",
+    "author": "Renan Giuliasse, amaanq",
+    "tags": [
+      "voice",
+      "friends"
+    ],
+    "format": "wasm",
+    "sha256": "3d7a4bb26f5fe63c13369cc777e9bec0444afd20943e0e7ee2dd806550707ed0"
   },
   {
     "name": "voice-join-messages",
