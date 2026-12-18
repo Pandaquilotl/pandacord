@@ -3,6 +3,7 @@
 //! function it imports keeps its exact type, so the interface may only grow.
 
 use std::{
+   collections::HashSet,
    mem::discriminant,
    path::Path,
 };
@@ -39,6 +40,7 @@ pub fn run(released: &Path, current: &Path) -> misstep::Result<()> {
       new: &new,
    };
    let mut broken = Vec::new();
+   let mut exported = HashSet::new();
    // Components import qualified names like `sunbird:plugin/host@0.1.0`.
    let (old_name, new_name) = (&old.packages[old_package].name, &new.packages[new_package].name);
    if old_name != new_name {
@@ -76,27 +78,15 @@ pub fn run(released: &Path, current: &Path) -> misstep::Result<()> {
          let export = new.name_world_key(key);
          if !exports.contains(&export) {
             broken.push(format!("world {world} has a new required export {export}"));
-         } else if matches!(key, WorldKey::Name(_))
-            && let Some(before) = old.worlds[old_id].exports.get(key)
+         } else if let WorldKey::Interface(id) = key {
+            exported.insert(*id);
+         } else if let Some(before) = old.worlds[old_id].exports.get(key)
             && pair.changed_world_function(before, after)
          {
             broken.push(format!("world {world} export {export} changed"));
          }
       }
    }
-   // A component must provide every function of an interface it exports, so
-   // those interfaces may not grow either.
-   let exported = new.packages[new_package]
-      .worlds
-      .values()
-      .flat_map(|&world| new.worlds[world].exports.keys())
-      .filter_map(|key| {
-         match key {
-            WorldKey::Interface(id) => new.interfaces[*id].name.clone(),
-            WorldKey::Name(_) => None,
-         }
-      })
-      .collect::<Vec<_>>();
    for (name, &old_id) in &old.packages[old_package].interfaces {
       let Some(&new_id) = new.packages[new_package].interfaces.get(name) else {
          broken.push(format!("interface {name} is gone"));
@@ -117,7 +107,8 @@ pub fn run(released: &Path, current: &Path) -> misstep::Result<()> {
             None => broken.push(format!("{name}.{item} is gone")),
          }
       }
-      if exported.contains(name) {
+      // Previously built components must still provide every required export.
+      if exported.contains(&new_id) {
          for item in after.functions.keys().filter(|item| !before.functions.contains_key(*item)) {
             broken.push(format!("{name}.{item} is new in an interface plugins export"));
          }
