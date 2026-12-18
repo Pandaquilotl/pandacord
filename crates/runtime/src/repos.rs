@@ -49,7 +49,8 @@ const SOURCES_FILE: &str = "plugin-sources.json";
 const OFFERED_FILE: &str = "repos-offered.json";
 
 /// Repositories every install starts with, added once each. The user can
-/// remove them like any other.
+/// remove them like any other. The plugins moved to Pandaquilotl, but installs
+/// keep this address in their list and sources, and GitHub redirects it.
 const DEFAULTS: [&str; 1] =
    ["https://github.com/xBandaku/pandacord-plugins/releases/latest/download/external.json"];
 
