@@ -5,66 +5,130 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pandacord: plugins and themes for Discord Phoenix</title>
 <meta name="description" content="Pandacord adds plugins and themes to Discord Phoenix, Discord's native Windows app. Free and open source.">
+<meta name="color-scheme" content="light dark">
 <link rel="icon" href="panda.svg" type="image/svg+xml">
-<link rel="preload" href="fonts/dela-gothic-one.woff2" as="font" type="font/woff2" crossorigin>
+<script>
+  // Set the theme before the page draws, so it never flashes the other one.
+  try { const saved = localStorage.getItem("theme"); if (saved) document.documentElement.dataset.theme = saved; } catch {}
+</script>
+<link rel="preload" href="fonts/albert-sans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<svg width="0" height="0" aria-hidden="true" style="position:absolute">
+  <defs>
+    <pattern id="stalks" width="240" height="320" patternUnits="userSpaceOnUse">
+      <g class="stalk"><rect x="18" y="0" width="34" height="320" rx="6"/><rect x="104" y="0" width="22" height="320" rx="5"/><rect x="168" y="0" width="46" height="320" rx="7"/></g>
+      <g class="node"><rect x="14" y="92" width="42" height="7" rx="3.500"/><rect x="14" y="250" width="42" height="7" rx="3.500"/><rect x="101" y="40" width="28" height="6" rx="3"/><rect x="101" y="196" width="28" height="6" rx="3"/><rect x="163" y="140" width="56" height="8" rx="4"/><rect x="163" y="298" width="56" height="8" rx="4"/></g>
+    </pattern>
+  </defs>
+</svg>
+
 <header class="top">
-  <a class="mark" href="#top"><img src="panda.svg" alt="" width="40" height="40">Pandacord</a>
-  <nav><a href="#plugins">Plugins</a><a href="#install">Install</a><a href="https://github.com/Pandaquilotl/pandacord">GitHub</a></nav>
+  <div class="bar">
+    <a class="mark" href="#top"><img src="panda.svg" alt="" width="32" height="32">Pandacord</a>
+    <nav aria-label="Sections"><a href="#plugins">Plugins</a><a href="#install">Install</a><a href="https://github.com/Pandaquilotl">GitHub</a></nav>
+    <button class="theme" id="theme" type="button" aria-label="Use the dark theme">
+      <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.500"/><path d="M12 2v2.500M12 19.500V22M2 12h2.500M19.500 12H22M4.900 4.900l1.800 1.800M17.300 17.300l1.800 1.800M4.900 19.100l1.800-1.800M17.300 6.700l1.800-1.800"/></svg>
+      <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.500A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500Z"/></svg>
+    </button>
+    <a class="button small-button" href="#install">Download</a>
+  </div>
 </header>
 
 <main id="top">
 <section class="hero">
-  <div class="pitch">
-    <h1>Plugins and themes for the new Discord</h1>
-    <p>Pandacord adds them to Discord Phoenix, Discord's native Windows app. It's free and open source.</p>
-    <a class="download" href="https://pandaquilotl.github.io/pandacord-runtime/plugins/pandacord-windows-x86_64.exe" download>Download for Windows</a>
-    <p class="small">A 1 MB launcher that downloads the rest. <a href="#before">Read this before you install</a>.</p>
+  <h1>Plugins and themes for the new Discord</h1>
+  <p class="lede">Pandacord adds them to Discord Phoenix, Discord's native Windows app. It's free and open source.</p>
+  <a class="button" href="https://pandaquilotl.github.io/pandacord-runtime/plugins/pandacord-windows-x86_64.exe" download>
+    <svg class="windows" viewBox="0 0 16 16" aria-hidden="true"><path d="M0 2.300 6.500 1.400v6.200H0zM7.300 1.300 16 0v7.600H7.300zM0 8.400h6.500v6.200L0 13.700zM7.300 8.400H16V16l-8.700-1.200z"/></svg>
+    Download for Windows
+  </a>
+  <p class="note">A 1 MB launcher for 64-bit Windows. <a href="#before">Read this before you install</a>.</p>
+  <figure class="stage shot">
+    <svg class="bamboo" aria-hidden="true"><rect width="100%" height="100%" fill="url(#stalks)"/></svg>
+    <img src="themes.png" width="720" height="580" alt="The Themes page in Discord's settings, with three installed themes and buttons to browse or add more">
+  </figure>
+</section>
+
+<section class="features" aria-labelledby="features-title">
+  <h2 id="features-title">What you get</h2>
+
+  <div class="row">
+    <div class="card">
+      <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v3a2 2 0 1 0 4 0h2v6h-3a2 2 0 1 0 0 4h3v5h-6v-3a2 2 0 1 0-4 0v3H3v-6h3a2 2 0 1 0 0-4H3V3h6Z"/></svg><span><span class="total">157</span> plugins, one switch each</span></h3>
+      <p>Most are rewritten from Vencord and Equicord plugins. Install them from the Plugin Catalog in Discord's settings, and turn each one on or off there.</p>
+      <a class="ghost" href="#plugins">Browse the plugins</a>
+    </div>
+    <div class="stage demo">
+      <svg class="bamboo" aria-hidden="true"><rect width="100%" height="100%" fill="url(#stalks)"/></svg>
+      <svg class="panda" viewBox="0 0 400 250" aria-hidden="true">
+        <circle cx="92" cy="72" r="54" class="ink"/><circle cx="308" cy="72" r="54" class="ink"/>
+        <ellipse cx="200" cy="196" rx="168" ry="158" fill="#fff"/>
+        <ellipse cx="130" cy="168" rx="39" ry="50" transform="rotate(28 130 168)" class="ink"/>
+        <ellipse cx="270" cy="168" rx="39" ry="50" transform="rotate(-28 270 168)" class="ink"/>
+        <g id="eyes"><circle cx="138" cy="164" r="14" fill="#fff"/><circle cx="262" cy="164" r="14" fill="#fff"/></g>
+        <ellipse cx="200" cy="220" rx="22" ry="14" class="ink"/>
+      </svg>
+      <div class="chat">
+        <label for="say">Type a message</label>
+        <textarea id="say" rows="3" spellcheck="false">i dont get it, whats this? https://youtu.be/dQw4w9WgXcQ?si=tracksyou</textarea>
+        <fieldset id="switches"><legend>Switch plugins on</legend></fieldset>
+        <p class="label" id="sent-label">What gets sent</p>
+        <output id="sent" for="say" aria-labelledby="sent-label"></output>
+      </div>
+      <p class="caption">These are the real plugins, running on this page. Nothing you type leaves it.</p>
+    </div>
   </div>
 
-  <div class="stage">
-    <svg class="panda" viewBox="0 0 400 250" aria-hidden="true">
-      <circle cx="92" cy="72" r="54" class="ink"/><circle cx="308" cy="72" r="54" class="ink"/>
-      <ellipse cx="200" cy="196" rx="168" ry="158" fill="#fff"/>
-      <ellipse cx="130" cy="168" rx="39" ry="50" transform="rotate(28 130 168)" class="ink"/>
-      <ellipse cx="270" cy="168" rx="39" ry="50" transform="rotate(-28 270 168)" class="ink"/>
-      <g id="eyes"><circle cx="138" cy="164" r="14" fill="#fff"/><circle cx="262" cy="164" r="14" fill="#fff"/></g>
-      <ellipse cx="200" cy="220" rx="22" ry="14" class="ink"/>
-    </svg>
-    <div class="chat">
-      <i class="paw left"></i><i class="paw right"></i>
-      <label for="say">Type a message</label>
-      <textarea id="say" rows="3" spellcheck="false">i dont get it, whats this? https://youtu.be/dQw4w9WgXcQ?si=tracksyou</textarea>
-      <fieldset id="switches"><legend>Switch plugins on</legend></fieldset>
-      <p class="label" id="sent-label">What gets sent</p>
-      <output id="sent" for="say" aria-labelledby="sent-label"></output>
+  <div class="row flip">
+    <div class="card">
+      <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9M12 7v5l3 2M16 3h5v5"/></svg><span>Checked against every Discord update</span></h3>
+      <p>Discord ships new builds every few days. Each morning an automated check looks for everything Pandacord hooks into in the newest stable, PTB and canary builds, so a break shows up the day it ships.</p>
+      <a class="ghost" href="https://github.com/Pandaquilotl/pandacord">View the app's code</a>
     </div>
-    <p class="small">These are the real plugins, running on this page. Nothing you type leaves it.</p>
+    <div class="log">
+      <p class="label">Latest plugin changes</p>
+      <ol id="changes"><li class="empty">Loading the latest changes from GitHub.</li></ol>
+    </div>
+  </div>
+
+  <div class="row">
+    <div class="card">
+      <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></svg><span>Write your own</span></h3>
+      <p>A plugin is one JavaScript or WebAssembly file. Edit it from its page in Discord's settings, then reload it without restarting Discord.</p>
+      <a class="ghost" href="https://github.com/Pandaquilotl/pandacord-plugins">See how plugins are made</a>
+    </div>
+    <figure class="code">
+      <figcaption>talk-in-reverse.js, shortened</figcaption>
+<pre><code><span class="k">const</span> settings = phoenix.settings.define({
+  words: {
+    type: <span class="s">"switch"</span>,
+    title: <span class="s">"Reverse the order of the words"</span>,
+    default: <span class="k">false</span>,
+  },
+});
+
+phoenix.messages.onSend((text) =&gt;
+  settings.words
+    ? text.split(<span class="s">/(\s+)/</span>).reverse().join(<span class="s">""</span>)
+    : Array.from(text).reverse().join(<span class="s">""</span>),
+);</code></pre>
+    </figure>
   </div>
 </section>
 
 <section id="plugins" class="plugins">
-  <h2><span id="total">127</span> plugins to pick from</h2>
-  <p class="lede">Most are rewritten from Vencord and Equicord plugins. Turn each one on or off in Discord's settings, or write your own in JavaScript or WebAssembly.</p>
+  <h2>Find a plugin</h2>
+  <p class="lede">All <span class="total">157</span> are in the Plugin Catalog. Ones marked experimental haven't been tested on live Discord yet.</p>
   <div class="find">
-    <label for="search">Find a plugin</label>
+    <label class="visually-hidden" for="search">Find a plugin</label>
     <input id="search" type="search" placeholder="Try translate, voice or emoji" autocomplete="off">
     <p id="count" aria-live="polite"></p>
   </div>
   <ul id="list"></ul>
-  <button id="more" type="button" hidden></button>
+  <button id="more" class="ghost" type="button" hidden></button>
   <noscript><p>See the <a href="https://github.com/Pandaquilotl/pandacord-plugins">plugin list on GitHub</a>.</p></noscript>
-</section>
-
-<section class="looks">
-  <div>
-    <h2>It lives in Discord's own settings</h2>
-    <p>Pandacord adds its pages to the settings you already use. Install a plugin from the catalog, or pick a theme from the theme browser, without leaving Discord.</p>
-    <p>If a plugin ever crashes Discord, restart without plugins from the same place. Your choices are kept.</p>
-  </div>
-  <figure><img src="themes.png" width="720" height="580" loading="lazy" alt="The Themes page in Discord's settings, with three installed themes and buttons to browse or add more"></figure>
 </section>
 
 <section id="install" class="install">
@@ -74,22 +138,27 @@
     <li><h3>Let it get Discord Phoenix</h3><p>If you don't have it, Pandacord offers to install it. Your normal Discord stays where it is.</p></li>
     <li><h3>Start Pandacord from the Start menu</h3><p>Open Discord's settings and scroll to Pandacord Settings. Your first plugins are in the Plugin Catalog.</p></li>
   </ol>
-  <p>You need a 64-bit Windows PC. There's no Mac, Linux or phone version yet.</p>
+  <div id="before" class="before">
+    <h3>Before you install</h3>
+    <ul>
+      <li><strong>Discord doesn't allow modified clients.</strong> Using one could get your account limited or banned. Use a spare account if losing yours would hurt.</li>
+      <li><strong>Many plugins are experimental.</strong> The list above shows which ones haven't been tested on live Discord yet.</li>
+      <li><strong>Plugins run inside your Discord.</strong> Only add other people's plugins if you trust who made them.</li>
+    </ul>
+    <p>You need a 64-bit Windows PC. There's no Mac, Linux or phone version yet. If a plugin ever crashes Discord, restart without plugins from Pandacord Settings. Your choices are kept.</p>
+  </div>
 </section>
 
-<section id="before" class="before">
-  <h2>Before you install</h2>
-  <ul>
-    <li><strong>Discord doesn't allow modified clients.</strong> Using one could get your account limited or banned. Use a spare account if losing yours would hurt.</li>
-    <li><strong>Many plugins are experimental.</strong> The list above shows which ones haven't been tested on live Discord yet.</li>
-    <li><strong>Plugins run inside your Discord.</strong> Only add other people's plugins if you trust who made them.</li>
-  </ul>
+<section class="links" aria-label="Get involved">
+  <div><h3>Something broken?</h3><p>Tell us what happened and which plugins you had on.</p><a class="ghost" href="https://github.com/Pandaquilotl/pandacord/issues">Report a problem</a></div>
+  <div><h3>Have a plugin idea?</h3><p>Plugins live in their own repository. Send one as a pull request, or ask for one in an issue.</p><a class="ghost" href="https://github.com/Pandaquilotl/pandacord-plugins">Open the plugin repository</a></div>
+  <div><h3>Want to see how it works?</h3><p>The launcher, the plugin runtime and the theme browser are all open source.</p><a class="ghost" href="https://github.com/Pandaquilotl/pandacord">Open the app repository</a></div>
 </section>
 </main>
 
 <footer>
   <p>Pandacord isn't made or endorsed by Discord. It's a modified version of <a href="https://github.com/sunbird-tools/sunbird">Sunbird</a>, under the <a href="https://github.com/Pandaquilotl/pandacord/blob/main/LICENSE">EUPL 1.2</a>, and isn't endorsed by its authors.</p>
-  <p><a href="https://github.com/Pandaquilotl/pandacord">App source</a> <a href="https://github.com/Pandaquilotl/pandacord-plugins">Plugin source</a> <a href="https://github.com/Pandaquilotl/pandacord/issues">Report a problem</a></p>
+  <p>Made by <a href="https://github.com/Pandaquilotl">Pandaquilotl</a></p>
 </footer>
 <script src="site.js"></script>
 </body>
