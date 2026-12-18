@@ -129,8 +129,11 @@ fn pack(plugins: &[PathBuf], out: &Path, build: Build) -> misstep::Result<Vec<Pa
       }
    }
    let workspace = workspace.context("no plugins")?;
-   let mut target =
-      env::var_os("CARGO_TARGET_DIR").map_or_else(|| workspace.join("target"), PathBuf::from);
+   // Cargo runs in the plugins workspace, while wasm-opt runs here.
+   let mut target = match env::var_os("CARGO_TARGET_DIR") {
+      Some(dir) => std::path::absolute(dir).context("resolving CARGO_TARGET_DIR")?,
+      None => workspace.join("target"),
+   };
    // Plain `cargo` so rustup reads plugins/rust-toolchain.toml. `cargo run`
    // hands its own toolchain down through `CARGO` and `RUSTUP_TOOLCHAIN`.
    let mut cargo = Command::new("cargo");
