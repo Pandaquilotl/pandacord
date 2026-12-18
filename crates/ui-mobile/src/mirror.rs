@@ -74,7 +74,9 @@ impl Mirror {
                for kid in ids {
                   self.parent.insert(*kid, *id);
                }
-               self.kids.insert(*id, ids.clone());
+               if let Some(old) = self.kids.insert(*id, ids.clone()) {
+                  self.detach_removed(*id, &old, ids);
+               }
             },
             Op::ChildEdits { id, edits } => {
                let old = self.kids.remove(id).unwrap_or_default();
@@ -82,6 +84,7 @@ impl Mirror {
                for kid in edits.iter().flat_map(|edit| &edit.ins) {
                   self.parent.insert(*kid, *id);
                }
+               self.detach_removed(*id, &old, &new);
                self.kids.insert(*id, new);
             },
             Op::Delete { ids } => {
@@ -98,6 +101,15 @@ impl Mirror {
          }
       }
       (created, deleted)
+   }
+
+   fn detach_removed(&mut self, id: i32, old: &[i32], new: &[i32]) {
+      let retained: HashSet<_> = new.iter().copied().collect();
+      for kid in old {
+         if !retained.contains(kid) && self.parent.get(kid) == Some(&id) {
+            self.parent.remove(kid);
+         }
+      }
    }
 
    fn create(&mut self, id: i32, kind: &ViewKind, props: &Props, capture: bool) {
@@ -495,6 +507,38 @@ mod tests {
       mirror.apply(&[Op::Delete { ids: vec![2] }], true);
       assert!(!mirror.exists(2));
       assert_eq!(mirror.composer(), None);
+   }
+
+   #[test]
+   fn clears_parents_when_children_are_removed() {
+      for removal in [
+         Op::Children { id: 1, ids: vec![3] },
+         Op::ChildEdits {
+            id: 1,
+            edits: vec![ChildEdit { keep: 0, del: 1, ins: vec![] }],
+         },
+      ] {
+         let mut mirror = Mirror::default();
+         mirror.apply(&[Op::Children { id: 1, ids: vec![2, 3] }], false);
+         mirror.apply(&[removal], false);
+         assert_eq!(mirror.kids(1), &[3]);
+         assert_eq!(mirror.parent(2), None);
+         assert_eq!(mirror.parent(3), Some(1));
+      }
+   }
+
+   #[test]
+   fn retains_a_childs_new_parent_when_the_old_parent_detaches_it() {
+      let mut mirror = Mirror::default();
+      mirror.apply(
+         &[
+            Op::Children { id: 1, ids: vec![2] },
+            Op::Children { id: 3, ids: vec![2] },
+            Op::Children { id: 1, ids: vec![] },
+         ],
+         false,
+      );
+      assert_eq!(mirror.parent(2), Some(3));
    }
 
    #[test]
