@@ -261,7 +261,7 @@ fn color_args(text: &str) -> Option<Vec<(f32, &str)>> {
    }
    let inner = &text[open + 1..close];
    let args = inner
-      .split([' ', ',', '/', '\t'])
+      .split([' ', '\t', '\n', '\r', '\x0c', ',', '/'])
       .filter(|t| !t.is_empty())
       .map(parse_number)
       .collect::<Option<Vec<_>>>()?;
@@ -388,4 +388,21 @@ pub fn parse_css_color(raw: &str) -> Option<Color> {
       return Some(Color::from_hsla(hsla));
    }
    None
+}
+
+#[cfg(test)]
+mod tests {
+   use super::{Color, parse_css_color};
+
+   #[test]
+   fn parses_multiline_css_colors() {
+      assert_eq!(
+         parse_css_color("rgb(\n255,\r\n0,\t128\n)"),
+         Some(Color::rgb(255, 0, 128))
+      );
+      assert_eq!(
+         parse_css_color("hsl(120deg\n100%\x0c50% /\r\n50%)"),
+         Some(Color::rgba(0, 255, 0, 128))
+      );
+   }
 }
