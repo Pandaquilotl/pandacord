@@ -45,8 +45,9 @@ const NAME_STYLE: u64 = 19;
 /// How many steps before a call its arguments are set.
 const NEAR: usize = 12;
 /// How far from formatting `member-{}-{}` a row loads the id, which 101557
-/// hashes into the element id first.
-const ID_REACH: usize = 32;
+/// hashes into the element id first. 101652 formats it in the row itself,
+/// past two copies of that hashing, 68 steps on.
+const ID_REACH: usize = 96;
 const CALL_REACH: usize = 40;
 const CHILD_REACH: usize = 400;
 const ENV_REACH: isize = 0x80;
@@ -163,7 +164,7 @@ pub fn member_row(ix: &Index<'_>) -> Found<MemberRow> {
    crate::locate::one_decoded("member row", loaders(ix, &anchors), |func| {
       member_row_in(ix, func, &anchors, env_arg, id_arg)
    })
-   .or_else(|err| name_builder(ix, &anchors).map_err(|_| err))
+   .or_else(|err| name_builder(ix, &anchors).map_err(|other| format!("{err}, and {other}")))
 }
 
 /// Locates [`MemberName::Builder`]: each row loads its user id from a frame
@@ -205,7 +206,7 @@ fn name_builder(ix: &Index<'_>, anchors: &[usize]) -> Found<MemberRow> {
       .collect::<Vec<_>>();
    let &[(_, builder)] = &leaders[..] else {
       return Err(format!(
-         "member name builder matched {} times",
+         "member name builder matched {} times: {leaders:x?}",
          leaders.len()
       ));
    };

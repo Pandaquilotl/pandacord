@@ -30,6 +30,10 @@ pub const LIST: &[u8] = b"rail-list";
 /// The key Discord kept the open folders under before `guilds_bar`'s, which
 /// only the reader that moves them over still names.
 const OPEN_FOLDERS: &[u8] = b"tui.rail.open_folders";
+/// Where the folder setter and its toggle are written. From build 101652 the
+/// [`OPEN_FOLDERS`] reader is gone, and the save both call and the open
+/// folders' copy are the functions that panic there.
+const FOLDER_SOURCE: &str = "guild_folder_analytics.rs";
 /// The list state's source, whose `RefCell` borrow panics `remeasure` names.
 const LIST_SOURCE: &str = "virtual_list/state.rs";
 /// The places that draw an entry, all in the server list's own code with its
@@ -170,43 +174,16 @@ pub fn list(ix: &Index<'_>) -> Found<List> {
 
 /// The server list's open folders.
 ///
-/// The loader of [`OPEN_FOLDERS`] reads the setting for three callers: the
-/// toggle a press on a folder runs, the setter, which is the toggle without
-/// its analytics call, and a copy for the one function that fills `Rail`'s set.
+/// Three functions read the setting: the toggle a press on a folder runs, the
+/// setter, which is the toggle without its analytics call, and a copy for the
+/// one function that fills `Rail`'s set.
 pub fn folders(ix: &Index<'_>) -> Found<Folders> {
-   let reader = loader(ix, OPEN_FOLDERS)?;
-   let callers = ix
-      .func(reader)?
-      .callers()
-      .iter()
-      .map(|func| {
-         let mut calls = func.calls();
-         calls.sort_unstable();
-         calls.dedup();
-         (func.start, calls)
-      })
-      .collect::<Vec<_>>();
-   if callers.len() != 3 {
-      return Err(format!(
-         "the open folders are read by {} functions, not 3",
-         callers.len()
-      ));
-   }
-   let mut pairs = Vec::new();
-   for (set, calls) in &callers {
-      for (toggle, more) in &callers {
-         if more.len() == calls.len() + 1 && calls.iter().all(|call| more.contains(call)) {
-            pairs.push((*set, *toggle));
-         }
-      }
-   }
-   let (set, toggle) = one("the folder setter and toggle", &pairs)?;
-   let copies = callers
-      .iter()
-      .map(|&(func, _)| func)
-      .filter(|&func| func != set && func != toggle)
-      .collect::<Vec<_>>();
-   let copy = one("the open folders' copy", &copies)?;
+   let (set, copy) = match loader(ix, OPEN_FOLDERS) {
+      Ok(reader) => read_by(ix, reader)?,
+      Err(err) => {
+         saved_by(ix).map_err(|inlined| format!("{err}, and {inlined}"))?
+      },
+   };
    let sync = ix
       .func(copy)?
       .callers()
@@ -251,6 +228,91 @@ pub fn folders(ix: &Index<'_>) -> Found<Folders> {
    })
 }
 
+/// The setter and the copy, among the three callers of the [`OPEN_FOLDERS`]
+/// `reader`.
+fn read_by(ix: &Index<'_>, reader: usize) -> Found<(usize, usize)> {
+   let callers = ix
+      .func(reader)?
+      .callers()
+      .iter()
+      .map(|func| (func.start, distinct_calls(func.calls())))
+      .collect::<Vec<_>>();
+   if callers.len() != 3 {
+      return Err(format!(
+         "the open folders are read by {} functions, not 3",
+         callers.len()
+      ));
+   }
+   let (set, toggle) = one("the folder setter and toggle", &setter_pairs(&callers))?;
+   let copies = callers
+      .iter()
+      .map(|&(func, _)| func)
+      .filter(|&func| func != set && func != toggle)
+      .collect::<Vec<_>>();
+   Ok((set, one("the open folders' copy", &copies)?))
+}
+
+/// The setter and the copy on builds that read the setting inline. The copy
+/// is the function in [`FOLDER_SOURCE`] whose one caller, the sync, calls it
+/// third, after the store's getters. The setter and the toggle both call one
+/// save there, and whatever calls either one then syncs the list.
+fn saved_by(ix: &Index<'_>) -> Found<(usize, usize)> {
+   let funcs = ix.source(FOLDER_SOURCE);
+   let copies = funcs
+      .iter()
+      .filter_map(|func| {
+         let caller = func.callers().one("").ok()?;
+         let third = caller.calls_at().get(2).map(|&(_, callee)| callee);
+         (third == Some(func.start)).then_some((func.start, caller.start))
+      })
+      .collect::<Vec<_>>();
+   let (copy, sync) = one("the open folders' copy", &copies)?;
+   let syncs = |func: usize| {
+      ix.func(func).is_ok_and(|func| {
+         let callers = func.callers();
+         callers.len() > 0 && callers.iter().all(|caller| caller.calls().contains(&sync))
+      })
+   };
+   let mut pairs = Vec::new();
+   for save in funcs.iter() {
+      let callers = save
+         .callers()
+         .iter()
+         .map(|func| (func.start, distinct_calls(func.calls())))
+         .collect::<Vec<_>>();
+      if callers.len() == 2 {
+         pairs.extend(
+            setter_pairs(&callers)
+               .into_iter()
+               .filter(|&(set, toggle)| syncs(set) && syncs(toggle)),
+         );
+      }
+   }
+   let (set, _) = one("the folder setter and toggle", &pairs)?;
+   Ok((set, copy))
+}
+
+/// `calls` sorted, each once.
+fn distinct_calls(mut calls: Vec<usize>) -> Vec<usize> {
+   calls.sort_unstable();
+   calls.dedup();
+   calls
+}
+
+/// The (setter, toggle) pairs among `funcs`: the toggle makes the setter's
+/// calls and one more, the analytics report.
+fn setter_pairs(funcs: &[(usize, Vec<usize>)]) -> Vec<(usize, usize)> {
+   let mut pairs = Vec::new();
+   for (set, calls) in funcs {
+      for (toggle, more) in funcs {
+         if more.len() == calls.len() + 1 && calls.iter().all(|call| more.contains(call)) {
+            pairs.push((*set, *toggle));
+         }
+      }
+   }
+   pairs
+}
+
 /// What draws a server or a folder of the server list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct FolderRow {
@@ -267,10 +329,15 @@ pub struct FolderRow {
    /// `NamedInteger`'s tag, an `ElementId`'s first byte.
    pub tag:     u8,
    /// `fn(out, window, cx, folder: &u64, &progress) -> out`, which tells the
-   /// folder's servers how far it is open.
+   /// folder's servers how far it is open. Build 101652 passes the view's id,
+   /// two `u32`s, before the window and drops `cx`.
    pub publish: usize,
+   /// Which of [`Self::publish`]'s arguments, `out` first, is the folder:
+   /// 3, or 4 from build 101652.
+   pub folder:  usize,
    /// `fn(window, cx, &[&settled, folder: &u64, &open])`, which tells them
-   /// whether it is done.
+   /// whether it is done. It takes what [`Self::publish`] does between `out`
+   /// and the folder, then the state, so the state is argument `folder - 1`.
    pub settle:  usize,
 }
 
@@ -332,32 +399,18 @@ pub fn folder_row(ix: &Index<'_>) -> Found<FolderRow> {
    if name != key * 2 {
       return Err(format!("a NamedInteger keeps its name at {name:#x}"));
    }
-   let named = steps[asked..]
+   // The name before the slide. Build 101652 names another element first, so
+   // the first name followed by the three calls counts.
+   let (slide, publish, folder, settle) = steps[asked..]
       .iter()
-      .position(|step| {
+      .enumerate()
+      .filter(|(_, step)| {
          matches!(step.op, Op::Store { value: Value::Imm(value), size: 1, .. } if value == u64::from(tag))
       })
-      .ok_or_else(|| format!("{draw:#x} names nothing after a folder"))?;
-   // The three calls from there, the last two each handed the folder's slot.
-   let mut calls = Vec::new();
-   let mut given = None;
-   for step in &steps[asked + named..] {
-      match step.op {
-         Op::Offset { reg, base, offset } if (base, offset) == slot => given = Some(reg),
-         Op::Call(callee) => {
-            calls.push((callee, given.take()));
-            if calls.len() == 3 {
-               break;
-            }
-         },
-         _ => {},
-      }
-   }
-   let &[(slide, None), (publish, Some(by)), (settle, Some(_))] = calls.as_slice() else {
-      return Err(format!("{draw:#x} publishes no folder: {calls:x?}"));
-   };
-   if Some(by) != ix.isa.arg(3) {
-      return Err(format!("{publish:#x} takes the folder in another argument"));
+      .find_map(|(at, _)| folder_calls(ix, &steps[asked + at..], slot))
+      .ok_or_else(|| format!("{draw:#x} publishes no folder"))?;
+   if !(2..=5).contains(&folder) {
+      return Err(format!("{publish:#x} takes the folder as argument {folder}"));
    }
    for func in [slide, publish, settle] {
       let caller = ix
@@ -379,8 +432,66 @@ pub fn folder_row(ix: &Index<'_>) -> Found<FolderRow> {
       key,
       tag,
       publish,
+      folder,
       settle,
    })
+}
+
+/// The slide, the publish, which of its arguments is the folder, and the
+/// settle: the first three calls in `steps` to functions only one caller
+/// calls, the last two each handed the folder's `slot`. Shared helpers in
+/// between, like the window's getter build 101652 calls, do not count.
+fn folder_calls(
+   ix: &Index<'_>,
+   steps: &[Step],
+   slot: (Reg, isize),
+) -> Option<(usize, usize, usize, usize)> {
+   let sp = ix.isa.sp();
+   // What a call pushes over the caller's stack arguments.
+   let pushed = match ix.isa {
+      Isa::X86_64 { .. } => isize::try_from(ix.image.pointer_width).ok()?,
+      Isa::Aarch64 | Isa::Thumb2 => 0,
+   };
+   let mut calls = Vec::new();
+   let mut given = None;
+   let mut stacked = None;
+   for step in steps {
+      match step.op {
+         Op::Offset { reg, base, offset } if (base, offset) == slot => {
+            given = Some(reg);
+            stacked = None;
+         },
+         Op::Store {
+            value: Value::Reg(value),
+            base,
+            offset,
+            ..
+         } if Some(value) == given && base == sp => {
+            stacked = crate::locate::stack_arg(ix, offset + pushed);
+         },
+         Op::Call(callee) => {
+            if ix.func(callee).is_ok_and(|func| func.callers().len() > 1) {
+               continue;
+            }
+            let arg = given.take().map(|reg| {
+               stacked
+                  .take()
+                  .or_else(|| (0..8).find(|&n| ix.isa.arg(n) == Some(reg)))
+            });
+            calls.push((callee, arg));
+            if calls.len() == 3 {
+               break;
+            }
+         },
+         _ => {},
+      }
+   }
+   match *calls.as_slice() {
+      [(slide, None), (publish, Some(Some(folder))), (settle, Some(_))] => {
+         Some((slide, publish, folder, settle))
+      },
+      _ => None,
+   }
 }
 
 /// The distinct fields `func` takes the address of through `this`.
@@ -400,16 +511,14 @@ fn self_offsets(ix: &Index<'_>, func: usize, this: Option<Reg>) -> Found<Vec<isi
 }
 
 /// Where `Rail` keeps the server on screen: the tag and the id that `folder`,
-/// which draws a folder, loads from it before its first branch.
+/// which draws a folder, loads from it first.
 fn selected(ix: &Index<'_>, folder: usize) -> Found<isize> {
    let this = ix.isa.slot_arg(0).ok_or("no register for self")?;
    let steps = ix.func(folder)?.flat_steps();
-   let end = steps
-      .iter()
-      .position(|step| matches!(step.op, Op::Branch(_)))
-      .unwrap_or(steps.len());
+   // Build 101652 clones two `Arc`s first, past checks that branch, so the
+   // first two loads count wherever they come.
    let mut loads = Vec::new();
-   flow::follow(ix.isa, &steps[..end], this, |step, holds| {
+   flow::follow(ix.isa, &steps, this, |step, holds| {
       match step.op {
          Op::Load {
             base,
@@ -426,9 +535,9 @@ fn selected(ix: &Index<'_>, folder: usize) -> Found<isize> {
          _ => {},
       }
    });
-   match loads.as_slice() {
-      &[tag, id] if id == tag + 8 => Ok(tag),
-      _ => Err(format!("a folder first loads {loads:x?} from self")),
+   match loads.get(..2) {
+      Some(&[tag, id]) if id == tag + 8 => Ok(tag),
+      _ => Err(format!("a folder first loads {:x?} from self", &loads[..loads.len().min(2)])),
    }
 }
 

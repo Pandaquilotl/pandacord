@@ -1,10 +1,9 @@
 //! The codec list a voice connection advertises to Discord's voice server.
 //!
-//! `SelectProtocol` (op 1, in its `udp` and `webrtc` forms) and the codec update
-//! (op 14) turn their `codecs: Vec<Codec>` into a `serde_json::Value` through
-//! one function, `fn(out, &Vec<Codec>)`, the one their serializers call with
-//! the `codecs` key loaded. `Codec`'s derived `Serialize` passes each field's
-//! address, which gives its layout.
+//! `SelectProtocol` (op 1, in its `udp` and `webrtc` forms) and the codec update (op 14) turn their
+//! `codecs: Vec<Codec>` into a `serde_json::Value` through one function, `fn(out, &Vec<Codec>)`,
+//! the one their serializers call with the `codecs` key loaded, or from build 101652 written in
+//! place. `Codec`'s derived `Serialize` passes each field's address, which gives its layout.
 
 use std::collections::HashSet;
 
@@ -13,6 +12,7 @@ use crate::{
    index::{
       Index,
       Op,
+      Value,
    },
    locate::serde_layout,
 };
@@ -104,7 +104,11 @@ fn list_serializer(ix: &Index<'_>, codec: usize, size: usize) -> Found<usize> {
       .flat_map(|hit| ix.flat_loaders(hit..hit + 1))
       .map(|func| func.start)
       .collect::<HashSet<_>>();
-   let called_by_key = |func: usize| callers(ix, func).iter().any(|caller| keyed.contains(caller));
+   let called_by_key = |func: usize| {
+      callers(ix, func)
+         .iter()
+         .any(|&caller| keyed.contains(&caller) || writes_key(ix, caller))
+   };
    let mut seen = HashSet::from([codec]);
    let mut level = vec![codec];
    for _ in 0..=MOST_HOPS {
@@ -114,8 +118,20 @@ fn list_serializer(ix: &Index<'_>, codec: usize, size: usize) -> Found<usize> {
          .filter(|&func| called_by_key(func))
          .collect::<Vec<_>>();
       if !found.is_empty() {
-         let serialize = crate::one("codec list serializer", &found)?;
-         return reads_vec(ix, serialize, size).map(|()| serialize);
+         // Build 101652 has two at one distance, and only the list's steps
+         // through a `Vec` of them.
+         let lists = found
+            .iter()
+            .copied()
+            .filter(|&func| reads_vec(ix, func, size).is_ok())
+            .collect::<Vec<_>>();
+         if lists.is_empty() {
+            let serialize = crate::one("codec list serializer", &found)
+               .map_err(|err| format!("{err}, none stepping by {size:#x}: {found:x?}"))?;
+            return reads_vec(ix, serialize, size).map(|()| serialize);
+         }
+         return crate::one("codec list serializer", &lists)
+            .map_err(|err| format!("{err}: {lists:x?}"));
       }
       level = level
          .iter()
@@ -127,6 +143,38 @@ fn list_serializer(ix: &Index<'_>, codec: usize, size: usize) -> Found<usize> {
       "none of the {} functions loading the codecs key reach Codec's serializer {codec:#x}",
       keyed.len()
    ))
+}
+
+/// Whether `func` writes the `codecs` key's bytes itself, as build 101652's
+/// serializers do: four, then two more right after them.
+fn writes_key(ix: &Index<'_>, func: usize) -> bool {
+   const HEAD: u64 = u32::from_le_bytes(*b"code") as u64;
+   const TAIL: u64 = u16::from_le_bytes(*b"cs") as u64;
+   let Ok(func) = ix.func(func) else {
+      return false;
+   };
+   let steps = func.flat_steps();
+   let tails = steps
+      .iter()
+      .filter_map(|step| {
+         match step.op {
+            Op::Store {
+               value: Value::Imm(TAIL),
+               size: 2,
+               base,
+               offset,
+            } => Some((base, offset)),
+            _ => None,
+         }
+      })
+      .collect::<Vec<_>>();
+   steps.iter().any(|step| {
+      matches!(
+         step.op,
+         Op::Store { value: Value::Imm(HEAD), size: 4, base, offset }
+            if tails.contains(&(base, offset + 4))
+      )
+   })
 }
 
 /// The functions calling `func`, or loading a pointer to it: Linux builds
