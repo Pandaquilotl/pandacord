@@ -1,0 +1,17 @@
+name: assign
+# Assigns each new issue to the maintainer, so none goes unseen. The issue
+# number goes through the environment, never into the command itself.
+on:
+  issues:
+    types: [opened]
+permissions:
+  issues: write
+jobs:
+  assign:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: gh issue edit "$NUMBER" --repo "$GITHUB_REPOSITORY" --add-assignee xBandaku
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.issue.number }}
