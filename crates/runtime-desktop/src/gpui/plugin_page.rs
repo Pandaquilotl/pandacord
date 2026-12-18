@@ -7,6 +7,7 @@ use std::{
    sync::{
       Arc,
       Mutex,
+      OnceLock,
       PoisonError,
    },
 };
@@ -181,7 +182,7 @@ fn about(plugin: &phoenix_runtime::PluginInfo) -> String {
    about.join("\n")
 }
 
-/// Edit Code, then Reload while the plugin runs, or Remove while it is off.
+/// Edit Code, Reload while the plugin runs, and Uninstall.
 fn page_actions(plugin: &phoenix_runtime::PluginInfo) -> Vec<ModalButton> {
    let mut actions = Vec::new();
    // A wasm plugin has no JS source to edit.
@@ -203,26 +204,56 @@ fn page_actions(plugin: &phoenix_runtime::PluginInfo) -> Vec<ModalButton> {
          refresh(&owned);
       }));
    }
-   if !plugin.state.is_on() && plugin.installed {
+   if plugin.installed {
       let owned = plugin.name.clone();
       actions.push(ModalButton {
-         label:    "Remove".to_owned(),
+         label:    "Uninstall".to_owned(),
          danger:   true,
          primary:  false,
          on_press: Arc::new(move || {
-            // Removing a plugin does not touch the GPUI window or app context.
-            run(
-               Action::UninstallPlugin(owned.clone()),
-               ptr::null_mut(),
-               ptr::null_mut(),
-            );
             if let Some(id) = page_id(&owned) {
                crate::modal::close_page(id);
             }
+            confirm_uninstall(owned.clone());
          }),
       });
    }
    actions
+}
+
+/// Asks before deleting `name`, since its page offers Uninstall whether the
+/// plugin is on or off.
+fn confirm_uninstall(name: String) {
+   let page_id = Arc::new(OnceLock::<u64>::new());
+   let close_id = Arc::clone(&page_id);
+   let id = crate::modal::open_page(PageModalSpec {
+      title:    format!("Uninstall {name}?"),
+      sections: vec![
+         ModalSection::Text {
+            title: None,
+            text:  "The plugin stops and its file and settings are deleted. Install it again from \
+                    the Plugin Catalog to get it back."
+               .to_owned(),
+         },
+         ModalSection::Footer(vec![ModalButton {
+            label:    "Uninstall".to_owned(),
+            danger:   true,
+            primary:  false,
+            on_press: Arc::new(move || {
+               if let Some(&id) = close_id.get() {
+                  crate::modal::close_page(id);
+               }
+               // Uninstalling does not touch the GPUI window or app context.
+               run(
+                  Action::UninstallPlugin(name.clone()),
+                  ptr::null_mut(),
+                  ptr::null_mut(),
+               );
+            }),
+         }]),
+      ],
+   });
+   let _ = page_id.set(id);
 }
 
 /// One setting on a plugin's modal. Each change shows the page again.
