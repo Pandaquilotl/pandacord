@@ -1,8 +1,9 @@
 name: check
 # Runs every locator the runtime uses (`sigscan check`) against the tracker's
-# latest Android alpha each day, the channel Phoenix ships on, so a new build
-# that breaks one shows up here before users hit it. Patch sets check the
-# pinned builds in circus (the flake's locators-* checks).
+# latest Android alpha each day, the channel Phoenix ships on, and against the
+# newest desktop build of each of Discord's channels, so a new build that
+# breaks one shows up here before users hit it or the pins move to it. Patch
+# sets check the pinned builds in circus (the flake's locators-* checks).
 on:
   schedule:
     - cron: '17 6 * * *'
@@ -41,5 +42,51 @@ jobs:
             unzip -p split.apk "lib/${abi/_/-}/libapp.so" > "$abi.so" ||
               unzip -p split.apk "lib/${abi/_/-}/liblibdiscord_wasm_host.so" > "$abi.so"
             check "$alpha $abi" "$abi.so"
+          done
+          exit $missed
+  desktop:
+    # web/discord.json only moves when someone moves it, so without this a new
+    # desktop build is first checked when the pin is about to move to it.
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # A miss on stable needs fixing before the pins can move; ptb and canary
+    # warn of what comes next, so their misses show without failing the run.
+    continue-on-error: ${{ matrix.channel != 'stable' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [stable, ptb, canary]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo build --locked --profile dev-fast -p sigscan
+      - name: sigscan check
+        env:
+          CHANNEL: ${{ matrix.channel }}
+          MANIFEST: https://discord.com/api/updates/distributions/phoenix/manifests/latest
+        run: |
+          missed=0
+          # Each platform's distros key, then the updater's name for it.
+          for target in "windows-x86_64 win x64" "linux-x86_64 linux x64" "macos-aarch64 osx arm64"; do
+            set -- $target
+            pins="$RUNNER_TEMP/$1.json"
+            # The updater gives no size, which check-discord.sh compares, so it
+            # comes from the download's headers. The SHA-256 is the updater's.
+            if ! full=$(curl -fsS --proto =https --retry 3 "$MANIFEST?channel=$CHANNEL&platform=$2&arch=$3" | jq -ce .full) ||
+              ! url=$(printf '%s' "$full" | jq -re .url) ||
+              ! size=$(curl -fsSIL --proto =https --retry 3 "$url" | tr -d '\r' | awk 'tolower($1) == "content-length:" { n = $2 } END { if (n == "") exit 1; print n }') ||
+              ! jq -n --arg key "$1" --argjson full "$full" --argjson size "$size" \
+                '{distros: {($key): {version: ($full.host_version | map(tostring) | join(".")), url: $full.url, sha256: $full.package_sha256, size: $size}}}' >"$pins"; then
+              echo "::error::$CHANNEL $1: Discord's updater did not describe its newest build"
+              missed=1
+              continue
+            fi
+            DISCORD_PINS="$pins" sh scripts/check-discord.sh "$1" target/dev-fast/sigscan "$RUNNER_TEMP/distro" || missed=1
+            rm -rf "$RUNNER_TEMP/distro"
           done
           exit $missed
