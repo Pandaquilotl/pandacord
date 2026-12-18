@@ -482,8 +482,11 @@ fn walk<'a>(
    match frame {
       [BATCH, ..] => {
          let header = u32_at(frame, 12).ok_or(DecodeError::Underflow { at: offset })?;
-         let mut pos = HEADER.saturating_add(header);
-         while pos.saturating_add(4) <= len {
+         let mut pos = HEADER
+            .checked_add(header)
+            .filter(|&pos| pos <= len)
+            .ok_or(DecodeError::Underflow { at: offset + HEADER })?;
+         while pos < len {
             let inner = u32_at(frame, pos).ok_or(DecodeError::Underflow { at: offset + pos })?;
             let start = pos + 4;
             let stop = start
@@ -605,4 +608,36 @@ pub fn edit_frames(bytes: &[u8], edits: &[(usize, Option<Vec<u8>>)]) -> Vec<u8> 
       pos = stop;
    }
    out
+}
+
+#[cfg(test)]
+mod tests {
+   use super::*;
+
+   #[test]
+   fn rejects_incomplete_dispatch_batches() {
+      let mut short_header = encode_batch(&[]);
+      short_header[12..16].copy_from_slice(&1_u32.to_le_bytes());
+      assert!(matches!(
+         decode_dispatch(&short_header),
+         Err(DecodeError::Underflow { at: HEADER })
+      ));
+   }
+
+   #[test]
+   fn rejects_partial_dispatch_frame_lengths() {
+      let mut trailing_bytes = encode_batch(&[vec![0xff]]);
+      let end = trailing_bytes.len();
+      assert_eq!(decode_dispatch(&trailing_bytes).unwrap().len(), 1);
+      for count in 1..4 {
+         trailing_bytes.push(0);
+         assert!(
+            matches!(
+               decode_dispatch(&trailing_bytes),
+               Err(DecodeError::Underflow { at }) if at == end
+            ),
+            "accepted {count} trailing bytes"
+         );
+      }
+   }
 }
