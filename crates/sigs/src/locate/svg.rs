@@ -177,7 +177,8 @@ fn draws<'ix>(ix: &'ix Index<'ix>) -> Found<Vec<(Func<'ix>, usize)>> {
 /// It ends at the bundle holding `BUNDLED_SVG`. The bundle sorts records
 /// `{path ptr, path len, index}`; its descriptor points at their start, and the
 /// loader loads the descriptor. ELF images also hold the descriptor's address
-/// as relocation addends, which no code loads.
+/// as relocation addends, which no code loads. Paths are any printable ASCII,
+/// since 2.0.101989 has `conjure:home` ones.
 pub fn asset_load(ix: &Index<'_>) -> Found<usize> {
    let image = ix.image;
    let record = |slot: usize| {
@@ -187,10 +188,7 @@ pub fn asset_load(ix: &Index<'_>) -> Found<usize> {
       let path = image
          .read(ptr, len)
          .filter(|_| (3..=200).contains(&len) && index < 100_000)?;
-      path
-         .iter()
-         .all(|byte| byte.is_ascii_alphanumeric() || b"/._-".contains(byte))
-         .then_some(())
+      path.iter().all(u8::is_ascii_graphic).then_some(())
    };
    let mut slots = ix
       .text(BUNDLED_SVG)
