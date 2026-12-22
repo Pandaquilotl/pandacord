@@ -12,7 +12,7 @@ use std::{
 
 /// The folder of `plugin-pack` output to build in. Without it the library
 /// carries no plugins, which is enough for development.
-const PLUGINS: &str = "PANDACORD_PLUGINS";
+const PLUGINS: &str = "PANDACORD_CARRY";
 
 /// Writes the `(name, code)` slice `src/lib.rs` includes.
 fn carry_plugins() {
