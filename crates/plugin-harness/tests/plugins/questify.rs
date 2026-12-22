@@ -386,12 +386,16 @@ scenario!(accepts_a_quest_only_when_asked, |app| {
    let accept = page
       .buttons()
       .iter()
-      .position(|label| *label == "Accept")
-      .expect("the quest can be accepted");
+      .position(|label| *label == "Enroll")
+      .expect("the quest can be enrolled");
    page.press(accept);
 
-   assert_eq!(app.requests(), [enroll]);
-   assert!(!app.page().buttons().contains(&"Accept"));
+   let fetch = Api::Other {
+      method: Method::Get,
+      path:   "/quests/@me".to_owned(),
+   };
+   assert_eq!(app.requests(), [fetch, enroll]);
+   assert!(!app.page().buttons().contains(&"Enroll"));
 });
 
 scenario!(accepts_new_quests_itself_when_set_to, |app| {
@@ -508,4 +512,67 @@ scenario!(opens_the_page_as_it_was_left, |app| {
    // The page's default, which its link has no word for.
    sort("suggested");
    assert_eq!(open(), "discord://-/quest-home");
+});
+
+scenario!(opens_the_manager_from_the_header_button, |app| {
+   let both = [
+      full("1", "Go", ORBS, "PLAY_ON_DESKTOP", 2998),
+      full("2", "Chess", ORBS, "PLAY_ON_DESKTOP", 2999),
+   ];
+   listed(app, Read::Quests, &both);
+
+   assert_eq!(
+      app.button(MountSlot::HeaderActions).label(),
+      "Quest Manager (2)"
+   );
+   app.button(MountSlot::HeaderActions).press();
+
+   let page = app.page();
+   assert_eq!(page.title(), "Quest Manager");
+   assert!(page.texts().iter().any(|text| text.contains("Go")));
+   assert!(page.buttons().contains(&"Enroll"));
+   assert!(page.buttons().contains(&"Auto-Complete"));
+});
+
+scenario!(hides_claimed_quests_in_the_manager_until_asked, |app| {
+   let open = full("1", "Go", ORBS, "PLAY_ON_DESKTOP", 2999);
+   let mut claimed = full("2", "Chess", ORBS, "PLAY_ON_DESKTOP", 2999);
+   claimed["user_status"] = json!({ "claimed_at": DONE });
+   listed(app, Read::Quests, &[open, claimed]);
+
+   let _ = app.command("questify", "");
+   let page = app.page();
+   assert!(page.texts().iter().any(|text| text.contains("Go")));
+   assert!(!page.texts().iter().any(|text| *text == "Chess"));
+});
+
+scenario!(auto_completes_a_video_quest_when_asked, |app| {
+   let progress = Api::Other {
+      method: Method::Post,
+      path:   "/quests/1/video-progress".to_owned(),
+   };
+   let enroll = Api::Other {
+      method: Method::Post,
+      path:   "/quests/1/enroll".to_owned(),
+   };
+   app.reply(enroll.clone(), 200);
+   app.reply(progress.clone(), 200);
+   let mut quest = full("1", "Trailer", ORBS, "WATCH_VIDEO", 2999);
+   quest["config"]["task_config_v2"]["tasks"]["WATCH_VIDEO"]["target"] = json!(7);
+   listed(app, Read::Quests, &[quest]);
+
+   let _ = app.command("questify", "");
+   let page = app.page();
+   let auto = page
+      .buttons()
+      .iter()
+      .position(|label| *label == "Auto-Complete")
+      .expect("the quest can be auto-completed");
+   page.press(auto);
+
+   let fetch = Api::Other {
+      method: Method::Get,
+      path:   "/quests/@me".to_owned(),
+   };
+   assert_eq!(app.requests(), [fetch, enroll, progress]);
 });

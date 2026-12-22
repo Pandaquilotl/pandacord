@@ -1,6 +1,7 @@
 //! Filters, orders and recolors quests in what Discord answers the client,
 //! and announces, counts and lists them in UI of its own.
 
+mod complete;
 mod quest;
 
 use std::{
@@ -8,6 +9,10 @@ use std::{
    collections::VecDeque,
 };
 
+use complete::{
+   Step,
+   job_of,
+};
 use exports::sunbird::plugin::{
    discord_write_handler::RequestVerdict,
    ui_handler::Event,
@@ -16,6 +21,7 @@ use quest::{
    Group,
    Order,
    Quest,
+   Standing,
    Status,
    field,
    millis,
@@ -73,14 +79,18 @@ use sunbird::plugin::{
    types::Place,
    ui::{
       Align,
+      Badge,
       Button,
       ButtonStyle,
       Component,
+      Dialog,
+      DialogSize,
       Mounted,
       Node,
       Panel,
       PanelButton,
       PanelProgress,
+      Progress,
       Space,
       Stack,
       Text,
@@ -91,7 +101,7 @@ use sunbird::plugin::{
       copy,
       mount,
       notify,
-      open_page,
+      open_dialog,
       open_url,
       toast,
    },
@@ -133,21 +143,34 @@ const ON_USAGE: u32 = 2;
 const TICK: u32 = 0;
 const EXCLUDED: u32 = 1;
 const ACCEPT: u32 = 2;
+const COMPLETE: u32 = 3;
 
-// Nodes and panel buttons.
+// Nodes and panel buttons. Header and server list keep distinct tags so a
+// press on one never lands on the other.
 const SERVER_BUTTON: u32 = 1;
 const PANEL_OPEN: u32 = 2;
 const PANEL_IGNORE: u32 = 3;
+const HEADER_BUTTON: u32 = 4;
 const PAGE: u32 = 10;
 const PAGE_OPEN: u32 = 11;
 const PAGE_REFRESH: u32 = 12;
 const PAGE_IGNORE_ALL: u32 = 13;
 const PAGE_RESET: u32 = 14;
 const PAGE_HIDDEN: u32 = 15;
+const PAGE_PREV: u32 = 17;
+const PAGE_NEXT: u32 = 18;
+const PAGE_COMPLETE_ALL: u32 = 19;
+const PAGE_STOP_ALL: u32 = 20;
 const STILL: u32 = 16;
 /// A quest's buttons are `ROWS + index * ROW` and up.
 const ROWS: u32 = 100;
-const ROW: u32 = 3;
+const ROW: u32 = 5;
+const PAGE_SIZE: usize = 6;
+const ENROLL: u32 = 0;
+const AUTO: u32 = 1;
+const STOP: u32 = 2;
+const IGNORE: u32 = 3;
+const COPY: u32 = 4;
 
 #[derive(Clone, Copy, PartialEq, Eq, sunbird_sdk::Choice)]
 enum Hide {
@@ -438,7 +461,8 @@ struct Options {
    #[setting(
       key = "button",
       title = "Show a Quests button in the server list",
-      description = "Desktop only. /questify opens the quest manager anywhere",
+      description = "Desktop only. /questify and the channel header button open the quest manager \
+                     anywhere",
       default = Display::Always
    )]
    button:   Display,
@@ -559,6 +583,8 @@ struct OpenPage {
    /// The quests drawn, which the rows' button tags count into.
    shown:       Vec<String>,
    show_hidden: bool,
+   page:        usize,
+   status:      String,
 }
 
 #[derive(Default)]
@@ -603,19 +629,23 @@ impl State {
 
 #[derive(Default)]
 struct Ui {
-   hooks:     Vec<Interceptor>,
-   badges:    Option<Interceptor>,
-   usage:     Option<Interceptor>,
+   hooks:      Vec<Interceptor>,
+   badges:     Option<Interceptor>,
+   usage:      Option<Interceptor>,
    /// The sound last played, which stops when this goes.
-   sound:     Option<Held>,
-   status:    Option<Subscription>,
-   command:   Option<Command>,
-   dm_row:    Option<Held>,
-   button:    Option<(Node, Mounted)>,
+   sound:      Option<Held>,
+   status:     Option<Subscription>,
+   command:    Option<Command>,
+   dm_row:     Option<Held>,
+   button:     Option<(Node, Mounted)>,
+   header:     Option<(Node, Mounted)>,
    /// The client has no server list to put a button in.
-   no_button: bool,
-   panel:     Option<UserPanel>,
-   page:      Option<OpenPage>,
+   no_button:  bool,
+   /// The client has no channel header to put a button in.
+   no_header:  bool,
+   panel:      Option<UserPanel>,
+   page:       Option<OpenPage>,
+   completing: bool,
 }
 
 thread_local! {
@@ -1221,10 +1251,14 @@ fn open_quests() {
 }
 
 fn button(label: &str, disabled: bool) -> Component {
+   styled(label, ButtonStyle::Secondary, disabled)
+}
+
+fn styled(label: &str, style: ButtonStyle, disabled: bool) -> Component {
    Component::Button(Button {
       label: label.to_owned(),
       icon: None,
-      style: ButtonStyle::Secondary,
+      style,
       active: false,
       disabled,
    })
@@ -1242,7 +1276,46 @@ const fn stack(gap: Space, align: Align, wrap: bool) -> Stack {
    Stack { gap, align, wrap }
 }
 
+fn draw_header(ui: &mut Ui, options: &Options) {
+   let open = STATE.with_borrow(|state| state.open(options, now()));
+   if options.disable_everything {
+      ui.header = None;
+      return;
+   }
+   let label = if options.count && open > 0 {
+      if open < 100 {
+         format!("Quest Manager ({open})")
+      } else {
+         format!("Quests ({open})")
+      }
+   } else {
+      "Quest Manager".to_owned()
+   };
+   if let Some((node, _)) = &ui.header {
+      if let Err(err) = node.update(&button(&label, false)) {
+         warn(&format!("header button: {}", err.name()));
+      }
+      return;
+   }
+   if ui.no_header {
+      return;
+   }
+   let made = Node::create(HEADER_BUTTON, &button(&label, false))
+      .and_then(|node| mount(Slot::HeaderActions.name(), &node).map(|mounted| (node, mounted)));
+   match made {
+      Ok(made) => ui.header = Some(made),
+      Err(err) => {
+         ui.no_header = true;
+         write(
+            Level::Info,
+            &format!("questify: no header button: {}", err.name()),
+         );
+      },
+   }
+}
+
 fn draw_button(ui: &mut Ui, options: &Options) {
+   draw_header(ui, options);
    let open = STATE.with_borrow(|state| state.open(options, now()));
    let wanted = !options.disable_everything
       && match options.button {
@@ -1363,139 +1436,316 @@ fn draw_panel(ui: &Ui, options: &Options) {
    );
 }
 
-/// What a quest is and where it stands, in a line each.
-fn describe(quest: &Quest, group: Group, now: u64) -> String {
-   let mut lines = Vec::new();
-   let mut standing = vec![group.name().to_owned()];
-   if group != Group::Claimed {
-      if quest.status.completed.is_some() {
-         standing.push("ready to claim".to_owned());
+fn standing_of(quest: &Quest, ignored: &[String], now: u64) -> Standing {
+   if complete::running(&quest.id) || complete::queued(&quest.id) {
+      Standing::Running
+   } else {
+      quest.standing(ignored, now)
+   }
+}
+
+fn progress_line(quest: &Quest, standing: Standing, now: u64) -> String {
+   match standing {
+      Standing::Claimed => "Claimed".to_owned(),
+      Standing::Ready => {
          if let Some(left) = quest.claim_by.and_then(|end| end.checked_sub(now)) {
-            standing.push(format!("claim within {}", span(left)));
+            format!("Completed, claim within {}", span(left))
+         } else {
+            "Completed, ready to claim".to_owned()
          }
-      } else {
-         if quest.status.enrolled.is_some() {
-            standing.push("accepted".to_owned());
-         }
+      },
+      Standing::Expired => "Expired".to_owned(),
+      Standing::Available => {
          if let Some(left) = quest.expires.and_then(|end| end.checked_sub(now)) {
-            standing.push(format!("ends in {}", span(left)));
+            format!("Not started, ends in {}", span(left))
+         } else {
+            "Not started".to_owned()
          }
-         if let Some((task, value)) = quest.progress() {
-            standing.push(format!(
-               "{} of {}",
+      },
+      Standing::Running | Standing::Progress | Standing::Ignored => {
+         if let Some((progress, target)) = complete::active(&quest.id) {
+            let pct = if target > 0.0 {
+               ((progress / target) * 100.0) as u32
+            } else {
+               0
+            };
+            let queued = complete::queued(&quest.id) && !complete::running(&quest.id);
+            format!(
+               "{} of {} ({pct}%){}",
+               amount(
+                  quest.primary().map(|task| task.kind.as_str()).unwrap_or(""),
+                  progress
+               ),
+               amount(
+                  quest.primary().map(|task| task.kind.as_str()).unwrap_or(""),
+                  target
+               ),
+               if queued { ", queued" } else { "" }
+            )
+         } else if let Some((task, value)) = quest.progress() {
+            let pct = ((value / task.target) * 100.0) as u32;
+            format!(
+               "{} of {} ({pct}%)",
                amount(&task.kind, value),
                amount(&task.kind, task.target)
-            ));
+            )
+         } else if quest.status.enrolled.is_some() {
+            "Enrolled".to_owned()
+         } else {
+            standing.name().to_owned()
          }
-      }
+      },
    }
-   lines.push(standing.join(", "));
-   let rewards = quest.rewards();
-   if !rewards.is_empty() {
-      lines.push(format!("Reward: {rewards}"));
-   }
-   let tasks = quest
-      .tasks
-      .iter()
-      .map(|task| task_name(&task.kind))
-      .collect::<Vec<_>>();
-   if !tasks.is_empty() {
-      lines.push(format!("Task: {}", tasks.join(", ")));
-   }
-   lines.join("\n")
 }
 
 fn fill_page(page: &mut OpenPage, options: &Options) -> Result<(), String> {
    let fail = |err: sunbird::plugin::ui::UiError| err.name().to_owned();
    let now = now();
-   let (quests, hidden) = STATE.with_borrow(|state| {
-      let order = options.order().of(&state.quests, &state.ignored, now);
+   let (quests, hidden, counts) = STATE.with_borrow(|state| {
       let mut hidden = 0;
-      let quests = order
-         .into_iter()
-         .map(|at| &state.quests[at])
-         .filter(|quest| {
-            let hides = state.hidden(quest, options, now);
+      let mut counts = [0usize; 7];
+      let mut quests = state
+         .quests
+         .iter()
+         .filter(|quest| page.show_hidden || !state.hidden(quest, options, now))
+         .map(|quest| {
+            let standing = standing_of(quest, &state.ignored, now);
+            counts[standing.rank() as usize] += 1;
+            (
+               quest.clone(),
+               standing,
+               state.ignored.contains(&quest.id),
+               acceptable(quest, &state.ignored, now),
+            )
+         })
+         .filter(|(_, standing, ..)| {
+            let hides = standing.hidden_by_default();
             hidden += usize::from(hides);
             page.show_hidden || !hides
          })
-         .map(|quest| {
-            (
-               quest.clone(),
-               quest.group(&state.ignored, now),
-               state.ignored.contains(&quest.id),
-               acceptable(quest, &[], now),
-            )
-         })
          .collect::<Vec<_>>();
-      (quests, hidden)
+      quests.sort_by(|a, b| {
+         a.1.rank().cmp(&b.1.rank()).then_with(|| {
+            a.0.expires
+               .unwrap_or(u64::MAX)
+               .cmp(&b.0.expires.unwrap_or(u64::MAX))
+         })
+      });
+      (quests, hidden, counts)
    });
 
+   let pages = quests.len().div_ceil(PAGE_SIZE).max(1);
+   if page.page >= pages {
+      page.page = pages - 1;
+   }
+   let start = page.page * PAGE_SIZE;
+   let page_quests = quests
+      .iter()
+      .skip(start)
+      .take(PAGE_SIZE)
+      .cloned()
+      .collect::<Vec<_>>();
+
    let mut rows = Vec::new();
+   let summary = format!(
+      "{} available, {} in progress, {} ready to claim",
+      counts[Standing::Available.rank() as usize],
+      counts[Standing::Running.rank() as usize] + counts[Standing::Progress.rank() as usize],
+      counts[Standing::Ready.rank() as usize]
+   );
+   rows.push(Node::create(STILL, &words(summary, TextStyle::Heading)).map_err(fail)?);
+   if !page.status.is_empty() {
+      rows.push(Node::create(STILL, &words(page.status.clone(), TextStyle::Muted)).map_err(fail)?);
+   }
+
    let actions = Node::create(
       STILL,
       &Component::Row(stack(Space::Sm, Align::Center, true)),
    )
    .map_err(fail)?;
-   for (tag, label) in [
-      (PAGE_OPEN, "Open Quests"),
-      (PAGE_REFRESH, "Refresh"),
-      (PAGE_IGNORE_ALL, "Ignore all"),
-      (PAGE_RESET, "Clear ignored"),
+   for (tag, label, style) in [
+      (PAGE_COMPLETE_ALL, "Complete All", ButtonStyle::Primary),
+      (PAGE_REFRESH, "Refresh", ButtonStyle::Secondary),
+      (PAGE_OPEN, "Open Quests", ButtonStyle::Secondary),
+      (PAGE_IGNORE_ALL, "Ignore all", ButtonStyle::Secondary),
+      (PAGE_RESET, "Clear ignored", ButtonStyle::Secondary),
    ] {
       actions.insert(
-         &Node::create(tag, &button(label, false)).map_err(fail)?,
+         &Node::create(tag, &styled(label, style, false)).map_err(fail)?,
+         None,
+      );
+   }
+   if complete::busy() {
+      actions.insert(
+         &Node::create(
+            PAGE_STOP_ALL,
+            &styled("Stop All", ButtonStyle::Danger, false),
+         )
+         .map_err(fail)?,
          None,
       );
    }
    rows.push(actions);
-   if hidden > 0 {
+   if hidden > 0 || page.show_hidden {
       let toggle = Component::Toggle(Toggle {
-         label: format!("Show hidden quests ({hidden})"),
+         label: if page.show_hidden {
+            "Hide claimed, expired and ignored".to_owned()
+         } else {
+            format!("Show claimed ({hidden})")
+         },
          on:    page.show_hidden,
       });
       rows.push(Node::create(PAGE_HIDDEN, &toggle).map_err(fail)?);
    }
-   if quests.is_empty() {
-      let empty = words("No quests to show".to_owned(), TextStyle::Muted);
+   if page_quests.is_empty() {
+      let empty = words(
+         if page.show_hidden {
+            "No quests found on your account.".to_owned()
+         } else {
+            "Nothing to do right now. Use Show claimed to see past quests.".to_owned()
+         },
+         TextStyle::Muted,
+      );
       rows.push(Node::create(STILL, &empty).map_err(fail)?);
    }
    let mut shown = Vec::new();
-   for (tag, (quest, group, ignored, acceptable)) in (ROWS..).step_by(ROW as usize).zip(quests) {
+   for (tag, (quest, standing, ignored, can_enroll)) in
+      (ROWS..).step_by(ROW as usize).zip(page_quests)
+   {
       let card = Node::create(
          STILL,
          &Component::Column(stack(Space::Xs, Align::Stretch, false)),
       )
       .map_err(fail)?;
+      let title = Node::create(
+         STILL,
+         &Component::Row(stack(Space::Sm, Align::Center, true)),
+      )
+      .map_err(fail)?;
+      title.insert(
+         &Node::create(STILL, &words(quest.name.clone(), TextStyle::Heading)).map_err(fail)?,
+         None,
+      );
+      if let Ok(badge) = Node::create_badge(STILL, &Badge {
+         text:  standing.name().to_owned(),
+         color: None,
+      }) {
+         title.insert(&badge, None);
+      }
+      let task = quest
+         .primary()
+         .map(|task| task_name(&task.kind).to_owned())
+         .unwrap_or_else(|| "Quest".to_owned());
+      let reward = quest.rewards();
+      let detail = if reward.is_empty() {
+         task
+      } else {
+         format!("{task}, reward: {reward}")
+      };
+      let about = words(detail, TextStyle::Muted);
+      let progress = words(progress_line(&quest, standing, now), TextStyle::Body);
       let buttons = Node::create(
          STILL,
          &Component::Row(stack(Space::Sm, Align::Center, true)),
       )
       .map_err(fail)?;
-      if acceptable {
+      let actionable = matches!(standing, Standing::Available | Standing::Progress);
+      if actionable && can_enroll {
          buttons.insert(
-            &Node::create(tag, &button("Accept", false)).map_err(fail)?,
+            &Node::create(tag + ENROLL, &button("Enroll", false)).map_err(fail)?,
             None,
          );
       }
-      if group != Group::Claimed {
+      if actionable && quest.completable() {
+         buttons.insert(
+            &Node::create(
+               tag + AUTO,
+               &styled("Auto-Complete", ButtonStyle::Primary, false),
+            )
+            .map_err(fail)?,
+            None,
+         );
+      }
+      if standing == Standing::Running {
+         buttons.insert(
+            &Node::create(tag + STOP, &styled("Stop", ButtonStyle::Danger, false)).map_err(fail)?,
+            None,
+         );
+      }
+      if standing != Standing::Claimed {
          let label = if ignored { "Stop ignoring" } else { "Ignore" };
          buttons.insert(
-            &Node::create(tag + 1, &button(label, false)).map_err(fail)?,
+            &Node::create(tag + IGNORE, &button(label, false)).map_err(fail)?,
             None,
          );
       }
       buttons.insert(
-         &Node::create(tag + 2, &button("Copy quest ID", false)).map_err(fail)?,
+         &Node::create(tag + COPY, &button("Copy quest ID", false)).map_err(fail)?,
          None,
       );
-      let name = words(quest.name.clone(), TextStyle::Heading);
-      let about = words(describe(&quest, group, now), TextStyle::Muted);
-      card.insert(&Node::create(STILL, &name).map_err(fail)?, None);
+      card.insert(&title, None);
       card.insert(&Node::create(STILL, &about).map_err(fail)?, None);
+      card.insert(&Node::create(STILL, &progress).map_err(fail)?, None);
+      if let Some((task, value)) = quest.progress()
+         && quest.status.completed.is_none()
+         && let Ok(bar) = Node::create_progress(STILL, &Progress {
+            value: (value / task.target) as f32,
+            label: progress_line(&quest, standing, now),
+         })
+      {
+         card.insert(&bar, None);
+      }
+      if actionable && !quest.completable() {
+         card.insert(
+            &Node::create(
+               STILL,
+               &words(
+                  "Auto-complete not supported for this task. Finish it in Discord.".to_owned(),
+                  TextStyle::Muted,
+               ),
+            )
+            .map_err(fail)?,
+            None,
+         );
+      }
       card.insert(&buttons, None);
       rows.push(card);
       shown.push(quest.id);
+   }
+   if pages > 1 {
+      let pager = Node::create(
+         STILL,
+         &Component::Row(stack(Space::Sm, Align::Center, true)),
+      )
+      .map_err(fail)?;
+      pager.insert(
+         &Node::create(
+            PAGE_PREV,
+            &styled("Prev", ButtonStyle::Secondary, page.page == 0),
+         )
+         .map_err(fail)?,
+         None,
+      );
+      pager.insert(
+         &Node::create(
+            STILL,
+            &words(
+               format!("Page {} / {pages} ({} quests)", page.page + 1, quests.len()),
+               TextStyle::Muted,
+            ),
+         )
+         .map_err(fail)?,
+         None,
+      );
+      pager.insert(
+         &Node::create(
+            PAGE_NEXT,
+            &styled("Next", ButtonStyle::Secondary, page.page + 1 >= pages),
+         )
+         .map_err(fail)?,
+         None,
+      );
+      rows.push(pager);
    }
 
    for row in &page.rows {
@@ -1518,18 +1768,38 @@ fn open_manager() -> Result<(), String> {
          &Component::Column(stack(Space::Md, Align::Stretch, false)),
       )
       .map_err(|err| err.name().to_owned())?;
-      let mounted = open_page("Quests", &root).map_err(|err| err.name().to_owned())?;
+      let mounted = open_dialog(
+         &Dialog {
+            title:    "Quest Manager".to_owned(),
+            subtitle: Some("Enroll, auto-complete and track Discord quests".to_owned()),
+            size:     DialogSize::Large,
+         },
+         &root,
+         None,
+      )
+      .map_err(|err| err.name().to_owned())?;
       let mut page = OpenPage {
          root,
          rows: Vec::new(),
          _mounted: mounted,
          shown: Vec::new(),
          show_hidden: false,
+         page: 0,
+         status: String::new(),
       };
       fill_page(&mut page, &options)?;
       ui.page = Some(page);
       Ok(())
    })
+}
+
+fn set_status(text: &str) {
+   UI.with_borrow_mut(|ui| {
+      if let Some(page) = &mut ui.page {
+         page.status = text.to_owned();
+      }
+   });
+   redraw(&Options::load());
 }
 
 async fn manage() {
@@ -1538,11 +1808,124 @@ async fn manage() {
       toast("Couldn't open the quest manager");
       return;
    }
-   if STATE.with_borrow(|state| state.user != current_user() || state.fetched == 0)
-      && let Err(err) = fetch().await
-   {
-      warn(&format!("fetching quests: {err}"));
+   set_status("Refreshing quests…");
+   match fetch().await {
+      Ok(()) => set_status(""),
+      Err(err) => {
+         warn(&format!("fetching quests: {err}"));
+         set_status("Could not refresh quests from Discord.");
+      },
    }
+}
+
+async fn start_complete(id: &str) -> Result<String, String> {
+   let quest = STATE
+      .with_borrow(|state| state.quests.iter().find(|quest| quest.id == id).cloned())
+      .ok_or_else(|| format!("Quest {id} is no longer available."))?;
+   if quest.status.enrolled.is_none() {
+      match accept(id).await {
+         Accepted::Done => {},
+         Accepted::Wait => {
+            return Err("Discord wants you to wait before accepting more.".to_owned());
+         },
+         Accepted::Refused => return Err(format!("Failed to enroll in {}.", quest.name)),
+      }
+   }
+   let quest = STATE
+      .with_borrow(|state| state.quests.iter().find(|quest| quest.id == id).cloned())
+      .unwrap_or(quest);
+   let job = job_of(&quest)
+      .ok_or_else(|| format!("Quest {} has no supported auto-complete task.", quest.name))?;
+   let started = complete::start(job)?;
+   if started {
+      UI.with_borrow_mut(|ui| {
+         if !ui.completing {
+            ui.completing = true;
+            defer(COMPLETE, 0);
+         }
+      });
+      Ok(format!("Started auto-complete for {}.", quest.name))
+   } else {
+      Ok(format!("Queued auto-complete for {}.", quest.name))
+   }
+}
+
+async fn run_completes() {
+   loop {
+      match complete::step().await {
+         Step::Idle => {
+            if let Some(id) = complete::take_waiting() {
+               if let Err(err) = start_complete(&id).await {
+                  warn(&err);
+               }
+               continue;
+            }
+            break;
+         },
+         Step::Running => {
+            redraw(&Options::load());
+            if let Some(kind) = complete::current_kind() {
+               complete::wait_step(kind).await;
+            }
+         },
+         Step::Done { id, name } => {
+            STATE.with_borrow_mut(|state| {
+               if let Some(quest) = state.quests.iter_mut().find(|quest| quest.id == id) {
+                  quest.status.completed.get_or_insert_with(now);
+               }
+            });
+            toast(&format!("Questify: completed {name}"));
+            redraw(&Options::load());
+         },
+         Step::Failed { name } => {
+            toast(&format!("Questify: auto-complete failed for {name}"));
+            redraw(&Options::load());
+         },
+      }
+   }
+   UI.with_borrow_mut(|ui| ui.completing = false);
+}
+
+async fn complete_all() {
+   let ids = STATE.with_borrow(|state| {
+      let now = now();
+      state
+         .quests
+         .iter()
+         .filter(|quest| {
+            let standing = standing_of(quest, &state.ignored, now);
+            matches!(standing, Standing::Available | Standing::Progress) && quest.completable()
+         })
+         .map(|quest| quest.id.clone())
+         .collect::<Vec<_>>()
+   });
+   if ids.is_empty() {
+      set_status("No quests available to auto-complete.");
+      return;
+   }
+   let mut started = 0;
+   let mut queued = 0;
+   for id in ids {
+      if complete::running(&id) || complete::queued(&id) {
+         continue;
+      }
+      if started == 0 && !complete::busy() {
+         match start_complete(&id).await {
+            Ok(_) => started += 1,
+            Err(err) => {
+               set_status(&err);
+               return;
+            },
+         }
+      } else {
+         complete::enqueue(id);
+         queued += 1;
+      }
+   }
+   set_status(&format!(
+      "Started auto-complete{}; {queued} more queued.",
+      if started == 1 { "" } else { "s" }
+   ));
 }
 
 /// Draws the button, the panel and the open manager anew.
@@ -1560,6 +1943,9 @@ fn redraw(options: &Options) {
 
 /// Takes or lets go of what the settings turn on and off.
 fn apply(options: &Options) {
+   if options.disable_everything {
+      defer(COMPLETE, 1);
+   }
    UI.with_borrow_mut(|ui| {
       if !options.disable_everything {
          ui.dm_row = None;
@@ -1616,7 +2002,7 @@ struct Questify;
    settings: Options,
    grants: [discord_write, gateway],
    description: "Sorts, filters, recolors and announces quests, and hides their promotions",
-   version: "0.3.0",
+   version: "0.4.0",
    author: "Glitxh, based on Equicord's Questify by Etorix",
 )]
 impl Plugin for Questify {
@@ -1650,10 +2036,12 @@ impl Plugin for Questify {
       Ok(())
    }
 
-   async fn deferred(tag: u32, _id: u64) {
+   async fn deferred(tag: u32, id: u64) {
       match tag {
          EXCLUDED => look_up_excluded().await,
          ACCEPT => accept_new().await,
+         COMPLETE if id == 1 => complete::stop_all().await,
+         COMPLETE => run_completes().await,
          _ => {
             loop {
                sleep(MINUTE).await;
@@ -1760,6 +2148,7 @@ impl Plugin for Questify {
    }
 
    async fn account_switched(_user: u64) {
+      complete::stop_all().await;
       STATE.with_borrow_mut(|state| {
          *state = State {
             accepting: state.accepting,
@@ -1807,10 +2196,12 @@ impl Plugin for Questify {
             UI.with_borrow_mut(|ui| {
                if let Some(page) = &mut ui.page {
                   page.show_hidden = on;
+                  page.page = 0;
                }
             });
             redraw(&Options::load());
          },
+         (HEADER_BUTTON, Event::Press) => manage().await,
          (SERVER_BUTTON, Event::Press) => {
             match Options::load().press {
                Press::OpenQuests => open_quests(),
@@ -1825,10 +2216,15 @@ impl Plugin for Questify {
             }
          },
          (PAGE_REFRESH, Event::Press) => {
+            set_status("Refreshing quests…");
             match fetch().await {
-               Ok(()) => toast("Quests refreshed"),
+               Ok(()) => {
+                  set_status("Quests refreshed.");
+                  toast("Quests refreshed");
+               },
                Err(err) => {
                   warn(&format!("fetching quests: {err}"));
+                  set_status("Could not refresh quests from Discord.");
                   toast("Couldn't fetch your quests");
                },
             }
@@ -1838,10 +2234,45 @@ impl Plugin for Questify {
             change_ignored(Vec::clear);
             toast("No quests are ignored now");
          },
+         (PAGE_PREV, Event::Press) => {
+            UI.with_borrow_mut(|ui| {
+               if let Some(page) = &mut ui.page {
+                  page.page = page.page.saturating_sub(1);
+               }
+            });
+            redraw(&Options::load());
+         },
+         (PAGE_NEXT, Event::Press) => {
+            UI.with_borrow_mut(|ui| {
+               if let Some(page) = &mut ui.page {
+                  page.page = page.page.saturating_add(1);
+               }
+            });
+            redraw(&Options::load());
+         },
+         (PAGE_COMPLETE_ALL, Event::Press) => complete_all().await,
+         (PAGE_STOP_ALL, Event::Press) => {
+            complete::stop_all().await;
+            set_status("Stopped auto-complete.");
+         },
          (tag, Event::Press) => {
             match row(tag) {
-               Some((id, 0)) => press_accept(&id).await,
-               Some((id, 1)) => toggle_ignored(&id),
+               Some((id, ENROLL)) => press_accept(&id).await,
+               Some((id, AUTO)) => {
+                  match start_complete(&id).await {
+                     Ok(message) => set_status(&message),
+                     Err(err) => {
+                        warn(&err);
+                        set_status(&err);
+                        toast(&err);
+                     },
+                  }
+               },
+               Some((id, STOP)) => {
+                  complete::stop(&id).await;
+                  set_status("Stopped auto-complete.");
+               },
+               Some((id, IGNORE)) => toggle_ignored(&id),
                Some((id, _)) => {
                   copy(&id);
                   toast("Copied quest ID");

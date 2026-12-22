@@ -1801,6 +1801,14 @@ impl Page<'_> {
    fn nodes(&self) -> Vec<&PageNode> {
       let mut found = Vec::new();
       let mut rest = vec![&self.spec.root];
+      if let Some(footer) = self
+         .spec
+         .dialog
+         .as_ref()
+         .and_then(|dialog| dialog.footer.as_ref())
+      {
+         rest.push(footer);
+      }
       while let Some(node) = rest.pop() {
          found.push(node);
          rest.extend(node.children.iter().rev());
