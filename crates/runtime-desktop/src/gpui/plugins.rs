@@ -159,7 +159,13 @@ fn card(b: &Builder, plugin: &PluginInfo) -> RawDiv {
    } else {
       b.compat_badge(DesktopCompat::of(&plugin.name, &plugin.header.platform))
    };
-   let text = card_text(b, &plugin.name, &desc, badge);
+   let mut text = card_text(b, &plugin.name, &desc, None);
+   if let Some(note) = plugin.header.warning.as_deref().filter(|note| !note.is_empty()) {
+      text = card_line(b, text, &format!("Note: {note}"));
+   }
+   if let Some(badge) = badge {
+      text = b.push_div(text, badge);
+   }
 
    let mut controls = b.h_row(8.0, false);
    let (svg, fallback) = if plugin.settings.is_empty() {

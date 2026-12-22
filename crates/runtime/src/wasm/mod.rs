@@ -145,6 +145,7 @@ struct Manifest {
    description: Option<String>,
    version:     Option<String>,
    author:      Option<String>,
+   warning:     Option<String>,
    #[serde(default)]
    enabled:     Option<bool>,
    min_sunbird: Option<String>,
@@ -815,6 +816,7 @@ impl Host {
          description: manifest.description,
          version:     manifest.version,
          author:      manifest.author,
+         warning:     manifest.warning,
          default_off: manifest.enabled == Some(false),
          min_sunbird: manifest.min_sunbird,
          restart:     manifest.restart,

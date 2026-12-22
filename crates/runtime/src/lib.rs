@@ -344,6 +344,8 @@ pub struct Header {
    pub description: Option<String>,
    pub version:     Option<String>,
    pub author:      Option<String>,
+   /// `// @warning <text>`, what to know before turning it on.
+   pub warning:     Option<String>,
    /// `// @enabled false`, for plugins that stay off until the user turns
    /// them on.
    pub default_off: bool,
@@ -380,6 +382,7 @@ impl From<&str> for Header {
                header.platform = PluginPlatform::AnyOf(targets);
             },
             "enabled" => header.default_off = value == "false",
+            "warning" => header.warning = Some(value.to_owned()),
             "min-sunbird" => header.min_sunbird = Some(value.to_owned()),
             "restart" => header.restart = value != "false",
             _ => {},
