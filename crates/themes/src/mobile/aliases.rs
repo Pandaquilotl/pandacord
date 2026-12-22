@@ -246,7 +246,6 @@ pub static ALIASES: &[Alias] = &[
       "redesign_input_control_selected",
       "slider_indicator_background",
       "switch_background_selected_default",
-      "togglebutton_border_selected",
    ]),
    row("control_primary_background_active", ValueTwin, &[
       "interactive_accent_background_active",
