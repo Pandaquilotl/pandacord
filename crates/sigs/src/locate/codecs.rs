@@ -12,7 +12,7 @@ use crate::{
    index::{
       Index,
       Op,
-      Value,
+      flow,
    },
    locate::serde_layout,
 };
@@ -153,28 +153,25 @@ fn writes_key(ix: &Index<'_>, func: usize) -> bool {
    let Ok(func) = ix.func(func) else {
       return false;
    };
-   let steps = func.flat_steps();
-   let tails = steps
-      .iter()
-      .filter_map(|step| {
-         match step.op {
-            Op::Store {
-               value: Value::Imm(TAIL),
-               size: 2,
-               base,
-               offset,
-            } => Some((base, offset)),
-            _ => None,
+   let mut heads = Vec::new();
+   let mut tails = Vec::new();
+   // arm64 stores both from a register.
+   flow::walk(ix.isa, &func.flat_steps(), |_, step, regs| {
+      if let Op::Store {
+         value,
+         size,
+         base,
+         offset,
+      } = step.op
+      {
+         match (size, flow::imm_of(value, regs)) {
+            (4, Some(HEAD)) => heads.push((base, offset + 4)),
+            (2, Some(TAIL)) => tails.push((base, offset)),
+            _ => {},
          }
-      })
-      .collect::<Vec<_>>();
-   steps.iter().any(|step| {
-      matches!(
-         step.op,
-         Op::Store { value: Value::Imm(HEAD), size: 4, base, offset }
-            if tails.contains(&(base, offset + 4))
-      )
-   })
+      }
+   });
+   heads.iter().any(|end| tails.contains(end))
 }
 
 /// The functions calling `func`, or loading a pointer to it: Linux builds

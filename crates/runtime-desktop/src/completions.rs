@@ -31,9 +31,13 @@ use crate::discord::{
 
 /// Some arguments are narrow integers with unspecified high bits. Forward their
 /// object representation in the platform's integer registers and stack slots.
+/// Twelve words before 2.0.101989, which adds the two of a trait object. Older
+/// builds never read the last two stack slots.
 type Word = std::mem::MaybeUninit<usize>;
 type BuildFn = unsafe extern "C" fn(
    *mut u8,
+   Word,
+   Word,
    Word,
    Word,
    Word,
@@ -102,9 +106,9 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
    let target = found.build;
    let _ = FOUND.set(found);
    // SAFETY: the x64 locator verifies the first argument is the return slot and
-   // exactly twelve integer words include it. The native C ABI forwards the
-   // Win64 shadow space and eight stack arguments, or the six SysV stack
-   // arguments, before inspecting out.
+   // at most the fourteen integer words forwarded here include it. The native C
+   // ABI forwards the Win64 shadow space and ten stack arguments, or the eight
+   // SysV stack arguments, before inspecting out.
    let Some(orig) = (unsafe {
       crate::hook::<BuildFn>(
          image,
@@ -181,11 +185,13 @@ unsafe extern "C" fn build(
    a9: Word,
    a10: Word,
    a11: Word,
+   a12: Word,
+   a13: Word,
 ) -> *mut u8 {
    // The jump is written just before `BUILD` is set, all before Discord runs.
    let original = *BUILD.wait();
    // SAFETY: forwards Discord's arguments to the original builder.
-   let ret = unsafe { original(out, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11) };
+   let ret = unsafe { original(out, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13) };
    if ACTIVE.load(Ordering::Acquire)
       && !out.is_null()
       && let Some(found) = FOUND.get()

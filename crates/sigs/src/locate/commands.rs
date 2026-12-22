@@ -313,8 +313,11 @@ pub struct BuiltinCode {
    pub convert:      Callee,
    /// `matcher(out, state, channel, text, len, intl, intl_vtable) ->
    /// Option<Matched>`, `Matched` being the command, the section's `String`,
-   /// a flag byte, then the `&str` after the name.
+   /// a flag byte, then the `&str` after the name. From 2.0.101989 two more
+   /// arguments that decide which built-ins the channel has follow `len`.
    pub matcher:      Callee,
+   /// How many arguments the matcher takes between `len` and `intl`.
+   pub filters:      usize,
    /// `by_id(out, state, channel, id, len, intl, intl_vtable) ->
    /// Option<Command>` for a `-{kind}` id.
    pub by_id:        Callee,
@@ -346,6 +349,16 @@ pub fn builtin_code(ix: &Index<'_>, table: &BuiltinTable) -> Found<BuiltinCode> 
       .filter(|func| func.start != listing.start && func.calls().contains(&convert.start))
       .one("built-in command matcher")?;
    let command_size = matched_layout(&matcher.flat_steps())?;
+   let filters = match reached_arity(ix, &matcher) {
+      Some(9) => 2,
+      arity if arity.is_none_or(|arity| arity <= 7) => 0,
+      arity => {
+         return Err(format!(
+            "the built-in command matcher at {:#x} takes {arity:?} arguments",
+            matcher.start
+         ));
+      },
+   };
    let matcher = Callee::of(ix, &matcher);
    let id_at = id_field(ix, matcher, command_size)?;
    let by_id = ix
@@ -357,7 +370,6 @@ pub fn builtin_code(ix: &Index<'_>, table: &BuiltinTable) -> Found<BuiltinCode> 
    for (func, most, what) in [
       (collect.start, 2, "collect"),
       (convert.start, 7, "convert"),
-      (matcher.func, 7, "matcher"),
       (by_id.start, 7, "lookup by id"),
    ] {
       at_most(ix, func, most, what)?;
@@ -366,6 +378,7 @@ pub fn builtin_code(ix: &Index<'_>, table: &BuiltinTable) -> Found<BuiltinCode> 
       collect: Callee::of(ix, &collect),
       convert: Callee::of(ix, &convert),
       matcher,
+      filters,
       by_id: Callee::of(ix, &by_id),
       command_size,
       id_at,

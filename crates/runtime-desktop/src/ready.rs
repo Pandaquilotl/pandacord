@@ -91,12 +91,7 @@ struct Rewrite {
 /// Discord's threads run.
 pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
    install_supplemental(image, ix);
-   let found = crate::located::get("ready::ready_source", || {
-      let handler = gateway::original_handler("READY").ok_or("no READY handler")?;
-      let parse = ready::ready_parse(ix, handler)?;
-      ready::ready_source(ix, ready::ready_text(ix, &parse)?)
-   });
-   let source = match found {
+   let source = match crate::located::get("ready::ready_source", || ready::ready_source(ix)) {
       Ok(source) => source,
       Err(err) => {
          log::warn!("ready: {err}, READY hooks stay off");

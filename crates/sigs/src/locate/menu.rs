@@ -1142,8 +1142,45 @@ const MENU_HEAD: usize = 64;
 /// argument, which is what tells a snowflake from a pointer.
 #[cfg(desktop_locators)]
 fn target_menu(ix: &Index<'_>, what: &str, ids: &[&[u8]]) -> Found<usize> {
-   let id = ix.isa.slot_arg(0).ok_or("ISA has no first argument register")?;
    let build = builder_of(ix, what, ids)?;
+   takes_id(ix, what, build)?;
+   Ok(build)
+}
+
+/// The function drawing a menu from what `build` describes, which takes the
+/// id and passes it on. From 2.0.101989 the person menu's builder only lists
+/// the rows to draw, and its one caller makes the items and walks them.
+#[cfg(desktop_locators)]
+fn menu_around(ix: &Index<'_>, what: &str, build: usize) -> Found<usize> {
+   let id = ix
+      .isa
+      .slot_arg(0)
+      .ok_or("ISA has no first argument register")?;
+   let around = ix
+      .func(build)?
+      .callers()
+      .one(&format!("the {what} menu builder's caller"))?;
+   let mut passed = false;
+   flow::follow(ix.isa, &around.flat_steps(), id, |step, holds| {
+      passed |= step.op == Op::Call(build) && holds(id);
+   });
+   if !passed {
+      return Err(format!(
+         "the {what} menu builder's caller {:#x} passes on another id",
+         around.start
+      ));
+   }
+   takes_id(ix, what, around.start)?;
+   Ok(around.start)
+}
+
+/// Whether the `what` menu's `build` can be hooked as one taking an id.
+#[cfg(desktop_locators)]
+fn takes_id(ix: &Index<'_>, what: &str, build: usize) -> Found<()> {
+   let id = ix
+      .isa
+      .slot_arg(0)
+      .ok_or("ISA has no first argument register")?;
    crate::locate::hookable(ix, build)?;
    let func = ix.func(build)?;
    if crate::locate::stack_arity(ix, &func).is_some_and(|args| args > 8) {
@@ -1159,7 +1196,7 @@ fn target_menu(ix: &Index<'_>, what: &str, ids: &[&[u8]]) -> Found<usize> {
       }
    });
    if by_value {
-      Ok(build)
+      Ok(())
    } else {
       Err(format!("the {what} menu takes a pointer, not an id"))
    }
@@ -1254,8 +1291,11 @@ pub fn target_menus(ix: &Index<'_>, item_size: usize) -> Found<TargetMenus> {
    }
    let menu = |what: &str, ids: &[&[u8]]| {
       let build = target_menu(ix, what, ids)?;
-      match menu_rows(ix, build, item_size) {
-         Ok(rows) => {
+      let rows = |build| Ok::<_, String>((build, menu_rows(ix, build, item_size)?));
+      let found =
+         rows(build).or_else(|err| menu_around(ix, what, build).and_then(rows).map_err(|_| err));
+      match found {
+         Ok((build, rows)) => {
             Ok(TargetMenu {
                build,
                rows,

@@ -292,7 +292,13 @@ pub fn follow(
       if calls(step) && !probes_stack(isa, steps, index) {
          copies &= !isa.caller_saved();
       }
-      spills.retain(|&(base, _)| step.writes & 1 << base == 0);
+      // `writes` leaves arm64's `sp` out, and a slot counted from it is another
+      // one once an epilogue moves it.
+      let moved = match step.op {
+         Op::Offset { reg, .. } => 1_u32 << reg,
+         _ => 0,
+      };
+      spills.retain(|&(base, _)| (step.writes | moved) & 1 << base == 0);
       spills.extend(spill);
       if let Some(dst) = alias {
          copies |= 1 << dst;

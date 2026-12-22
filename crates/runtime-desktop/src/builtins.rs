@@ -81,6 +81,10 @@ type CollectFn = unsafe extern "C" fn(*mut u8, *mut usize) -> *mut u8;
 /// the state ahead of the entry and added two after the intl pair.
 type ConvertFn = unsafe extern "C" fn(*mut u8, Word, Word, Word, Word, Word, Word) -> *mut u8;
 type LookupFn = unsafe extern "C" fn(*mut u8, Word, Word, *const u8, usize, Word, Word) -> *mut u8;
+/// The intl pair is the last, after [`BuiltinCode::filters`] others: builds
+/// without any never read the last two words.
+type MatcherFn =
+   unsafe extern "C" fn(*mut u8, Word, Word, *const u8, usize, Word, Word, Word, Word) -> *mut u8;
 type SubmitFn = unsafe extern "C" fn(*mut u8, Word, u64, *const u8, usize, Word) -> *mut u8;
 type ExecuteFn =
    unsafe extern "C" fn(*mut u8, Word, Word, *const u8, usize, Word, *mut u8) -> *mut u8;
@@ -146,7 +150,7 @@ static CHOICES_FIT: AtomicU8 = AtomicU8::new(UNSURE);
 static IDS_FIT: AtomicU8 = AtomicU8::new(UNSURE);
 
 static COLLECT: OnceLock<CollectFn> = OnceLock::new();
-static MATCHER: OnceLock<LookupFn> = OnceLock::new();
+static MATCHER: OnceLock<MatcherFn> = OnceLock::new();
 static BY_ID: OnceLock<LookupFn> = OnceLock::new();
 static CONVERT: OnceLock<ConvertFn> = OnceLock::new();
 static SUBMIT: OnceLock<SubmitFn> = OnceLock::new();
@@ -1404,8 +1408,10 @@ unsafe extern "C" fn matcher(
    channel: Word,
    text: *const u8,
    len: usize,
-   intl: Word,
-   intl_vtable: Word,
+   a5: Word,
+   a6: Word,
+   a7: Word,
+   a8: Word,
 ) -> *mut u8 {
    let orig = orig(&MATCHER);
    // SAFETY: the composer's text, `len` bytes.
@@ -1430,13 +1436,18 @@ unsafe extern "C" fn matcher(
    });
    let Ok(Some((located, entry, command, rest, section))) = found else {
       // SAFETY: forwards the matcher's arguments.
-      return unsafe { orig(out, state, channel, text, len, intl, intl_vtable) };
+      return unsafe { orig(out, state, channel, text, len, a5, a6, a7, a8) };
+   };
+   let (intl, intl_vtable) = if located.code.filters == 0 {
+      (a5, a6)
+   } else {
+      (a7, a8)
    };
    let tail = located.code.command_size;
    // SAFETY: `out` holds a whole match, and the rest are the matcher's.
    if !unsafe { convert(out, state, channel, entry, command, intl, intl_vtable) } {
       // SAFETY: forwards the matcher's arguments.
-      return unsafe { orig(out, state, channel, text, len, intl, intl_vtable) };
+      return unsafe { orig(out, state, channel, text, len, a5, a6, a7, a8) };
    }
    // SAFETY: `out` holds a whole match: the command, the section's `String`
    // it owns, the flag byte and the rest of `text`, which outlives it.
@@ -2553,6 +2564,7 @@ mod tests {
          collect:      callee,
          convert:      callee,
          matcher:      callee,
+         filters:      0,
          by_id:        callee,
          command_size: 0x238,
          id_at:        0x190,

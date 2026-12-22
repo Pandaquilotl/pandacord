@@ -30,6 +30,8 @@ macro_rules! hook {
          x5: usize,
          x6: usize,
          x7: usize,
+         x8: usize,
+         x9: usize,
          d0: f64,
          d1: f64,
          d2: f64,
@@ -40,7 +42,7 @@ macro_rules! hook {
          d7: f64,
       ) -> usize {
          let call = $crate::elements::Call {
-            x: [x0, x1, x2, x3, x4, x5, x6, x7],
+            x: [x0, x1, x2, x3, x4, x5, x6, x7, x8, x9],
             d: [d0, d1, d2, d3, d4, d5, d6, d7],
          };
          // SAFETY: Discord's own call of the hooked function.
@@ -124,6 +126,7 @@ use phoenix_hook::{
 use phoenix_sigs::{
    index::Isa,
    locate::{
+      PASSED,
       elements::{
          ElementLayout,
          ElementStyles,
@@ -690,10 +693,12 @@ impl Flushed {
    }
 }
 
-/// Every register an argument can be in: the integer ones, then the float
-/// ones whole.
+/// Every place a hooked function's argument can be in: the integer registers
+/// and the first stack words after them, then the float registers whole.
 #[cfg(not(all(windows, target_arch = "x86_64")))]
 type PassFn = unsafe extern "C-unwind" fn(
+   usize,
+   usize,
    usize,
    usize,
    usize,
@@ -718,14 +723,14 @@ type PassFn = unsafe extern "C" fn();
 /// Win64 has four float registers, each standing for an argument's place.
 const FLOATS: usize = if cfg!(all(windows, target_arch = "x86_64")) { 4 } else { 8 };
 
-/// The registers of one call, so that a hook passes on whatever the function
-/// takes, and not only what the hook reads: the first eight integer
-/// arguments, or on Win64 the first eight places ([`win64`]), and the float
-/// registers.
+/// The arguments of one call, so that a hook passes on whatever the function
+/// takes, and not only what the hook reads: the first [`PASSED`] integer
+/// arguments, or on Win64 as many places ([`win64`]), and the float registers.
+/// One the function does not take is a word of its caller's stack.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C)]
 struct Call {
-   x: [usize; 8],
+   x: [usize; PASSED],
    d: [f64; FLOATS],
 }
 
@@ -756,11 +761,15 @@ impl Call {
       #[cfg(not(all(windows, target_arch = "x86_64")))]
       {
          let Self {
-            x: [x0, x1, x2, x3, x4, x5, x6, x7],
+            x: [x0, x1, x2, x3, x4, x5, x6, x7, x8, x9],
             d: [d0, d1, d2, d3, d4, d5, d6, d7],
          } = *self;
          // SAFETY: forwarded from the caller.
-         unsafe { target(x0, x1, x2, x3, x4, x5, x6, x7, d0, d1, d2, d3, d4, d5, d6, d7) }
+         unsafe {
+            target(
+               x0, x1, x2, x3, x4, x5, x6, x7, x8, x9, d0, d1, d2, d3, d4, d5, d6, d7,
+            )
+         }
       }
    }
 }
@@ -886,6 +895,7 @@ mod tests {
    use super::{
       Call,
       OFF,
+      PASSED,
       PUBLISHED,
       Published,
       apply,
@@ -974,7 +984,7 @@ mod tests {
       }
       let hook = hook!("panics", panics);
       let call = Call {
-         x: [0; 8],
+         x: [0; PASSED],
          d: [0.0; super::FLOATS],
       };
       // SAFETY: the detour reads nothing.

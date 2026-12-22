@@ -1,6 +1,8 @@
 //! `libdiscord_gateway`'s `SocketSink`, whose `start_send` takes every frame
 //! the gateway sends, and the `WsMessage` streams split from the same socket.
 
+use std::collections::HashMap;
+
 use phoenix_hook::arm64::Insn;
 
 use crate::{
@@ -10,6 +12,7 @@ use crate::{
       Index,
       Native,
       Op,
+      Reg,
       Step,
       Value,
       flow::{
@@ -95,7 +98,7 @@ pub fn dispatch_observers(ix: &Index<'_>) -> Found<DispatchObservers> {
    let fan_outs = ix.loaders(anchor..anchor + 1);
    let mut locks = fan_outs
       .iter()
-      .flat_map(|func| list_locks(&func.steps()))
+      .flat_map(|func| list_locks(&client_steps(func)))
       .collect::<Vec<isize>>();
    if locks.is_empty() {
       // 101321 macOS x64's callers read other lists too, so a caller that calls the fan-out
@@ -104,7 +107,7 @@ pub fn dispatch_observers(ix: &Index<'_>) -> Found<DispatchObservers> {
       let callers = fan_outs
          .iter()
          .flat_map(|func| func.callers().into_iter().collect::<Vec<_>>())
-         .map(|caller| caller.steps())
+         .map(|caller| client_steps(&caller))
          .collect::<Vec<_>>();
       locks = callers
          .iter()
@@ -138,11 +141,11 @@ pub fn dispatch_observers(ix: &Index<'_>) -> Found<DispatchObservers> {
    };
    let found = ix
       .heads(REGISTER_HEAD, |head| {
-         head.iter().any(|step| touches(step).is_some())
+         rebased(head).iter().any(|step| touches(step).is_some())
       })
       .into_iter()
       .filter_map(|func| {
-         let steps = func.steps();
+         let steps = client_steps(&func);
          let lock = locks[steps.iter().find_map(touches)?];
          // A constructor filling a client on its stack stores there too.
          let pushes = steps.iter().any(|step| {
@@ -191,6 +194,90 @@ fn vtables_passed(ix: &Index<'_>, func: &Func<'_>) -> usize {
    vtables.sort_unstable();
    vtables.dedup();
    vtables.len()
+}
+
+/// `func`'s steps with every access to a client field at the field's own
+/// offset ([`rebased`]).
+fn client_steps(func: &Func<'_>) -> Vec<Step> {
+   rebased(&func.steps())
+}
+
+/// `steps` with arm64's split offsets put back together. A field past the
+/// 0x7FF8 a load can reach (the observers' lock is at 0x8318 on macOS
+/// 2.0.101989) is read through a register first moved by whole pages, or by a
+/// constant from another register. A pair loaded through one becomes two loads.
+fn rebased(steps: &[Step]) -> Vec<Step> {
+   const PAGE: isize = 0x1000;
+   let mut moved = HashMap::<Reg, isize>::new();
+   let mut constants = HashMap::<Reg, isize>::new();
+   steps
+      .iter()
+      .flat_map(|step| {
+         let mut step = *step;
+         let mut second = None;
+         let by = |base: Reg| moved.get(&base).copied().unwrap_or_default();
+         let mut derived = None;
+         let mut constant = None;
+         match &mut step.op {
+            Op::Offset { reg, base, offset } => {
+               let split = *offset != 0 && *offset % PAGE == 0;
+               *offset += by(*base);
+               if split {
+                  derived = Some((*reg, *offset));
+               }
+            },
+            &mut Op::LoadPair {
+               regs: [reg, next],
+               base,
+               offset,
+               size,
+            } if by(base) != 0 => {
+               let offset = offset + by(base);
+               let load = |reg, offset| {
+                  Op::Load {
+                     reg,
+                     base,
+                     offset,
+                     size,
+                  }
+               };
+               second = Some(Step {
+                  op: load(next, offset + isize::from(size)),
+                  ..step
+               });
+               step.op = load(reg, offset);
+            },
+            Op::Load { base, offset, .. } | Op::Store { base, offset, .. } => *offset += by(*base),
+            Op::Imm { reg, value } => {
+               constant = isize::try_from(*value).ok().map(|value| (*reg, value));
+            },
+            Op::Other => {
+               if let Native::Arm64(Insn::Other(word)) = step.native
+                  && word & 0xFFE0_FC00 == 0x8B00_0000
+               {
+                  let [reg, left, right] =
+                     [word, word >> 5, word >> 16].map(|reg| (reg & 31) as Reg);
+                  let sum = match (constants.get(&left), constants.get(&right)) {
+                     (None, Some(&value)) => Some((left, value)),
+                     (Some(&value), None) => Some((right, value)),
+                     _ => None,
+                  };
+                  if let Some((base, offset)) = sum {
+                     step.op = Op::Offset { reg, base, offset };
+                     derived = Some((reg, offset));
+                  }
+               }
+            },
+            _ => {},
+         }
+         let kept = |reg: &Reg| step.writes & 1 << reg == 0;
+         moved.retain(|reg, _| kept(reg));
+         constants.retain(|reg, _| kept(reg));
+         moved.extend(derived);
+         constants.extend(constant);
+         [Some(step), second].into_iter().flatten()
+      })
+      .collect()
 }
 
 /// The lock word of each `RwLock<Vec<_>>` whose pointer and length `steps`

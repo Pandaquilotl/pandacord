@@ -82,7 +82,7 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
       &COLUMN,
       found.column,
       column_detour as *const () as usize,
-   ) || hook_width_call(image, found.column_site);
+   ) || hook_width_call(image, found.column_site, column_width_detour);
    let hooked = hook(
       image,
       &WIDTH,
@@ -95,7 +95,9 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
          found.publish,
          publish_detour as *const () as usize,
       )
-      && found.publish_site.is_none_or(|site| hook_width_call(image, site))
+      && found
+         .publish_site
+         .is_none_or(|site| hook_width_call(image, site, publish_width_detour))
       && match found.gate {
          HandleGate::Call { covered, site } => hook_covered(image, covered, site),
          HandleGate::Field(patch) => FLAG.set(patch).is_ok(),
@@ -136,11 +138,11 @@ fn hook_covered(image: &Image<'static>, _covered: usize, site: usize) -> bool {
 }
 
 /// Points a layout call of the width getter, `column`'s or the render's
-/// inlined `publish`'s, at [`column_width_detour`].
-fn hook_width_call(image: &Image<'static>, site: usize) -> bool {
+/// inlined `publish`'s, at `detour`.
+fn hook_width_call(image: &Image<'static>, site: usize, detour: WidthFn) -> bool {
    // SAFETY: runs from `prepare` before Discord's threads; the detour takes the
    // getter's exact arguments and calls the getter through `WIDTH`.
-   match unsafe { image.hook_call(site, &[], column_width_detour as *const () as usize) } {
+   match unsafe { image.hook_call(site, &[], detour as *const () as usize) } {
       Ok(_) => {
          log::info!("channel sidebar: hooked a layout width call @ {site:#x}");
          true
@@ -241,16 +243,28 @@ unsafe extern "C" fn column_width_detour(root: *const c_void, cx: *const c_void)
    width
 }
 
+/// The width call of a `publish` inlined into the render.
+unsafe extern "C" fn publish_width_detour(root: *const c_void, cx: *const c_void) -> f32 {
+   // SAFETY: forwards the getter's own arguments.
+   publishing(|| unsafe { width_detour(root, cx) })
+}
+
 unsafe extern "C" fn publish_detour(root: *const c_void, target: *const c_void, cx: *const c_void) {
    let publish = *PUBLISH.wait();
+   // SAFETY: forwards the publish's own arguments.
+   publishing(|| unsafe { publish(root, target, cx) });
+}
+
+/// Runs `read`, whose width calls are for what other views see.
+fn publishing<T>(read: impl FnOnce() -> T) -> T {
    let outer = LAYOUT.replace(true);
    #[cfg(all(windows, x86_desktop))]
    PUBLISHING.set(true);
-   // SAFETY: forwards the publish's own arguments.
-   unsafe { publish(root, target, cx) };
+   let out = read();
    #[cfg(all(windows, x86_desktop))]
    PUBLISHING.set(false);
    LAYOUT.set(outer);
+   out
 }
 
 unsafe extern "C" fn covered_detour(root: *const c_void, extra: *const c_void) -> bool {

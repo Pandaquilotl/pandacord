@@ -843,6 +843,8 @@ fn is_child(ix: &Index<'_>, target: usize) -> bool {
 /// The frame slots after the `dm-status` load at `anchor`: the row copies the
 /// option from its props, `mov rax, [r]; mov [frame+some], rax; mov rax,
 /// [r+8]; mov [frame+user], rax`, and tests `cmp qword ptr [frame+some], 0`.
+/// Windows 2.0.101989 keeps the tag in a callee-saved register and tests it
+/// there, right before it spills it.
 fn option_user(steps: &[Step], anchor: usize, base: Reg) -> Option<(usize, usize)> {
    // `(register, frame offset)`. The copies go through `rax` up to build 2383,
    // which uses `rcx`.
@@ -884,9 +886,14 @@ fn option_user(steps: &[Step], anchor: usize, base: Reg) -> Option<(usize, usize
          .rev()
          .find(|&before| matches!(load(&steps[before]), Some((_, base, 0)) if base == from))?;
       let (tag, props, _) = load(&steps[tag_at])?;
-      let some = steps[tag_at + 1..]
+      let kept = steps[tag_at + 1..]
          .iter()
          .take_while(|step| step.writes & 1 << tag == 0)
+         .map(|step| step.at)
+         .collect::<Vec<_>>();
+      let some = steps[tag_at + 1..]
+         .iter()
+         .take(kept.len())
          .find_map(|step| frame_slot(store(step)).filter(|&(reg, _)| reg == tag))
          .map(|(_, some)| some)?;
       let tested = steps.iter().any(|step| {
@@ -897,6 +904,8 @@ fn option_user(steps: &[Step], anchor: usize, base: Reg) -> Option<(usize, usize
                size: 8,
                value: 0,
             }
+            || matches!(step.op, Op::Test { lhs, rhs: Value::Reg(rhs), size: 8 }
+               if lhs == tag && rhs == tag && kept.contains(&step.at))
       });
       (props == from && tested)
          .then_some((usize::try_from(some).ok()?, usize::try_from(user).ok()?))

@@ -132,6 +132,8 @@ pub mod mana_theme;
 mod metallib;
 #[cfg(desktop_locators)]
 pub mod select;
+#[cfg(desktop_locators)]
+mod spirv;
 
 use phoenix_hook::{
    arm64::Insn,
@@ -2025,23 +2027,15 @@ pub const LOCATORS: &[Locator] = &[
       run:      |ix| {
          let found = channel::channel_toolbar(ix)?;
          Ok(format!(
-            "button {}, append {}, id {:#x}, sizes {:#x}/{:#x}, click +{:#x}",
+            "button {} (flag {}), append {}, id {:#x}, sizes {:#x}/{:#x}, click +{:#x}",
             hookable(ix, found.button)?,
+            found.button_flag,
             hookable(ix, found.append)?,
             found.members_id,
             found.button_size,
             found.toolbar_size,
             found.on_click
          ))
-      },
-   },
-   #[cfg(desktop_locators)]
-   Locator {
-      name:     "ready text",
-      families: DESKTOP,
-      run:      |ix| {
-         let parse = ready_parse(ix)?;
-         hookable(ix, ready::ready_text(ix, &parse)?)
       },
    },
    #[cfg(desktop_locators)]
@@ -2061,8 +2055,7 @@ pub const LOCATORS: &[Locator] = &[
       name:     "ready source",
       families: DESKTOP,
       run:      |ix| {
-         let parse = ready_parse(ix)?;
-         let source = ready::ready_source(ix, ready::ready_text(ix, &parse)?)?;
+         let source = ready::ready_source(ix)?;
          Ok(format!(
             "{} (text {})",
             hookable(ix, source.handler)?,
@@ -2182,16 +2175,32 @@ fn hands_on_to_platform(ix: &Index<'_>, func: &Func<'_>) -> bool {
    method && head[..call].iter().all(|step| step.writes & 1 << fonts == 0)
 }
 
-/// GPUI's Windows restart script.
+/// GPUI's Windows restart script, whose environment variables start with
+/// `$prefix`.
 #[cfg(desktop_locators)]
-pub const WINDOWS_RESTART_SCRIPT: &str = r#"
-            $pidToWaitFor = $env:ZED_RESTART_PID
-            $exePath = $env:ZED_RESTART_EXECUTABLE
-            $argumentList = $env:ZED_RESTART_ARGUMENTS
+macro_rules! restart_script {
+   ($prefix:literal) => {
+      concat!(
+         r#"
+            $pidToWaitFor = $env:"#,
+         $prefix,
+         r#"_RESTART_PID
+            $exePath = $env:"#,
+         $prefix,
+         r#"_RESTART_EXECUTABLE
+            $argumentList = $env:"#,
+         $prefix,
+         r#"_RESTART_ARGUMENTS
 
-            [Environment]::SetEnvironmentVariable("ZED_RESTART_PID", $null)
-            [Environment]::SetEnvironmentVariable("ZED_RESTART_EXECUTABLE", $null)
-            [Environment]::SetEnvironmentVariable("ZED_RESTART_ARGUMENTS", $null)
+            [Environment]::SetEnvironmentVariable(""#,
+         $prefix,
+         r#"_RESTART_PID", $null)
+            [Environment]::SetEnvironmentVariable(""#,
+         $prefix,
+         r#"_RESTART_EXECUTABLE", $null)
+            [Environment]::SetEnvironmentVariable(""#,
+         $prefix,
+         r#"_RESTART_ARGUMENTS", $null)
 
             while ($true) {
                 $process = Get-Process -Id $pidToWaitFor -ErrorAction SilentlyContinue
@@ -2205,15 +2214,34 @@ pub const WINDOWS_RESTART_SCRIPT: &str = r#"
                 }
                 Start-Sleep -Seconds 0.1
             }
-            "#;
+            "#,
+      )
+   };
+}
 
-/// Where [`WINDOWS_RESTART_SCRIPT`] sits, read from the image alone.
+/// The restart script's variables start with `ZED` before 2.0.101989 and with
+/// `GPUI` from it on.
 #[cfg(desktop_locators)]
-pub fn windows_restart_script(image: &Image<'_>) -> Found<usize> {
-   crate::one(
-      "Windows restart script",
-      &image.find_data(WINDOWS_RESTART_SCRIPT.as_bytes()),
-   )
+pub const WINDOWS_RESTART_SCRIPTS: [(&str, &str); 2] = [
+   ("ZED", restart_script!("ZED")),
+   ("GPUI", restart_script!("GPUI")),
+];
+
+/// Where one of [`WINDOWS_RESTART_SCRIPTS`] sits, read from the image alone,
+/// and its index there.
+#[cfg(desktop_locators)]
+pub fn windows_restart_script(image: &Image<'_>) -> Found<(usize, usize)> {
+   let found = WINDOWS_RESTART_SCRIPTS
+      .iter()
+      .enumerate()
+      .flat_map(|(index, (_, script))| {
+         image
+            .find_data(script.as_bytes())
+            .into_iter()
+            .map(move |at| (at, index))
+      })
+      .collect::<Vec<_>>();
+   crate::one("Windows restart script", &found)
 }
 
 /// The `ClientAccessGate` read the runtime makes answer "no gate".
@@ -2222,12 +2250,16 @@ pub fn windows_restart_script(image: &Image<'_>) -> Found<usize> {
 /// call is the read, and then the read itself. Builds since 2.0.101334 inline
 /// the stub's `!= 2` test into the page, leaving the read as the call whose
 /// result the page compares with 2; [`gate_read_by_cmp`] catches that form.
+/// 2.0.101989 dropped the blocked page's announcement, and the app's root,
+/// which has the "Try Again" button, compares the read the same way.
 pub fn access_gate<'ix>(ix: &'ix Index<'ix>) -> Found<Func<'ix>> {
    const STUB: usize = 64;
 
-   let page = ix
-      .literal(b"desktop_access_gate_blocked")
-      .one("access gate page")?;
+   let blocked = ix.literal(b"desktop_access_gate_blocked");
+   if blocked.is_empty() {
+      return gate_read_by_cmp(ix, &ix.literal(b"main-app-retry").one("app root")?);
+   }
+   let page = blocked.one("access gate page")?;
    let reads = page
       .calls()
       .windows(2)
@@ -2247,8 +2279,10 @@ pub fn access_gate<'ix>(ix: &'ix Index<'ix>) -> Found<Func<'ix>> {
 /// read answers the gate enum in the return register, which x86-64 compares
 /// directly (`cmp al, 2`); arm64 first masks it into another register (`and w,
 /// w0, #0xff`), so [`zero_extend`] follows that register into the `cmp`.
+/// 2.0.101989 has a `nop` or reloads in between.
 fn gate_read_by_cmp<'ix>(ix: &'ix Index<'ix>, page: &Func<'ix>) -> Found<Func<'ix>> {
-   let ret = ix.isa.ret();
+   const REACH: usize = 8;
+
    let steps = page.steps();
    let mut reads = steps
       .iter()
@@ -2257,14 +2291,19 @@ fn gate_read_by_cmp<'ix>(ix: &'ix Index<'ix>, page: &Func<'ix>) -> Found<Func<'i
          let Op::Call(target) = step.op else {
             return None;
          };
-         let next = steps.get(at + 1)?;
-         let tested = match zero_extend(next) {
-            Some((dst, src)) if src == ret => {
-               matches!(steps.get(at + 2)?.op, Op::Cmp { reg, value: 2 } if reg == dst)
-            },
-            _ => matches!(next.op, Op::Cmp { reg, value: 2 } if reg == ret),
-         };
-         tested.then(|| ix.func(target).ok()).flatten()
+         let mut answer = ix.isa.ret();
+         for next in steps[at + 1..].iter().take(REACH) {
+            match (next.op, zero_extend(next)) {
+               (Op::Cmp { reg, value }, _) if reg == answer => {
+                  return (value == 2).then(|| ix.func(target).ok()).flatten();
+               },
+               (Op::Call(_) | Op::Jump(_) | Op::Branch(_) | Op::Ret, _) => return None,
+               (_, Some((dst, src))) if src == answer => answer = dst,
+               _ if next.writes & 1 << answer != 0 => return None,
+               _ => {},
+            }
+         }
+         None
       })
       .collect::<Vec<Func<'ix>>>();
    reads.sort_unstable_by_key(|func| func.start);
@@ -3188,14 +3227,6 @@ fn inlined_emoji_check(ix: &Index<'_>) -> Found<EmojiCheck> {
    })
 }
 
-/// [`ready::ready_parse`] from the registry's READY handler.
-#[cfg(desktop_locators)]
-fn ready_parse<'ix>(ix: &'ix Index<'ix>) -> Found<Func<'ix>> {
-   let registry = ix.registry()?;
-   let id = registry.id("READY").ok_or("the registry has no READY")?;
-   ready::ready_parse(ix, registry.entry(id).handler)
-}
-
 /// `func` with the whole instructions an x86-64 entry hook displaces there.
 /// arm64 hooks always displace four.
 #[cfg(desktop_locators)]
@@ -3240,14 +3271,17 @@ pub fn stack_arity(ix: &Index<'_>, func: &Func<'_>) -> Option<usize> {
    highest.map(|arg| arg + 1)
 }
 
-/// Whether a hook that passes eight arguments on, as the element rule hooks
-/// do, hands `func` all of its own: none read past the eighth integer one,
-/// which arm64 and System V pass on the stack, or the eighth of any kind on
-/// Win64, which gives every argument the next place. An x86 float on the
+/// How many arguments the element rule hooks pass on.
+#[cfg(desktop_locators)]
+pub const PASSED: usize = 10;
+
+/// Whether a hook that passes [`PASSED`] arguments on hands `func` all of its
+/// own: none read past the last of as many integer ones, which arm64 and
+/// System V pass on the stack, or of any kind on Win64, which gives every
+/// argument the next place. An x86 float on the
 /// stack is read by an SSE instruction, which [`stack_arity`] leaves out.
 #[cfg(desktop_locators)]
 pub(crate) fn passes_on(ix: &Index<'_>, func: &Func<'_>) -> Found<()> {
-   const PASSED: usize = 8;
    let mut floats = None::<usize>;
    if matches!(ix.isa, crate::index::Isa::X86_64 { .. }) {
       crate::index::flow::walk(ix.isa, &framed_steps(func), |_, step, vals| {
@@ -3438,9 +3472,13 @@ mod tests {
    };
 
    #[test]
-   fn a_hook_refuses_a_pair_of_arguments_past_the_eighth() {
+   fn a_hook_refuses_a_pair_of_arguments_past_the_tenth() {
       // ldp x8, x9, [sp]; ret
       arm64(&[0xA940_27E8, 0xD65F_03C0], |ix| {
+         assert!(passes_on(ix, &ix.func(BASE).unwrap()).is_ok());
+      });
+      // ldp x8, x9, [sp, #16]; ret
+      arm64(&[0xA941_27E8, 0xD65F_03C0], |ix| {
          assert!(passes_on(ix, &ix.func(BASE).unwrap()).is_err());
       });
    }

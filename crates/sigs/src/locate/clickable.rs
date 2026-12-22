@@ -335,19 +335,22 @@ fn tooltip_of(ix: &Index<'_>, new: &Func<'_>, simd: bool) -> Found<usize> {
       .iter()
       .filter_map(|(&tooltip, &constant)| constant.then_some(tooltip))
       .collect::<Vec<_>>();
-   match (
+   let tooltip = match (
       placements.keys().collect::<Vec<_>>().as_slice(),
       constant.as_slice(),
    ) {
-      ([tooltip], _) => Ok(**tooltip),
-      (_, [tooltip]) => Ok(*tooltip),
+      ([tooltip], _) => **tooltip,
+      (_, [tooltip]) => *tooltip,
       _ => {
-         Err(format!(
+         return Err(format!(
             "Clickable::new {:#x} callers' tooltip placements: {placements:x?}",
             new.start
-         ))
+         ));
       },
-   }
+   };
+   // The byte before the placement is an unset flag, and in some builds the
+   // only one of the two a caller stores right after the copy.
+   Ok(tooltip + usize::from(unset.contains(&(tooltip + 1))))
 }
 
 /// The placements `new`'s callers set through byte setters, which macOS x64
@@ -648,6 +651,13 @@ fn moved_pieces(isa: Isa, steps: &[Step]) -> Vec<(Reg, Reg, isize, isize, u8)> {
    // Where each register's value was loaded from, the SIMD ones apart.
    let mut loaded = HashMap::<(bool, Reg), (Reg, isize, u8)>::new();
    let mut derived = HashMap::<Reg, (Reg, isize)>::new();
+   // 101989's `new` loads part of the block through pointers into the frame.
+   let root = |derived: &HashMap<Reg, (Reg, isize)>, base: Reg, offset: isize| {
+      match derived.get(&base) {
+         Some(&(root, by)) => (root, by + offset),
+         None => (base, offset),
+      }
+   };
    let mut pieces = Vec::new();
    for step in steps {
       for reg in 0..31 {
@@ -682,6 +692,7 @@ fn moved_pieces(isa: Isa, steps: &[Step]) -> Vec<(Reg, Reg, isize, isize, u8)> {
             offset,
             size: 8,
          } => {
+            let (base, offset) = root(&derived, base, offset);
             loaded.insert((false, reg), (base, offset, 8));
          },
          Op::VecLoad {
@@ -690,6 +701,7 @@ fn moved_pieces(isa: Isa, steps: &[Step]) -> Vec<(Reg, Reg, isize, isize, u8)> {
             offset,
             size,
          } => {
+            let (base, offset) = root(&derived, base, offset);
             loaded.insert((true, reg), (base, offset, size));
          },
          Op::VecLoadPair {
@@ -698,6 +710,7 @@ fn moved_pieces(isa: Isa, steps: &[Step]) -> Vec<(Reg, Reg, isize, isize, u8)> {
             offset,
             size,
          } => {
+            let (base, offset) = root(&derived, base, offset);
             loaded.insert((true, first), (base, offset, size));
             loaded.insert((true, second), (base, offset + isize::from(size), size));
          },

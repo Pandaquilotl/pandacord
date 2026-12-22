@@ -104,18 +104,25 @@ fn adding() -> bool {
 }
 
 /// `(engine, &mut Style, rem, scale, children, count)`, the rem size and
-/// scale floats.
+/// scale floats, with the node's key before the style where [`NodeLayout::at`]
+/// says so.
+///
+/// [`NodeLayout::at`]: phoenix_sigs::locate::elements::NodeLayout::at
 ///
 /// # Safety
 /// `call` is Discord's, of the layout engine's entry.
 unsafe fn request_layout(call: Call) -> usize {
-   let rem = call.float(0, 2);
-   if (4.0..=256.0).contains(&rem) {
-      let _ = REM.try_with(|cell| cell.set(rem));
+   if let Some(at) = FOUND.get().map(|found| found.nodes.at) {
+      let rem = call.float(0, at + 1);
+      if (4.0..=256.0).contains(&rem) {
+         let _ = REM.try_with(|cell| cell.set(rem));
+      }
+      // SAFETY: the style the engine is handed, `&mut Style`, and the number
+      // of children.
+      guard("styling a layout node", || unsafe {
+         style_node(call.x[at], call.int(at + 2, 2));
+      });
    }
-   // SAFETY: the style the engine is handed, `&mut Style`, and the number of
-   // children.
-   guard("styling a layout node", || unsafe { style_node(call.x[1], call.int(3, 2)) });
    // SAFETY: the caller's call.
    unsafe { NODE.pass(&call) }
 }
@@ -1143,8 +1150,8 @@ mod tests {
       }
       let original = hook!("original", note).detour as *mut std::ffi::c_void;
       let passed = Call {
-         x: [1, 2, 3, 4, 5, 6, 7, 8],
-         d: std::array::from_fn(|at| f64::from(9 + u8::try_from(at).unwrap_or(0))),
+         x: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+         d: std::array::from_fn(|at| f64::from(11 + u8::try_from(at).unwrap_or(0))),
       };
       FRAMES.set(vec![Frame::default()]);
       for hook in [&DIV, &NODE, &SVG].into_iter().chain(&HOOKS) {

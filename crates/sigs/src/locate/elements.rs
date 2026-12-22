@@ -32,6 +32,7 @@ use crate::{
       kept,
       off_stack,
       one_decoded,
+      paint::vector_read,
       passes_on,
       regs_of,
       seeded_steps,
@@ -682,6 +683,10 @@ pub struct NodeLayout {
    /// style. `rem_size` and `scale_factor` ride in the first two float
    /// registers.
    pub request: usize,
+   /// Which integer argument of `request` the style is: 1, or 2 from
+   /// 2.0.101989, which keeps the nodes of the last frame and passes the
+   /// node's key before the style.
+   pub at:      usize,
    pub style:   NodeStyle,
 }
 
@@ -707,25 +712,51 @@ pub struct NodeStyle {
 /// them. Its first call turns the `Style` into taffy's, and reads each field
 /// `node_style` finds where it has it, a set of edges or sizes by its first
 /// field or the address of it handed to a helper.
+///
+/// From 2.0.101989 the requests of measured and unmeasured nodes share one
+/// function that updates the node a key names, and reads the `Style` itself.
+/// Each measured one is a copy with a caller of its own, so the request is the
+/// caller of the shared function that several elements call.
 pub fn node_layout(ix: &Index<'_>) -> Found<NodeLayout> {
    const HEAD: usize = 24;
-   let found = ix
+   const MEASURED: usize = 8;
+   let expects = ix
       .literal(b"we should avoid taffy layout errors")
-      .and(&ix.source("src/taffy.rs"))
-      .filter(|func| {
-         [(1, 0), (2, 2), (3, 2)]
-            .into_iter()
-            .all(|(arg, floats)| kept(ix, func, ix.isa.int_arg(arg, floats), HEAD))
-            && !boxes_children(ix, func)
-      })
+      .and(&ix.source("src/taffy.rs"));
+   let keyed = expects
       .iter()
+      .filter(|func| func.callers().and(&expects).len() >= MEASURED)
       .map(|func| func.start)
       .collect::<Vec<_>>();
-   let request = one("TaffyLayoutEngine::request_layout", &found)?;
+   let (request, reader, at) = if keyed.is_empty() {
+      let found = expects
+         .filter(|func| {
+            [(1, 0), (2, 2), (3, 2)]
+               .into_iter()
+               .all(|(arg, floats)| kept(ix, func, ix.isa.int_arg(arg, floats), HEAD))
+               && !boxes_children(ix, func)
+         })
+         .iter()
+         .map(|func| func.start)
+         .collect::<Vec<_>>();
+      let request = one("TaffyLayoutEngine::request_layout", &found)?;
+      (request, ix.func(request)?.call(0)?, 1)
+   } else {
+      let shared = ix.func(one("TaffyLayoutEngine's shared request", &keyed)?)?;
+      let request = shared
+         .callers()
+         .filter(|func| func.callers().len() > 1)
+         .one("TaffyLayoutEngine::request_layout")?;
+      (request.start, shared, 2)
+   };
    passes_on(ix, &ix.func(request)?)?;
-   let to_taffy = ix.func(request)?.call(0)?;
    let style = node_style(ix)?;
-   let read = reads(ix, &to_taffy);
+   let arg = if at == 1 {
+      ix.isa.slot_arg(0)
+   } else {
+      ix.isa.arg(at)
+   };
+   let read = reads(ix, &reader, arg.ok_or("no style register")?);
    let fields = [
       style.display,
       style.position,
@@ -738,14 +769,11 @@ pub fn node_layout(ix: &Index<'_>) -> Found<NodeLayout> {
       style.max_size[0],
    ];
    for field in fields {
-      if !read.contains(&field) {
-         return Err(format!("{to_taffy:?} reads no Style field at {field:#x}"));
+      if !read.iter().any(|range| range.contains(&field)) {
+         return Err(format!("{reader:?} reads no Style field at {field:#x}"));
       }
    }
-   Ok(NodeLayout {
-      request,
-      style,
-   })
+   Ok(NodeLayout { request, at, style })
 }
 
 /// Whether `func` stores its children, argument 2, anywhere but its own
@@ -879,26 +907,28 @@ fn refine_copies(ix: &Index<'_>, steps: Vec<Step>) -> Vec<(usize, usize, u8)> {
    copies
 }
 
-/// The offsets a function returning through a slot loads through its first
-/// argument, or a register holding it, or takes the address of.
-fn reads(ix: &Index<'_>, func: &Func<'_>) -> Vec<usize> {
-   let Some(arg) = ix.isa.slot_arg(0) else {
-      return Vec::new();
-   };
-   let mut offsets = Vec::new();
-   flow::follow(ix.isa, &func.steps(), arg, |step, holds| {
-      match step.op {
-         Op::Load { base, offset, .. } | Op::Offset { base, offset, .. } if holds(base) => {
-            offsets.extend(usize::try_from(offset));
-         },
-         Op::LoadPair { base, offset, size, .. } if holds(base) => {
-            offsets.extend(usize::try_from(offset));
-            offsets.extend(usize::try_from(offset).map(|at| at + usize::from(size)));
-         },
-         _ => {},
-      }
+/// The bytes a function loads through its argument in `arg`, or a register
+/// holding it, or takes the address of.
+fn reads(ix: &Index<'_>, func: &Func<'_>, arg: Reg) -> Vec<std::ops::Range<usize>> {
+   let steps = seeded_steps(ix, func.steps(), &[(arg, 0)]);
+   let mut ranges = Vec::new();
+   flow::walk(ix.isa, &steps, |_, step, regs| {
+      let read = match step.op {
+         Op::Load {
+            base, offset, size, ..
+         } => Some((base, offset, size.into())),
+         Op::Offset { base, offset, .. } => Some((base, offset, 1)),
+         Op::LoadPair {
+            base, offset, size, ..
+         } => Some((base, offset, 2 * usize::from(size))),
+         _ => vector_read(ix, step),
+      };
+      ranges.extend(read.and_then(|(base, offset, size)| {
+         let at = usize::try_from(arg_offset(regs[usize::from(base)])? + offset).ok()?;
+         Some(at..at + size)
+      }));
    });
-   offsets
+   ranges
 }
 
 #[cfg(test)]

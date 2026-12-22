@@ -8,31 +8,11 @@ use crate::{
       Op,
       Reg,
       Value,
-      flow,
    },
 };
 
-/// How many instructions open a READY caller before what tells it apart.
+/// How many instructions open a parse before it has stored its text.
 const HEAD: usize = 48;
-
-/// `serde_json::from_slice::<Ready>`, `fn(out, &mut SliceRead)`, the first
-/// call of the `READY` handler `ready`. The session's handler and its text
-/// parse call it too.
-pub fn ready_parse<'ix>(ix: &'ix Index<'ix>, ready: usize) -> Found<Func<'ix>> {
-   let first = *ix
-      .func(ready)?
-      .calls()
-      .first()
-      .ok_or_else(|| format!("READY handler at {ready:#x} makes no call"))?;
-   let parse = ix.func(first)?;
-   let callers = parse.callers().len();
-   if callers < 3 {
-      return Err(format!(
-         "READY's first call at {first:#x} has {callers} callers, too few for its parse"
-      ));
-   }
-   Ok(parse)
-}
 
 /// `serde_json::from_slice::<ReadySupplemental>`, `fn(out, ptr, len) -> out`.
 ///
@@ -55,59 +35,44 @@ pub fn supplemental_text(ix: &Index<'_>, handler: usize) -> Found<usize> {
    Ok(first)
 }
 
-/// The session's READY parse for text under 2 MB, `fn(out, ptr, len) -> out`:
-/// the caller of [`ready_parse`] that stores the text it takes into its reader
-/// as it opens.
-pub fn ready_text(ix: &Index<'_>, parse: &Func<'_>) -> Found<usize> {
-   let ptr = ix.isa.slot_arg(0).ok_or("no text argument register")?;
-   let len = ix.isa.slot_arg(1).ok_or("no length argument register")?;
-   parse
-      .callers()
-      .filter(|func| stores_text(func, ptr, len))
-      .one("READY text parse")
-      .map(|func| func.start)
-}
-
 /// The session's READY handler and the gateway frame's text accessor it reads
 /// READY's text through.
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ReadySource {
-   /// The handler, a future's poll `fn(out, self, cx) -> out` that passes the
-   /// text to [`ready_text`].
+   /// The handler, a future's poll `fn(out, self, cx) -> out` that parses the
+   /// text.
    pub handler: usize,
    /// `fn(&Arc<Frame>) -> &str`. Discord reads READY's text through it again
    /// after the parse to hydrate guilds from the spans the parse recorded.
    pub text:    usize,
 }
 
-/// The caller of [`ready_text`] at `text` and the call whose result it passes
-/// as the text.
-pub fn ready_source(ix: &Index<'_>, text: usize) -> Found<ReadySource> {
-   let ptr = ix.isa.slot_arg(0).ok_or("no text argument register")?;
-   let ret = ix.isa.ret();
+/// The one function that enters the `ready.parse_step` span and compares the
+/// length a call returned with 2 MB.
+///
+/// Up to that length it parses the text in one step. That call reads the frame's text, and the handler repeats it for the
+/// text it parses.
+pub fn ready_source(ix: &Index<'_>) -> Found<ReadySource> {
+   // A nop can follow the call on Win64.
+   const REACH: usize = 3;
+   // `<= limit`, or `< limit + 1` on x86-64.
+   const LIMIT: std::ops::RangeInclusive<u64> = 0x20_0000..=0x20_0001;
+
    let mut found = Vec::new();
-   for site in ix.call_sites(text) {
-      let Some(caller) = ix.function(site) else {
-         continue;
-      };
-      let steps = caller.steps();
-      let Some(at) = steps.iter().position(|step| step.at == site) else {
-         continue;
-      };
-      let Some(call) = steps[..at].iter().rposition(flow::calls) else {
-         continue;
-      };
-      let Op::Call(source) = steps[call].op else {
-         continue;
-      };
-      let mut fed = false;
-      flow::follow(ix.isa, &steps[call + 1..=at], ret, |step, holds| {
-         if step.at == site {
-            fed = holds(ptr);
+   for handler in ix.literal(b"ready.parse_step").iter() {
+      let steps = handler.steps();
+      for (at, step) in steps.iter().enumerate() {
+         let Op::Call(text) = step.op else {
+            continue;
+         };
+         let measured = steps[at + 1..]
+            .iter()
+            .take(REACH)
+            .any(|step| matches!(step.op, Op::Cmp { value, .. } if LIMIT.contains(&value)));
+         let repeated = steps[at + 1..].iter().any(|step| step.op == Op::Call(text));
+         if measured && repeated {
+            found.push((handler.start, text));
          }
-      });
-      if fed {
-         found.push((caller.start, source));
       }
    }
    let (handler, text) = crate::only(found, "READY text source")?;
