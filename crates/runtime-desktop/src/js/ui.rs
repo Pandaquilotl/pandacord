@@ -2223,7 +2223,7 @@ fn on_server_folders<'js>(
          let mut handlers = registry.server_folders.borrow_mut();
          handlers.retain(|(known, ..)| *known != id);
          if handlers.is_empty() {
-            server_folders::watch(false);
+            server_folders::watch(server_folders::Listener::Js, false);
          }
       }
    })?;
@@ -2231,7 +2231,7 @@ fn on_server_folders<'js>(
       .server_folders
       .borrow_mut()
       .push((id, plugin.to_owned(), handler));
-   server_folders::watch(true);
+   server_folders::watch(server_folders::Listener::Js, true);
    Ok(remove)
 }
 
@@ -2254,7 +2254,7 @@ pub fn unload_server_folders(registry: &Desktop<'_>, plugin: &str) {
    let before = handlers.len();
    handlers.retain(|(_, owner, _)| owner != plugin);
    if handlers.len() != before && handlers.is_empty() {
-      server_folders::watch(false);
+      server_folders::watch(server_folders::Listener::Js, false);
    }
 }
 

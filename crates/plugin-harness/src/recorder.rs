@@ -103,6 +103,8 @@ struct State {
    composed: Vec<String>,
    /// The banners the plugins showed, as title and body.
    banners:  Vec<(String, String)>,
+   /// The server folders the plugins opened or closed, oldest first.
+   folders:  Vec<(u64, bool)>,
    /// The themes and fonts the plugins have on.
    looks:    Vec<(u64, Look)>,
    /// The tweaks the plugins hold.
@@ -210,6 +212,7 @@ impl Recorder {
             copied:   Vec::new(),
             composed: Vec::new(),
             banners:  Vec::new(),
+            folders:  Vec::new(),
             looks:    Vec::new(),
             tweaks:   Vec::new(),
             hidden:   Vec::new(),
@@ -309,6 +312,11 @@ impl Recorder {
 
    pub fn banners(&self) -> Vec<(String, String)> {
       self.with(|state| state.banners.clone())
+   }
+
+   /// The server folders the plugins opened or closed, oldest first.
+   pub fn folders(&self) -> Vec<(u64, bool)> {
+      self.with(|state| state.folders.clone())
    }
 
    pub fn opened(&self) -> Vec<String> {
@@ -527,8 +535,9 @@ impl Platform for Recorder {
       body: Option<&str>,
       _sticky: bool,
       _picture: Option<BannerPicture<'_>>,
+      link: Option<&str>,
    ) {
-      record(format!("banner {plugin:?} {title:?} {body:?}"));
+      record(format!("banner {plugin:?} {title:?} {body:?} {link:?}"));
       let banner = (title.to_owned(), body.unwrap_or_default().to_owned());
       self.with(|state| state.banners.push(banner));
    }
@@ -774,6 +783,25 @@ impl Platform for Recorder {
          return Err(UiRefusal::NotOnThisPlatform);
       }
       self.set("voice joins".to_owned(), on);
+      Ok(())
+   }
+
+   fn server_folders(&self, on: bool) -> Result<(), UiRefusal> {
+      if !self.asked("server_folders", format!("server_folders {on:?}")) {
+         return Err(UiRefusal::NotOnThisPlatform);
+      }
+      self.set("server folders".to_owned(), on);
+      Ok(())
+   }
+
+   fn set_server_folder(&self, folder: u64, open: bool) -> Result<(), UiRefusal> {
+      if !self.asked(
+         "set_server_folder",
+         format!("set_server_folder {folder} {open}"),
+      ) {
+         return Err(UiRefusal::NotOnThisPlatform);
+      }
+      self.with(|state| state.folders.push((folder, open)));
       Ok(())
    }
 

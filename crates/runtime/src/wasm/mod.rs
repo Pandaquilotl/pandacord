@@ -212,14 +212,18 @@ pub struct Guest {
 
 /// A plugin's state that outlives its store across restarts.
 pub struct Shared {
-   name:        String,
-   permissions: Arc<Permissions>,
-   specs:       Mutex<Vec<bindings::sunbird::plugin::settings::Spec>>,
-   shortcuts:   Mutex<Vec<bindings::sunbird::plugin::settings::Shortcut>>,
-   chosen:      Mutex<BTreeMap<String, Chosen>>,
-   storage:     PathBuf,
-   io:          Mutex<Io>,
-   stored:      Arc<Mutex<imports::Stored>>,
+   name:         String,
+   permissions:  Arc<Permissions>,
+   specs:        Mutex<Vec<bindings::sunbird::plugin::settings::Spec>>,
+   shortcuts:    Mutex<Vec<bindings::sunbird::plugin::settings::Shortcut>>,
+   multiselects: Mutex<Vec<bindings::sunbird::plugin::settings::Multiselect>>,
+   /// Links in the messages whose menu the plugin's rows were pressed in, which
+   /// it may put back after taking them off.
+   vouched:      Mutex<crate::permissions::Links>,
+   chosen:       Mutex<BTreeMap<String, Chosen>>,
+   storage:      PathBuf,
+   io:           Mutex<Io>,
+   stored:       Arc<Mutex<imports::Stored>>,
 }
 
 impl Shared {
@@ -260,6 +264,7 @@ pub struct Exports {
    option_hints:  Option<handlers::option_suggestions_handler::Guest>,
    gif:           Option<handlers::gif_handler::Guest>,
    voice:         Option<handlers::voice_join_handler::Guest>,
+   folders:       Option<handlers::folders_handler::Guest>,
    account:       Option<handlers::account_handler::Guest>,
    gateway_send:  Option<handlers::gateway_send_handler::Guest>,
 }
@@ -298,6 +303,7 @@ impl Exports {
          option_hints:  optional!(option_suggestions_handler),
          gif:           optional!(gif_handler),
          voice:         optional!(voice_join_handler),
+         folders:       optional!(folders_handler),
          account:       optional!(account_handler),
          gateway_send:  optional!(gateway_send_handler),
       })
@@ -784,6 +790,8 @@ impl Host {
             permissions: Arc::new(permissions),
             specs:       Mutex::new(Vec::new()),
             shortcuts:   Mutex::new(Vec::new()),
+            multiselects: Mutex::new(Vec::new()),
+            vouched:     Mutex::default(),
             chosen:      Mutex::new(chosen),
             stored:      imports::stored(&storage),
             storage,
@@ -1315,6 +1323,7 @@ impl Plugin {
       } else {
          lock(&self.shared.shortcuts).clone()
       };
+      let multiselects = lock(&self.shared.multiselects).clone();
       let chosen = lock(&self.shared.chosen).clone();
       let state = match &*lock(&self.state) {
          Lifecycle::Unsupported { requested } => PluginState::Unsupported { requested: *requested },
@@ -1330,6 +1339,11 @@ impl Plugin {
          settings: specs
             .iter()
             .map(|spec| imports::setting_of(spec, chosen.get(&spec.key)))
+            .chain(
+               multiselects
+                  .iter()
+                  .map(|spec| imports::multiselect_setting(spec, chosen.get(&spec.key))),
+            )
             .chain(
                shortcuts
                   .iter()

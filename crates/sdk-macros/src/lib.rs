@@ -528,6 +528,26 @@ fn expand(plugin: Plugin, implemented: &[String]) -> syn::Result<proc_macro2::To
          },
       },
       Handler {
+         export:  "folders-handler",
+         grant:   None,
+         methods: &["server_folders"],
+         items:   quote! {
+            /// What the server list shows, once at first and then on each
+            /// change, after `watch_server_folders`.
+            async fn server_folders(_tag: Tag, _folders: #imports::ui::ServerFolders) {}
+         },
+         forward: quote! {
+            impl #handlers::folders_handler::Guest for SunbirdExports {
+               async fn on_server_folders(tag: u32, folders: #imports::ui::ServerFolders) {
+                  let Ok(tag) = Tag::try_from(tag) else {
+                     return;
+                  };
+                  <#ty as Plugin>::server_folders(tag, folders).await;
+               }
+            }
+         },
+      },
+      Handler {
          export:  "account-handler",
          grant:   None,
          methods: &["account_switched"],

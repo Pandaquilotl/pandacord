@@ -81,6 +81,16 @@ impl appearance::Host for Guest {
       self.look(&crate::Look::ThemeFile(file))
    }
 
+   fn current_theme(&mut self) -> Option<String> {
+      crate::platform()?.current_theme()
+   }
+
+   fn clear_theme(&mut self) {
+      if let Some(platform) = crate::platform() {
+         platform.clear_theme();
+      }
+   }
+
    fn theme_css(&mut self, css: String) -> Result<Resource<Look>, appearance::LookError> {
       self.look(&crate::Look::ThemeCss(css))
    }

@@ -30,6 +30,10 @@ interface appearance {
    themes: func() -> result<list<theme>, look-error>;
    /// Saved, so it comes back when Discord starts.
    apply-theme: func(file: string) -> result<look, look-error>;
+   /// The file of the theme showing, whether a plugin or the Themes tab applied it.
+   current-theme: func() -> option<string>;
+   /// Brings back Discord's colors, whoever changed them.
+   clear-theme: func();
    theme-css: func(css: string) -> result<look, look-error>;
    open-themes-folder: func() -> result<_, look-error>;
    /// Installed font families.

@@ -384,6 +384,13 @@ impl Links {
       }
    }
 
+   /// Takes in what `other` found too.
+   pub(crate) fn merge(&mut self, other: Self) {
+      for (url, hosts) in other.0 {
+         self.0.entry(url).or_default().extend(hosts);
+      }
+   }
+
    pub fn urls(&self) -> impl Iterator<Item = &str> {
       self.0.keys().map(String::as_str)
    }

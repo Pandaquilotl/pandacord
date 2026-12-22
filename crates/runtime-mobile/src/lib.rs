@@ -262,6 +262,7 @@ impl Platform for Mobile {
       body: Option<&str>,
       sticky: bool,
       _picture: Option<phoenix_runtime::BannerPicture<'_>>,
+      _link: Option<&str>,
    ) {
       patches::banners::show_banner(
          title.to_owned(),
@@ -321,6 +322,7 @@ impl Platform for Mobile {
          | Tweak::NoAfkMove
          | Tweak::SaveAvatars
          | Tweak::CollapseChannels
+         | Tweak::FolderSidebar
          | Tweak::ExpandProfileRoles
          | Tweak::StayAfterForward
          | Tweak::NoF1

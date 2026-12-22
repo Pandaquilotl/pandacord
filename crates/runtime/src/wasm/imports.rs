@@ -421,7 +421,7 @@ pub fn value_of(chosen: &Chosen) -> settings::Value {
       Chosen::Switch(on) => settings::Value::Switch(*on),
       Chosen::Number(number) => settings::Value::Number(*number),
       Chosen::Text(text) => settings::Value::Text(text.clone()),
-      // WIT has no multiselect, so a list here was saved by a JS plugin of the same name.
+      // `value` is older than multiselects, which plugins read with `get-list`.
       Chosen::List(_) => settings::Value::None,
    }
 }
@@ -474,6 +474,43 @@ pub fn setting_of(spec: &settings::Spec, chosen: Option<&Chosen>) -> Setting {
       control,
       multiline: matches!(spec.kind, settings::Kind::Multiline(_)),
    }
+}
+
+/// The multiselect as the platform's settings page shows it.
+#[must_use]
+pub fn multiselect_setting(spec: &settings::Multiselect, chosen: Option<&Chosen>) -> Setting {
+   Setting {
+      key:         spec.key.clone(),
+      title:       spec.title.clone(),
+      description: spec.description.clone(),
+      control:     Control::Multi {
+         options: spec
+            .options
+            .iter()
+            .map(|option| {
+               Choice {
+                  value: option.value.clone(),
+                  label: option.label.clone(),
+               }
+            })
+            .collect(),
+         chosen:  picked(spec, chosen),
+      },
+      multiline:   false,
+   }
+}
+
+fn picked(spec: &settings::Multiselect, chosen: Option<&Chosen>) -> Vec<String> {
+   let picked = match chosen {
+      Some(Chosen::List(values)) => values,
+      _ => &spec.default,
+   };
+   spec
+      .options
+      .iter()
+      .filter(|option| picked.contains(&option.value))
+      .map(|option| option.value.clone())
+      .collect()
 }
 
 /// The keys shortcut `spec` listens for: the user's, or its default when
@@ -548,6 +585,19 @@ impl settings::Host for Guest {
       *lock(&self.plugin.shortcuts) = shortcuts;
       self.sync_keys();
       crate::refresh_settings();
+   }
+
+   fn define_multiselects(&mut self, multiselects: Vec<settings::Multiselect>) {
+      *lock(&self.plugin.multiselects) = multiselects;
+      crate::refresh_settings();
+   }
+
+   fn get_list(&mut self, key: String) -> Vec<String> {
+      let chosen = lock(&self.plugin.chosen).get(&key).cloned();
+      lock(&self.plugin.multiselects)
+         .iter()
+         .find(|spec| spec.key == key)
+         .map_or_default(|spec| picked(spec, chosen.as_ref()))
    }
 
    fn get(&mut self, key: String) -> settings::Value {
@@ -1083,6 +1133,39 @@ impl messages::Host for Guest {
 
    fn hook_sticker_picks(&mut self, tag: u32) -> wasmtime::Result<Resource<PickHook>> {
       self.hook_picks(Picker::Sticker, tag)
+   }
+
+   fn add_local(&mut self, channel: u64, content: String, author: String) -> Option<u64> {
+      let options = crate::local::Options {
+         author:   &author,
+         guild_id: None,
+         embeds:   &RawValue::from_string("[]".to_owned()).expect("an empty list is JSON"),
+      };
+      crate::local::add(&channel.to_string(), &content, &options)?
+         .parse()
+         .ok()
+   }
+
+   fn update_local(&mut self, json: String) -> bool {
+      let Ok(mut message) = serde_json::from_str::<Json>(&json) else {
+         return false;
+      };
+      let Some(fields) = message.as_object_mut() else {
+         return false;
+      };
+      // Only Discord's servers load what a text links to, and they never see
+      // this one.
+      fields.remove("content");
+      let added = Links::scan(&message.to_string());
+      let refused = self
+         .plugin
+         .permissions
+         .added(&lock(&self.plugin.vouched), &added, |_| false);
+      refused.is_none() && crate::local::update(json)
+   }
+
+   fn delete_local(&mut self, channel: u64, message: u64) -> bool {
+      crate::local::delete(&channel.to_string(), &message.to_string())
    }
 }
 
@@ -1903,6 +1986,7 @@ pub enum Mounted {
    DoubleTap(u64),
    VoiceJoin(u64),
    Click(u64),
+   Folders(u64),
    Page(u64),
    FolderIcon(u64),
 }
@@ -1931,6 +2015,7 @@ impl Drop for Mounted {
          Self::DoubleTap(id) => actions::remove_tap(id),
          Self::VoiceJoin(id) => actions::remove_voice_join(id),
          Self::Click(id) => actions::remove_click(id),
+         Self::Folders(id) => actions::remove_folders(id),
          Self::Page(id) => pages::close(id),
          Self::FolderIcon(id) => {
             if let Some(platform) = crate::platform() {
@@ -2685,6 +2770,23 @@ impl ui::Host for Guest {
          .map_err(|_| ui::UiError::Failed)
    }
 
+   fn watch_server_folders(&mut self, tag: u32) -> Result<Resource<Mounted>, ui::UiError> {
+      let id = next_id();
+      // Its drop takes the watch down when the table refuses it.
+      actions::add_folders(id, self.session.clone(), tag)?;
+      self
+         .table
+         .push(Mounted::Folders(id))
+         .map_err(|_| ui::UiError::Failed)
+   }
+
+   fn set_server_folder(&mut self, folder: u64, open: bool) -> Result<(), ui::UiError> {
+      crate::platform()
+         .ok_or(ui::UiError::NotOnThisPlatform)?
+         .set_server_folder(folder, open)
+         .map_err(refusal)
+   }
+
    fn hook_voice_join_requests(&mut self, tag: u32) -> Result<Resource<Mounted>, ui::UiError> {
       if !self.voice_handler {
          return Err(ui::UiError::Invalid);
@@ -2833,7 +2935,14 @@ impl ui::Host for Guest {
 
    fn notify(&mut self, title: String, body: Option<String>, sticky: bool) {
       if let Some(platform) = crate::platform() {
-         platform.banner(&self.plugin.name, &title, body.as_deref(), sticky, None);
+         platform.banner(
+            &self.plugin.name,
+            &title,
+            body.as_deref(),
+            sticky,
+            None,
+            None,
+         );
       }
    }
 
@@ -2859,7 +2968,28 @@ impl ui::Host for Guest {
          None
       };
       if let Some(platform) = crate::platform() {
-         platform.banner(&self.plugin.name, &title, body.as_deref(), sticky, picture);
+         platform.banner(
+            &self.plugin.name,
+            &title,
+            body.as_deref(),
+            sticky,
+            picture,
+            None,
+         );
+      }
+   }
+
+   fn notify_link(&mut self, title: String, body: Option<String>, sticky: bool, url: String) {
+      let link = self.plugin.permissions.link(&url).then_some(url.as_str());
+      if let Some(platform) = crate::platform() {
+         platform.banner(
+            &self.plugin.name,
+            &title,
+            body.as_deref(),
+            sticky,
+            None,
+            link,
+         );
       }
    }
 

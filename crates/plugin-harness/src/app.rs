@@ -1565,6 +1565,15 @@ impl App {
       phoenix_runtime::wasm_voice_join(channel.0)
    }
 
+   /// Shows `open` as the open server folders and `server` on screen, or a DM
+   /// without one, and returns every folder the plugin has opened or closed.
+   #[must_use]
+   pub fn folders(&self, open: &[u64], server: Option<Server>) -> Vec<(u64, bool)> {
+      phoenix_runtime::wasm_server_folders(open, server.map(|server| server.0));
+      self.session.wait().expect("the plugin settles");
+      RECORDER.folders()
+   }
+
    /// The panel the plugin draws above the account's own, when it draws one.
    #[must_use]
    pub fn panel(&self) -> Option<Panel> {
@@ -1931,6 +1940,16 @@ impl Setting<'_> {
    /// When the plugin is still running ten seconds later.
    pub fn pick(&self, value: &str) {
       self.choose(Chosen::Text(value.to_owned()));
+   }
+
+   /// Leaves `values` as the picks of its list of any number.
+   ///
+   /// # Panics
+   ///
+   /// When the plugin is still running ten seconds later.
+   pub fn check(&self, values: &[&str]) {
+      let values = values.iter().map(|&value| value.to_owned()).collect();
+      self.choose(Chosen::List(values));
    }
 
    /// Sets its number to `value`.

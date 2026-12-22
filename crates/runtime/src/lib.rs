@@ -707,6 +707,12 @@ pub fn wasm_voice_join(channel: u64) -> bool {
    wasm::actions::voice_join(channel)
 }
 
+/// Tells wasm plugins that asked with `ui.watch-server-folders` which server
+/// folders are `open` and which server is on screen.
+pub fn wasm_server_folders(open: &[u64], guild: Option<u64>) {
+   wasm::actions::folders_changed(open, guild);
+}
+
 /// Whether a wasm plugin asking about clicks took the click on `message`, the
 /// message's JSON. Blocks on each plugin in turn, and each one hears it.
 #[must_use]
