@@ -400,10 +400,11 @@ impl Quest {
 
    /// The next supported task that is not yet at its target.
    pub fn next_task(&self) -> Option<&Task> {
-      self
-         .tasks
-         .iter()
-         .find(|task| supported(&task.kind) && self.progress_of(&task.kind) < task.target.max(1.0))
+      self.tasks.iter().find(|task| {
+         supported(&task.kind)
+            && !self.task_done(&task.kind)
+            && self.progress_of(&task.kind) < task.target.max(1.0)
+      })
    }
 
    /// Records that auto-complete finished `kind`, so an `and` quest can start
@@ -413,8 +414,8 @@ impl Quest {
          .tasks
          .iter()
          .find(|task| task.kind == kind)
-         .map(|task| task.target)
-         .unwrap_or(0.0);
+         .map(|task| task.target.max(1.0))
+         .unwrap_or(1.0);
       if let Some(progress) = self
          .status
          .progress
@@ -431,6 +432,14 @@ impl Quest {
             done:    true,
          });
       }
+   }
+
+   fn task_done(&self, kind: &str) -> bool {
+      self
+         .status
+         .progress
+         .iter()
+         .any(|progress| progress.kind == kind && progress.done)
    }
 
    /// How far `kind` has got, or 0 when Discord has no entry for it.

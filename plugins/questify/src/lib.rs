@@ -1875,7 +1875,7 @@ async fn start_complete_inner(id: &str) -> Result<String, String> {
    if complete::start_cancelled(id) {
       return Err("Auto-complete was stopped.".to_owned());
    }
-   let quest = still_completable(id).unwrap_or(quest);
+   let quest = still_completable(id)?;
    let job = job_of(&quest)
       .ok_or_else(|| format!("Quest {} has no supported auto-complete task.", quest.name))?;
    let started = complete::start(job)?;

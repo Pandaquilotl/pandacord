@@ -48,16 +48,18 @@ pub struct Job {
    pub progress:    f64,
    cancelled:       bool,
    generation:      u64,
+   token:           u64,
 }
 
 #[derive(Default)]
 struct Queue {
    jobs:             Vec<Job>,
    waiting:          Vec<String>,
-   /// Quest being enrolled before it is a job or a wait.
-   starting:         Option<String>,
+   /// Quests being enrolled before they are a job or a wait.
+   starting:         Vec<String>,
    cancelled_starts: Vec<String>,
    generation:       u64,
+   next_token:       u64,
 }
 
 thread_local! {
@@ -91,6 +93,7 @@ pub fn job_of(quest: &Quest) -> Option<Job> {
       progress:    quest.progress_of(&task.kind),
       cancelled:   false,
       generation:  0,
+      token:       0,
    })
 }
 
@@ -114,13 +117,15 @@ pub fn active(id: &str) -> Option<(f64, f64)> {
 
 pub fn busy() -> bool {
    QUEUE.with_borrow(|queue| {
-      !queue.jobs.is_empty() || !queue.waiting.is_empty() || queue.starting.is_some()
+      !queue.jobs.is_empty() || !queue.waiting.is_empty() || !queue.starting.is_empty()
    })
 }
 
 pub fn begin_start(id: &str) {
    QUEUE.with_borrow_mut(|queue| {
-      queue.starting = Some(id.to_owned());
+      if !queue.starting.iter().any(|known| known == id) {
+         queue.starting.push(id.to_owned());
+      }
       queue.cancelled_starts.retain(|known| known != id);
    });
 }
@@ -131,9 +136,7 @@ pub fn start_cancelled(id: &str) -> bool {
 
 pub fn end_start(id: &str) {
    QUEUE.with_borrow_mut(|queue| {
-      if queue.starting.as_deref() == Some(id) {
-         queue.starting = None;
-      }
+      queue.starting.retain(|known| known != id);
       queue.cancelled_starts.retain(|known| known != id);
    });
 }
@@ -149,6 +152,8 @@ pub fn start(job: Job) -> Result<bool, String> {
       if queue.jobs.is_empty() {
          let mut job = job;
          job.generation = queue.generation;
+         queue.next_token = queue.next_token.wrapping_add(1);
+         job.token = queue.next_token;
          queue.jobs.push(job);
       } else {
          queue.waiting.push(id.clone());
@@ -181,11 +186,12 @@ pub async fn stop(id: &str) -> bool {
       let before = queue.waiting.len();
       queue.waiting.retain(|waiting| waiting != id);
       let queued = before != queue.waiting.len();
-      let starting = queue.starting.as_deref() == Some(id);
+      let starting = queue.starting.iter().any(|known| known == id);
       if starting && !queue.cancelled_starts.iter().any(|known| known == id) {
          queue.cancelled_starts.push(id.to_owned());
       }
       let job = queue.jobs.iter().position(|job| job.id == id).map(|at| {
+         queue.generation = queue.generation.wrapping_add(1);
          let mut job = queue.jobs.remove(at);
          job.cancelled = true;
          job
@@ -204,10 +210,10 @@ pub async fn stop(id: &str) -> bool {
 pub async fn stop_all() {
    let jobs = QUEUE.with_borrow_mut(|queue| {
       queue.generation = queue.generation.wrapping_add(1);
-      if let Some(id) = queue.starting.clone()
-         && !queue.cancelled_starts.contains(&id)
-      {
-         queue.cancelled_starts.push(id);
+      for id in queue.starting.clone() {
+         if !queue.cancelled_starts.contains(&id) {
+            queue.cancelled_starts.push(id);
+         }
       }
       queue.waiting.clear();
       std::mem::take(&mut queue.jobs)
@@ -246,10 +252,9 @@ pub async fn step() -> Step {
    };
    let still = QUEUE.with_borrow(|queue| {
       queue.generation == job.generation
-         && queue
-            .jobs
-            .first()
-            .is_some_and(|running| running.id == job.id && !running.cancelled)
+         && queue.jobs.first().is_some_and(|running| {
+            running.id == job.id && running.token == job.token && !running.cancelled
+         })
    });
    if !still {
       return Step::Idle;
@@ -273,7 +278,7 @@ pub async fn step() -> Step {
             if let Some(running) = queue
                .jobs
                .iter_mut()
-               .find(|running| running.id == job.id && running.generation == job.generation)
+               .find(|running| running.token == job.token)
             {
                running.progress = job.progress;
             }
@@ -283,9 +288,7 @@ pub async fn step() -> Step {
       Err(err) => {
          warn(&err);
          QUEUE.with_borrow_mut(|queue| {
-            queue
-               .jobs
-               .retain(|running| running.id != job.id || running.generation != job.generation);
+            queue.jobs.retain(|running| running.token != job.token);
          });
          Step::Failed { name: job.name }
       },
