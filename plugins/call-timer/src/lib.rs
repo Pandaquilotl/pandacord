@@ -1,4 +1,7 @@
-use std::cell::RefCell;
+use std::{
+   cell::RefCell,
+   collections::HashMap,
+};
 
 use sunbird::plugin::{
    gateway::{
@@ -22,16 +25,16 @@ use sunbird_sdk::Event;
 
 #[derive(Default)]
 struct State {
-   hooks:   Vec<Subscription>,
-   panel:   Option<UserPanel>,
-   me:      Option<u64>,
-   /// READY's voice session. A voice state for another session is another
-   /// device's call.
-   session: Option<String>,
-   channel: Option<u64>,
+   hooks:    Vec<Subscription>,
+   panel:    Option<UserPanel>,
+   /// Your accounts, each with the voice session its READY named. Desktop
+   /// keeps all of them connected, so a call lasts through an account switch.
+   accounts: HashMap<u64, Option<String>>,
+   /// The account in a call and its channel.
+   call:     Option<(u64, u64)>,
    /// When the current call started, 0 outside one. A tick loop stops once it
    /// no longer matches.
-   started: u64,
+   started:  u64,
 }
 
 thread_local! {
@@ -59,25 +62,33 @@ fn drawn(since: u64) -> Panel {
    }
 }
 
-/// Moves to `channel`, and returns when the call started if a new one did.
-fn follow(state: &mut State, channel: Option<u64>, session: Option<String>) -> Option<u64> {
-   // You have one voice state, so a call another device took ends this one.
-   let channel = if session.is_some() && session != state.session {
-      None
-   } else {
-      channel
-   };
-   if channel == state.channel {
+/// Moves `user` to `channel`, and returns when the call started if a new one
+/// did.
+fn follow(
+   state: &mut State,
+   user: u64,
+   channel: Option<u64>,
+   session: Option<&str>,
+) -> Option<u64> {
+   // An account has one voice state, so a call another of its devices took ends
+   // this one. No session is known before a READY, when the plugin was turned on
+   // with Discord already running.
+   let known = state.accounts.get(&user)?.as_deref();
+   let elsewhere = known.is_some() && session.is_some() && session != known;
+   let call = channel.filter(|_| !elsewhere).map(|channel| (user, channel));
+   let ends_another = call.is_none() && state.call.is_none_or(|(caller, _)| caller != user);
+   if ends_another || call == state.call {
       return None;
    }
-   state.channel = channel;
-   state.started = if channel.is_some() { now() } else { 0 };
-   if state.started == 0 {
+   state.call = call;
+   if call.is_none() {
+      state.started = 0;
       if let Some(panel) = &state.panel {
          panel.update(None);
       }
       return None;
    }
+   state.started = now();
    Some(state.started)
 }
 
@@ -86,8 +97,8 @@ struct CallTimer;
 #[sunbird_sdk::plugin(
    platform: "desktop",
    grants: [gateway],
-   description: "Shows how long you have been in a voice call (Desktop, after a restart)",
-   version: "0.3.0",
+   description: "Shows how long you have been in a voice call (Desktop)",
+   version: "0.4.0",
    author: "pieter0101",
 )]
 impl Plugin for CallTimer {
@@ -106,7 +117,7 @@ impl Plugin for CallTimer {
       STATE.with_borrow_mut(|state| {
          state.hooks = hooks;
          state.panel = Some(panel);
-         state.me = current_user();
+         state.accounts.extend(current_user().map(|user| (user, None)));
       });
       Ok(())
    }
@@ -120,8 +131,7 @@ impl Plugin for CallTimer {
             .and_then(|id| id.unsigned());
          let session = json.get("session_id").and_then(|id| id.text());
          STATE.with_borrow_mut(|state| {
-            state.me = me.or(state.me);
-            state.session = session;
+            state.accounts.extend(me.map(|user| (user, session)));
          });
          return;
       }
@@ -130,10 +140,7 @@ impl Plugin for CallTimer {
       let channel = json.get("channel_id").and_then(|id| id.unsigned());
       let session = json.get("session_id").and_then(|id| id.text());
       let Some(since) = STATE.with_borrow_mut(|state| {
-         if user.is_none() || user != state.me {
-            return None;
-         }
-         follow(state, channel, session)
+         follow(state, user?, channel, session.as_deref())
       }) else {
          return;
       };
@@ -148,5 +155,11 @@ impl Plugin for CallTimer {
          let wait = 1000 - now().saturating_sub(since) % 1000;
          sleep(u32::try_from(wait).unwrap_or(1000)).await;
       }
+   }
+
+   async fn account_switched(user: u64) {
+      STATE.with_borrow_mut(|state| {
+         state.accounts.entry(user).or_default();
+      });
    }
 }
