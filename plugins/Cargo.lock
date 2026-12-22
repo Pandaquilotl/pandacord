@@ -36,10 +36,66 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
+name = "at-someone"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "auto-dnd-while-playing"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "base-decoder"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "base64"
 version = "0.23.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
+
+[[package]]
+name = "better-folders"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "better-invites"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "better-mutual-servers"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "better-poll-details"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "better-timestamps"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
 
 [[package]]
 name = "bigger-stream-preview"
@@ -69,6 +125,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bypass-status"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "call-timer"
 version = "0.3.0"
 dependencies = [
@@ -83,8 +146,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "channel-badges"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "clear-urls"
 version = "0.4.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "client-side-block"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "client-theme"
+version = "0.2.0"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -97,6 +181,48 @@ dependencies = [
 ]
 
 [[package]]
+name = "content-warning"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "copy-emoji-markdown"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "copy-file-contents"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "copy-profile-colors"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "copy-user-mention"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "copy-user-urls"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "ctrl-enter-send"
 version = "0.1.0"
 dependencies = [
@@ -104,8 +230,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "custom-idle"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "custom-user-colors"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "dearrow"
 version = "0.3.1"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "declutter"
+version = "0.2.0"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -132,6 +279,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "download-all-attachments"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "duplicate-category"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "emoji-spam"
 version = "1.0.0"
 dependencies = [
@@ -152,8 +313,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "export-messages"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "favorite-anything"
 version = "0.4.2"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "find-reply"
+version = "0.2.0"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -179,8 +354,43 @@ dependencies = [
 ]
 
 [[package]]
+name = "font-loader"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "friend-codes"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "friend-tags"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "friendship-ranks"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "game-activity-toggle"
 version = "1.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "ghosted"
+version = "0.2.0"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -207,8 +417,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "github-repos"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "global-badges"
 version = "0.6.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "google-that"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "guild-picker-dumper"
+version = "0.2.0"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -229,8 +460,29 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 
 [[package]]
+name = "hide-attachments"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "hide-composer-buttons"
 version = "1.1.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "hide-messages"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "i-remember-you"
+version = "0.2.0"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -242,8 +494,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3d3067d79b975e8844ca9eb072e16b31c3c1c36928edf9c6789548c524d0d954"
 
 [[package]]
+name = "ignore-activities"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "ignore-calls"
 version = "0.1.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "in-role"
+version = "0.2.0"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -261,10 +527,52 @@ dependencies = [
 ]
 
 [[package]]
+name = "ingtoninator"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "invite-defaults"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "irc-colors"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
+
+[[package]]
+name = "jump-to"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "keyword-notify"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "last-active"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
 
 [[package]]
 name = "leb128fmt"
@@ -312,8 +620,36 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
+name = "message-colors"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "message-latency"
 version = "0.3.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "message-link-embeds"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "message-logger"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "message-notifier"
+version = "0.2.0"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -326,8 +662,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "message-translate"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "more-commands"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "more-quick-reactions"
 version = "0.1.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "more-user-tags"
+version = "0.2.0"
 dependencies = [
  "sunbird-sdk",
 ]
