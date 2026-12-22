@@ -1199,9 +1199,11 @@ pub fn tag(input: TokenStream) -> TokenStream {
 /// A plugin's settings page as a struct.
 ///
 /// `bool` fields are switches, `String` fields text (`multiline` or
-/// `secret`), `f64` numbers, and `#[derive(Choice)]` enums selects. Each field
-/// takes `#[setting(key = "..", title = "..", description = "..", default =
-/// ..)]`, and the key is where the value is saved.
+/// `secret`), `f64` numbers, `#[derive(Choice)]` enums selects, and `Vec`s of
+/// them lists to pick any number from, whose default is an array. A `()` is a
+/// button, without a default, that `setting_pressed` hears. Each field takes
+/// `#[setting(key = "..", title = "..", description = "..", default = ..)]`,
+/// and the key is where the value is saved.
 #[proc_macro_derive(Settings, attributes(setting))]
 pub fn derive_settings(input: TokenStream) -> TokenStream {
    let input = parse_macro_input!(input as syn::DeriveInput);

@@ -11,7 +11,9 @@ use syn::{
    DeriveInput,
    Expr,
    Fields,
+   GenericArgument,
    LitStr,
+   PathArguments,
    Type,
    spanned::Spanned,
 };
@@ -23,26 +25,47 @@ enum Shape {
    Number,
    /// A `#[derive(Choice)]` enum.
    Select,
+   /// A `Vec` of a `#[derive(Choice)]` enum, any number of its options.
+   List(Box<Type>),
+   /// A `()`, a button that saves nothing.
+   Button,
 }
 
 impl Shape {
    fn of(ty: &Type) -> Self {
+      if matches!(ty, Type::Tuple(tuple) if tuple.elems.is_empty()) {
+         return Self::Button;
+      }
       let Type::Path(path) = ty else {
          return Self::Select;
       };
-      match path
-         .path
-         .segments
-         .last()
-         .map(|segment| segment.ident.to_string())
-         .as_deref()
-      {
-         Some("bool") => Self::Switch,
-         Some("String") => Self::Text,
-         Some("f64") => Self::Number,
+      let Some(last) = path.path.segments.last() else {
+         return Self::Select;
+      };
+      match last.ident.to_string().as_str() {
+         "bool" => Self::Switch,
+         "String" => Self::Text,
+         "f64" => Self::Number,
+         "Vec" => {
+            match &last.arguments {
+               PathArguments::AngleBracketed(arguments) => {
+                  match arguments.args.first() {
+                     Some(GenericArgument::Type(entry)) => Self::List(Box::new(entry.clone())),
+                     _ => Self::Select,
+                  }
+               },
+               _ => Self::Select,
+            }
+         },
          _ => Self::Select,
       }
    }
+}
+
+/// What a field puts on the settings page.
+enum Spec {
+   One(TokenStream),
+   Many(TokenStream),
 }
 
 #[derive(Default)]
@@ -101,23 +124,42 @@ impl Setting {
       self,
       field: &syn::Field,
       settings: &TokenStream,
-   ) -> syn::Result<(LitStr, TokenStream, TokenStream)> {
+   ) -> syn::Result<(LitStr, Spec, TokenStream)> {
       let missing = |what: &str| syn::Error::new(field.span(), format!("#[setting({what} = ..)]"));
       let key = self.key.ok_or_else(|| missing("key"))?;
       let title = self.title.ok_or_else(|| missing("title"))?;
-      let default = self.default.ok_or_else(|| missing("default"))?;
       let description = self
          .description
          .map_or_else(|| quote!(None), |text| quote!(Some(#text.to_owned())));
       let field_ty = &field.ty;
       let shape = Shape::of(field_ty);
+      let default = match (self.default, &shape) {
+         (Some(default), _) => quote!(#default),
+         (None, Shape::Button) => quote!(()),
+         (None, _) => return Err(missing("default")),
+      };
       if self.holds.is_some() && !matches!(shape, Shape::Switch) {
          return Err(syn::Error::new(
             field.span(),
             "only a bool setting holds a tweak",
          ));
       }
-      let (kind, load) = match shape {
+      let (kind, load) = match &shape {
+         Shape::Button => (quote!(#settings::Kind::Button(None)), quote!(#default)),
+         Shape::List(entry) => {
+            let spec = quote!(#settings::Multiselect {
+               key:         #key.to_owned(),
+               title:       #title.to_owned(),
+               description: #description,
+               options:     <#entry>::choices(),
+               default:     #default.map(|entry: #entry| entry.as_str().to_owned()).to_vec(),
+            });
+            let load = quote!(#settings::get_list(#key)
+               .iter()
+               .filter_map(|entry| entry.parse().ok())
+               .collect());
+            return Ok((key, Spec::Many(spec), load));
+         },
          Shape::Switch => {
             let holds = self
                .holds
@@ -177,7 +219,7 @@ impl Setting {
          description: #description,
          kind:        #kind,
       });
-      Ok((key, spec, load))
+      Ok((key, Spec::One(spec), load))
    }
 }
 
@@ -194,24 +236,31 @@ pub fn derive_settings(input: &DeriveInput) -> syn::Result<TokenStream> {
    };
    let settings = quote!(crate::sunbird::plugin::settings);
    let key_ty = format_ident!("{ty}Key");
-   let (mut specs, mut loads, mut variants, mut keys) = (vec![], vec![], vec![], vec![]);
+   let (mut specs, mut lists) = (vec![], vec![]);
+   let (mut loads, mut variants, mut keys) = (vec![], vec![], vec![]);
    for field in &fields.named {
       let name = field
          .ident
          .as_ref()
          .ok_or_else(|| syn::Error::new(field.span(), "unnamed"))?;
       let (key, spec, load) = Setting::parse(field)?.tokens(field, &settings)?;
-      specs.push(spec);
+      match spec {
+         Spec::One(spec) => specs.push(spec),
+         Spec::Many(list) => lists.push(list),
+      }
       loads.push(quote!(#name: #load));
       let variant = format_ident!("{}", pascal(&name.to_string()));
       keys.push(quote!(#key => Ok(Self::#variant)));
       variants.push(variant);
    }
+   let define_lists =
+      (!lists.is_empty()).then(|| quote!(#settings::define_multiselects(&[#(#lists),*]);));
    Ok(quote! {
       impl #ty {
          /// Puts the settings page up, replacing any earlier one.
          fn define() {
             #settings::define(&[#(#specs),*]);
+            #define_lists
          }
 
          /// Every setting as saved, or its default.
