@@ -13,6 +13,10 @@ use sunbird::plugin::{
       now,
       sleep,
    },
+   log::{
+      Level,
+      write,
+   },
    ui::{
       Decorator,
       Frames,
@@ -60,9 +64,39 @@ fn dots() -> Vec<String> {
 
 thread_local! {
    static TYPING: RefCell<HashMap<u64, HashMap<u64, u64>>> = RefCell::new(HashMap::new());
+   /// When each person typing in a DM stops, for the DM list.
+   static DIRECT: RefCell<HashMap<u64, u64>> = RefCell::new(HashMap::new());
    static DECORATOR: RefCell<Option<Decorator>> = const { RefCell::new(None) };
+   static PEOPLE: RefCell<Option<Decorator>> = const { RefCell::new(None) };
    static HOOKS: RefCell<Vec<Subscription>> = const { RefCell::new(Vec::new()) };
    static SELF_ID: RefCell<Option<u64>> = const { RefCell::new(None) };
+}
+
+#[derive(Clone, Copy, sunbird_sdk::Tag)]
+enum Hook {
+   Channel,
+   Person,
+}
+
+fn redraw_person(user_id: u64) {
+   PEOPLE.with_borrow(|people| {
+      if let Some(people) = people {
+         people.invalidate(Some(user_id));
+      }
+   });
+}
+
+/// Takes the icon off `user_id` once they stopped, at once with `sent`.
+fn prune_person(user_id: u64, sent: bool) {
+   let stopped = DIRECT.with_borrow_mut(|direct| {
+      let over = direct
+         .get(&user_id)
+         .is_some_and(|until| sent || *until <= now());
+      over && direct.remove(&user_id).is_some()
+   });
+   if stopped {
+      redraw_person(user_id);
+   }
 }
 
 fn prune(channel_id: u64, user_id: Option<u64>) {
@@ -91,35 +125,49 @@ fn prune(channel_id: u64, user_id: Option<u64>) {
 struct TypingIndicator;
 
 #[sunbird_sdk::plugin(
-   platform: "windows",
+   tags: Hook,
+   platform: "desktop",
    grants: [gateway],
-   description: "Shows a typing icon at the end of a channel's row in the channel list while someone types in it (Desktop Phoenix on Windows)",
-   version: "1.0.0",
+   description: "Shows a typing icon on channels in the channel list and people in the DM list while someone types there (Desktop)",
+   version: "1.1.0",
    author: "mantikafasi",
 )]
 impl Plugin for TypingIndicator {
    async fn init() -> Result<(), String> {
       SELF_ID.set(current_user());
 
-      let decorator = decorate(0, Decoration::ChannelEnd.name(), 0)?;
+      let decorator = decorate(Hook::Channel.into(), Decoration::ChannelEnd.name(), 0)?;
       DECORATOR.set(Some(decorator));
+      match decorate(Hook::Person.into(), Decoration::MemberName.name(), 0) {
+         Ok(people) => PEOPLE.set(Some(people)),
+         Err(err) => write(Level::Warn, &format!("no icon in the DM list: {}", err.name())),
+      }
 
       let all = Filter {
          channel: None,
          guild:   None,
          author:  None,
       };
-      let typing_start = subscribe(0, Event::TypingStart.name(), all)?;
-      let message_create = subscribe(0, Event::MessageCreate.name(), all)?;
+      let typing_start = subscribe(Hook::Channel.into(), Event::TypingStart.name(), all)?;
+      let message_create = subscribe(Hook::Channel.into(), Event::MessageCreate.name(), all)?;
       HOOKS.set(vec![typing_start, message_create]);
       Ok(())
    }
 
-   fn render(_tag: u32, id: u64) -> Option<Rendered> {
-      let typing = TYPING.with_borrow(|typing| typing.get(&id).cloned());
-      let users = typing?;
+   fn render(tag: Hook, id: u64) -> Option<Rendered> {
       let now = now();
-      let active = users.values().any(|until| *until > now);
+      let active = match tag {
+         Hook::Channel => {
+            TYPING.with_borrow(|typing| {
+               typing
+                  .get(&id)
+                  .is_some_and(|users| users.values().any(|until| *until > now))
+            })
+         },
+         Hook::Person => {
+            DIRECT.with_borrow(|direct| direct.get(&id).is_some_and(|until| *until > now))
+         },
+      };
       if !active {
          return None;
       }
@@ -140,7 +188,11 @@ impl Plugin for TypingIndicator {
       })
    }
 
-   async fn gateway_event(_tag: u32, payload: &Payload) {
+   async fn account_switched(user: u64) {
+      SELF_ID.set(Some(user));
+   }
+
+   async fn gateway_event(_tag: Hook, payload: &Payload) {
       let event = payload.event();
       if event == Event::TypingStart.name() {
          let Some(channel_id) = payload.channel() else {
@@ -165,8 +217,16 @@ impl Plugin for TypingIndicator {
                }
             });
          }
+         if payload.guild().is_none()
+            && DIRECT
+               .with_borrow_mut(|direct| direct.insert(user_id, now() + TYPING_MS))
+               .is_none()
+         {
+            redraw_person(user_id);
+         }
          sleep(TYPING_MS as u32).await;
          prune(channel_id, None);
+         prune_person(user_id, false);
          return;
       }
       if event == Event::MessageCreate.name()
@@ -176,6 +236,7 @@ impl Plugin for TypingIndicator {
          && let Some(channel_id) = message.channel()
       {
          prune(channel_id, Some(author_id));
+         prune_person(author_id, true);
       }
    }
 }
