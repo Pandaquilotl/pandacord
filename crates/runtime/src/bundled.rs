@@ -4,8 +4,9 @@
 //! They stay off until the user turns them on. A plugin installed from one of
 //! [`repos::RETIRED`] becomes the bundled one of its name: its file goes to
 //! `replaced-plugins`, and it is on or off as it was. Settings and storage are
-//! kept by plugin name, so they carry over untouched. A file the user
-//! installed any other way still replaces the bundled plugin.
+//! kept by plugin name, so they carry over, with the settings in [`RENAMED`]
+//! moved to the bundled plugin's own keys. A file the user installed any other
+//! way still replaces the bundled plugin.
 
 use std::{
    collections::{
@@ -37,6 +38,69 @@ use crate::{
 
 const CHOICES: &str = "plugins.json";
 const REPLACED: &str = "replaced-plugins";
+
+/// A setting a JavaScript plugin kept under another key than the bundled
+/// plugin that takes its place.
+struct Renamed {
+   plugin: &'static str,
+   from:   &'static str,
+   to:     &'static str,
+   /// The choices whose values differ too, old and new.
+   values: &'static [(&'static str, &'static str)],
+}
+
+const fn renamed(plugin: &'static str, from: &'static str, to: &'static str) -> Renamed {
+   Renamed {
+      plugin,
+      from,
+      to,
+      values: &[],
+   }
+}
+
+const RENAMED: [Renamed; 14] = [
+   Renamed {
+      plugin: "anonymise-file-names",
+      from:   "style",
+      to:     "method",
+      values: &[("fixed", "consistent"), ("time", "timestamp")],
+   },
+   renamed("anonymise-file-names", "length", "randomisedLength"),
+   renamed("anonymise-file-names", "name", "consistent"),
+   renamed("block-keywords", "words", "blockedWords"),
+   renamed("disable-call-idle", "dms", "dmCall"),
+   renamed("disable-call-idle", "servers", "guildAfk"),
+   renamed("message-latency", "seconds", "threshold"),
+   renamed("new-guild-settings", "mute", "guild"),
+   renamed("new-guild-settings", "roles", "role"),
+   renamed("no-pending-count", "friends", "friendRequests"),
+   renamed("no-pending-count", "messages", "messageRequests"),
+   renamed("silent-typing", "hide", "enabled"),
+   renamed("silent-typing", "button", "show_button"),
+   renamed("translate", "language", "target"),
+];
+
+/// Moves what the user set for `plugin` onto the keys of [`RENAMED`].
+fn rename_settings(choices: &mut Map<String, Value>, plugin: &str) {
+   let Some(settings) = choices
+      .get_mut("settings")
+      .and_then(|all| all.get_mut(plugin))
+      .and_then(Value::as_object_mut)
+   else {
+      return;
+   };
+   for rename in RENAMED.iter().filter(|rename| rename.plugin == plugin) {
+      let Some(value) = settings.remove(rename.from) else {
+         continue;
+      };
+      let value = rename
+         .values
+         .iter()
+         .find(|(old, _)| value == *old)
+         .map_or(value.clone(), |&(_, new)| new.into());
+      settings.entry(rename.to).or_insert(value);
+   }
+}
 
 /// The JSON object in `path`, empty when there is no file.
 fn object(path: &Path) -> Result<Map<String, Value>, Error> {
@@ -112,6 +176,9 @@ pub(crate) fn take_over(home: &Path, bundled: &BTreeSet<&str>) -> Result<(), Err
    let disabled = names(&choices, "disabled");
    let mut enabled = names(&choices, "enabled");
    for (&name, files) in &files {
+      if files.iter().all(|file| file.ends_with(".js")) {
+         rename_settings(&mut choices, name);
+      }
       // The wasm copy is the one that ran where both exist.
       if !disabled.contains(name) && !default_off(&plugins.join(&files[0]))? {
          enabled.insert(name.to_owned());
@@ -210,6 +277,28 @@ mod tests {
       home.write("plugins.json", r#"{"enabled":[]}"#);
       take_over(&home.0, &bundled).unwrap();
       assert_eq!(home.json("plugins.json"), serde_json::json!({"enabled": []}));
+   }
+
+   #[test]
+   fn a_javascript_plugins_settings_move_to_the_bundled_ones_keys() {
+      let home = Home::new("take-over-settings");
+      home.write("plugins/anonymise-file-names.js", "");
+      home.write("plugins/translate.wasm", "\0asm");
+      let settings = serde_json::json!({
+         "anonymise-file-names": {"style": "fixed", "name": "cat", "other": 1},
+         "translate": {"language": "de"},
+      });
+      home.write("plugins.json", &serde_json::json!({ "settings": settings }).to_string());
+      let sources =
+         serde_json::json!({ "anonymise-file-names": OFFICIAL, "translate": OFFICIAL });
+      home.write("plugin-sources.json", &sources.to_string());
+
+      take_over(&home.0, &BTreeSet::from(["anonymise-file-names", "translate"])).unwrap();
+      let expected = serde_json::json!({
+         "anonymise-file-names": {"method": "consistent", "consistent": "cat", "other": 1},
+         "translate": {"language": "de"},
+      });
+      assert_eq!(home.json("plugins.json")["settings"], expected);
    }
 
    #[test]
