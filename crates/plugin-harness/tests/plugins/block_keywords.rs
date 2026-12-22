@@ -103,3 +103,12 @@ scenario!(warns_once_about_a_broken_regex, |app| {
 
    assert_eq!(app.toasts(), ["1 blocked regex pattern(s) invalid"]);
 });
+
+scenario!(hides_the_accounts_own_message_when_set_to, |app| {
+   app.setting("blockedWords").text("spoiler");
+   app.setting("own").switch(true);
+
+   let mine = Message::new(900).by(app.me()).saying("spoiler ahead");
+
+   assert!(app.receive(Event::MessageCreate, &mine).is_none());
+});
