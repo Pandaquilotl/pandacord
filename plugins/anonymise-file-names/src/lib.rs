@@ -12,13 +12,20 @@ use sunbird::plugin::{
       Route,
    },
    discord_write::intercept_requests,
-   entities::Body,
+   entities::{
+      Body,
+      MessageFlags,
+   },
    host::now,
 };
 use sunbird_sdk::Api;
 
 const ALPHABET: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
 const MAX_PART_LEN: usize = 64;
+/// Marks a file as a spoiler, on clients that send no flag for it.
+const SPOILER: &str = "SPOILER_";
+/// Discord plays a recording only under this name.
+const VOICE_MESSAGE: &str = "voice-message.ogg";
 
 #[derive(Clone, Copy, sunbird_sdk::Tag)]
 enum Hook {
@@ -166,7 +173,12 @@ fn anonymise(filename: &str, options: &Options, rng: &mut Rng) -> String {
    let suffix = extension(filename)
       .filter(|suffix| !filename.starts_with(suffix))
       .unwrap_or("");
-   let prefix = sanitize_part(&options.prefix);
+   let spoiler = if filename.starts_with(SPOILER) {
+      SPOILER
+   } else {
+      ""
+   };
+   let prefix = format!("{spoiler}{}", sanitize_part(&options.prefix));
    match options.method {
       MethodKind::Random => {
          let len = random_length(options.randomised_length);
@@ -191,7 +203,7 @@ fn anonymise_attachments(body: &Body, options: &Options, rng: &mut Rng) {
       let Some(filename) = attachment.filename() else {
          continue;
       };
-      if filename.is_empty() {
+      if filename.is_empty() || filename == VOICE_MESSAGE {
          continue;
       }
       let new = anonymise(&filename, options, rng);
@@ -201,6 +213,9 @@ fn anonymise_attachments(body: &Body, options: &Options, rng: &mut Rng) {
 
 fn rename_message_attachments(body: &Body) {
    for message in body.messages() {
+      if message.flags().contains(MessageFlags::IS_VOICE_MESSAGE) {
+         continue;
+      }
       for attachment in message.attachments() {
          let Some(uploaded) = attachment.uploaded_filename() else {
             continue;
@@ -218,7 +233,13 @@ fn rename_message_attachments(body: &Body) {
          if filename == name && attachment.title().is_none() {
             continue;
          }
-         if attachment.set_filename(name).is_ok() {
+         // One marked as a spoiler after it was uploaded.
+         let name = if filename.starts_with(SPOILER) && !name.starts_with(SPOILER) {
+            format!("{SPOILER}{name}")
+         } else {
+            name.to_owned()
+         };
+         if attachment.set_filename(&name).is_ok() {
             let _ = attachment.clear_title();
          }
       }
@@ -232,7 +253,7 @@ struct AnonymiseFileNames;
    settings: Options,
    grants: [discord_write],
    description: "Anonymises filenames of uploaded attachments while keeping their extensions",
-   version: "1.2.0",
+   version: "1.3.0",
    author: "sh-ayu, amaanq, RedBoardDev",
 )]
 impl Plugin for AnonymiseFileNames {

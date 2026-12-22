@@ -41,3 +41,12 @@ scenario!(ignores_someone_else_joining, |app| {
 
    assert_eq!(app.panel(), None);
 });
+
+scenario!(times_a_call_when_turned_on_after_signing_in, |app| {
+   app.change(Change::Voice {
+      user:    app.me(),
+      channel: Some(500),
+   });
+
+   assert_eq!(app.panel().expect("the timer is drawn").title, "In call");
+});

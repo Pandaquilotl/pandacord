@@ -8,6 +8,8 @@
 !AGENTS.md
 !Cargo.lock
 !Cargo.toml
+!CREDITS.md
+!LICENSE-GPL
 !README.md
 !flake.lock
 !flake.nix

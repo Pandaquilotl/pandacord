@@ -1,5 +1,8 @@
+use phoenix_runtime::MountSlot;
 use plugin_harness::{
+   App,
    Draft,
+   Host,
    scenario,
 };
 
@@ -26,4 +29,43 @@ scenario!(silences_everything_when_set_to, |app| {
    let sent = app.post(Draft::new("hello")).expect("the message is sent");
 
    assert!(sent.silent());
+});
+
+fn has_button(app: &App) -> bool {
+   // Phones have no message box button.
+   !matches!(app.host(), Host::Android | Host::Ios)
+}
+
+scenario!(silences_only_the_next_message_from_the_button, |app| {
+   if !has_button(app) {
+      return;
+   }
+   app.button(MountSlot::ComposerActions).press();
+
+   let first = app.post(Draft::new("hello")).expect("the message is sent");
+   let second = app.post(Draft::new("hello")).expect("the message is sent");
+
+   assert!(first.silent());
+   assert!(!second.silent());
+   assert_eq!(
+      app.button(MountSlot::ComposerActions).label(),
+      "Send silently (off)"
+   );
+});
+
+scenario!(keeps_the_button_on_when_set_to, |app| {
+   if !has_button(app) {
+      return;
+   }
+   app.setting("sticky").switch(true);
+   app.button(MountSlot::ComposerActions).press();
+
+   let _first = app.post(Draft::new("hello"));
+   let second = app.post(Draft::new("hello")).expect("the message is sent");
+
+   assert!(second.silent());
+   assert_eq!(
+      app.button(MountSlot::ComposerActions).label(),
+      "Send silently (on)"
+   );
 });

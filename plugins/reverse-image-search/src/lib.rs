@@ -16,13 +16,14 @@ use sunbird::plugin::{
    },
 };
 
-const ENGINES: [(&str, &str); 6] = [
+const ENGINES: [(&str, &str); 7] = [
    ("Google Lens", "https://lens.google.com/uploadbyurl?url="),
    ("Yandex", "https://yandex.com/images/search?rpt=imageview&url="),
    ("Bing", "https://www.bing.com/images/search?view=detailv2&iss=sbi&q=imgurl:"),
    ("TinEye", "https://www.tineye.com/search?url="),
    ("SauceNAO", "https://saucenao.com/search.php?url="),
    ("IQDB", "https://iqdb.org/?url="),
+   ("ImgOps", "https://imgops.com/start?url="),
 ];
 
 struct Image {
@@ -125,7 +126,7 @@ struct ReverseImageSearch;
 #[sunbird_sdk::plugin(
    grants: [http],
    description: "Searches the web for an image in a message, from the message menu",
-   version: "1.0.0",
+   version: "1.1.0",
    author: "Lil Poop",
 )]
 impl Plugin for ReverseImageSearch {

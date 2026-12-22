@@ -158,6 +158,7 @@ impl Session {
       let bundled = vec![Plugin {
          name: name.to_owned(),
          code: Code::Wasm(bytes),
+         start: phoenix_runtime::Start::Declared,
       }];
       phoenix_runtime::start_hooked(&RECORDER, image, registry, home, bundled)
          .map_err(start)?;

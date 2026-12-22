@@ -159,6 +159,10 @@ fn load() -> Vec<u64> {
    let Some(text) = storage::get(IGNORED) else {
       return Vec::new();
    };
+   // The JavaScript version of this plugin saved a bare list.
+   if let Some(list) = Value::parse(&text).filter(|value| value.kind() == Kind::Array) {
+      return ids(Some(list));
+   }
    if let Some(saved) = Saved::parse(&text) {
       return saved.ids.iter().filter_map(|id| id.parse().ok()).collect();
    }
@@ -349,7 +353,7 @@ struct IgnoreCalls;
    settings: Options,
    grants: [rewrite],
    description: "Silences incoming calls from people or DMs you pick, or every call",
-   version: "0.1.0",
+   version: "0.2.0",
    author: "Prarambha369, based on Equicord's IgnoreCalls by TheArmagan and thororen",
 )]
 impl Plugin for IgnoreCalls {

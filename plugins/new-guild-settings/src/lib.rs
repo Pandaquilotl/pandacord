@@ -30,6 +30,15 @@ use sunbird::plugin::{
       sql,
    },
    types::Platform,
+   ui::{
+      Action,
+      Choice,
+      MenuAction,
+      MenuTarget,
+      UiError,
+      add_menu_action,
+      toast,
+   },
 };
 use sunbird_sdk::Event;
 
@@ -138,6 +147,7 @@ enum Hook {
    Ready,
    GuildCreate,
    GuildDelete,
+   Apply,
 }
 
 #[derive(Default)]
@@ -149,6 +159,7 @@ struct State {
 }
 
 thread_local! {
+   static ROW: RefCell<Option<Action>> = const { RefCell::new(None) };
    static STATE: RefCell<State> = RefCell::new(State::default());
    static SUBSCRIPTIONS: RefCell<Vec<Subscription>> = const { RefCell::new(Vec::new()) };
 }
@@ -406,7 +417,7 @@ struct NewGuildSettings;
    settings: Options,
    grants: [gateway, discord_write],
    description: "Automatically applies mute and notification settings when joining new servers",
-   version: "0.1.0",
+   version: "0.2.0",
    author: "RedBoardDev",
 )]
 impl Plugin for NewGuildSettings {
@@ -444,7 +455,31 @@ impl Plugin for NewGuildSettings {
          all,
       )?);
       SUBSCRIPTIONS.set(hooks);
+      let row = MenuAction {
+         row:         Choice {
+            label:  "Apply New Server Settings".to_owned(),
+            icon:   None,
+            danger: false,
+         },
+         priority:    0,
+         conditional: false,
+         children:    Vec::new(),
+      };
+      match add_menu_action(Hook::Apply.into(), MenuTarget::Guild, &row) {
+         Ok(row) => ROW.set(Some(row)),
+         Err(UiError::NotOnThisPlatform) => {},
+         Err(err) => write(Level::Warn, &format!("no server menu row: {}", err.name())),
+      }
       Ok(())
+   }
+
+   async fn menu_action(_tag: Hook, _child: Option<u32>, _target: MenuTarget, guild: u64) {
+      let account = STATE.with_borrow(|state| state.self_id);
+      toast(if apply_guild_settings(guild, account).await {
+         "Applied your settings for new servers"
+      } else {
+         "Could not change the server's settings"
+      });
    }
 
    async fn gateway_event(tag: Hook, payload: &Payload) {
@@ -546,6 +581,7 @@ impl Plugin for NewGuildSettings {
                state.in_flight.remove(&guild_id);
             });
          },
+         Hook::Apply => {},
       }
    }
 }
