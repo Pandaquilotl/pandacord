@@ -22,7 +22,7 @@ struct Options {
    #[setting(
       key = "rules",
       title = "Rules",
-      description = "One per line, find=>replace. A find of /pattern/flags is a regex.",
+      description = "One per line, like brb => be right back. A find of /pattern/flags is a regex, and \\n in a replacement is a new line. Leave the spaces around => out to keep any in the replacement.",
       default = "",
       multiline
    )]
@@ -40,8 +40,14 @@ impl FromStr for Rule {
    type Err = String;
 
    fn from_str(line: &str) -> Result<Self, Self::Err> {
-      let at = line.rfind("=>").ok_or("missing '=>'")?;
-      let find = line[..at].trim();
+      let (find, replace) = match line.split_once(" => ") {
+         Some((find, replace)) => (find, replace.trim()),
+         None => line.rsplit_once("=>").ok_or("missing '=>'")?,
+      };
+      let find = find.trim();
+      if find.is_empty() {
+         return Err("nothing to find".to_owned());
+      }
       let pattern = match find
          .strip_prefix('/')
          .and_then(|rest| rest.rsplit_once('/'))
@@ -53,7 +59,7 @@ impl FromStr for Rule {
       };
       Ok(Self {
          pattern,
-         replace: line[at + 2..].to_owned(),
+         replace: replace.replace("\\n", "\n"),
       })
    }
 }
@@ -104,7 +110,8 @@ impl Rules {
       let out = self.0.iter().fold(text.to_owned(), |out, rule| {
          rule.pattern.replace(&out, &rule.replace)
       });
-      (out != text).then_some(out)
+      // Discord sends no empty message.
+      (out != text && !out.trim().is_empty()).then_some(out)
    }
 }
 
@@ -123,7 +130,7 @@ struct TextReplace;
    settings: Options,
    grants: [messages],
    description: "Rewrites your outgoing messages by find and replace rules",
-   version: "0.3.0",
+   version: "0.4.0",
    author: "amaanq",
 )]
 impl Plugin for TextReplace {
@@ -150,7 +157,7 @@ impl Plugin for TextReplace {
          }
       });
       if broken > 0 {
-         toast(&format!("{broken} rule(s) have an invalid regex"));
+         toast(&format!("{broken} rule(s) are not valid"));
       }
    }
 }
