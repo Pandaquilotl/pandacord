@@ -60,8 +60,10 @@ fn happened(value: &Value, path: &[&str]) -> Option<u64> {
 
 #[derive(Clone)]
 pub struct Task {
-   pub kind:   String,
-   pub target: f64,
+   pub kind:        String,
+   pub target:      f64,
+   /// The application a play or stream task names, if it names one.
+   pub application: Option<String>,
 }
 
 #[derive(Clone)]
@@ -161,18 +163,20 @@ impl Group {
 
 #[derive(Clone)]
 pub struct Quest {
-   pub id:       String,
-   pub name:     String,
-   game:         String,
-   publisher:    String,
-   starts:       u64,
-   pub expires:  Option<u64>,
-   pub claim_by: Option<u64>,
-   pub tasks:    Vec<Task>,
+   pub id:          String,
+   pub name:        String,
+   game:            String,
+   publisher:       String,
+   starts:          u64,
+   pub expires:     Option<u64>,
+   pub claim_by:    Option<u64>,
+   pub tasks:       Vec<Task>,
    /// Every task has to be done, not any one of them.
-   all_tasks:    bool,
-   pub rewards:  Vec<Reward>,
-   pub status:   Status,
+   all_tasks:       bool,
+   pub rewards:     Vec<Reward>,
+   pub status:      Status,
+   /// The game or app the quest is for, when Discord names one.
+   pub application: Option<String>,
 }
 
 impl Quest {
@@ -197,12 +201,19 @@ impl Quest {
          .unwrap_or_default()
          .into_iter()
          .map(|(key, task)| {
+            let application = task
+               .get("applications")
+               .map(|apps| apps.items())
+               .unwrap_or_default()
+               .iter()
+               .find_map(|app| text(app, &["id"]));
             Task {
-               kind:   text(&task, &["type"]).unwrap_or(key),
+               kind: text(&task, &["type"]).unwrap_or(key),
                target: task
                   .get("target")
                   .and_then(|target| target.number())
                   .unwrap_or(0.0),
+               application,
             }
          })
          .collect();
@@ -246,6 +257,7 @@ impl Quest {
          name,
          tasks,
          rewards,
+         application: text(config, &["application", "id"]),
       }
    }
 
@@ -357,6 +369,168 @@ impl Quest {
          .map(|progress| progress.updated)
          .max()
          .unwrap_or(0)
+   }
+
+   /// The task the manager shows, preferring one auto-complete can do.
+   pub fn primary(&self) -> Option<&Task> {
+      self
+         .tasks
+         .iter()
+         .find(|task| supported(&task.kind))
+         .or_else(|| self.tasks.first())
+   }
+
+   /// Whether auto-complete can finish this quest. An `and` quest needs every
+   /// task to be one auto-complete can do.
+   pub fn completable(&self) -> bool {
+      if self.tasks.is_empty() {
+         return false;
+      }
+      if self.all_tasks {
+         self.tasks.iter().all(|task| supported(&task.kind))
+      } else {
+         self.tasks.iter().any(|task| supported(&task.kind))
+      }
+   }
+
+   /// Every listed task has to be done.
+   pub const fn needs_all(&self) -> bool {
+      self.all_tasks
+   }
+
+   /// The next supported task that is not yet at its target.
+   pub fn next_task(&self) -> Option<&Task> {
+      self.tasks.iter().find(|task| {
+         supported(&task.kind)
+            && !self.task_done(&task.kind)
+            && self.progress_of(&task.kind) < task.target.max(1.0)
+      })
+   }
+
+   /// Records that auto-complete finished `kind`, so an `and` quest can start
+   /// the next task before Discord's list catches up.
+   pub fn finish_task(&mut self, kind: &str) {
+      let target = self
+         .tasks
+         .iter()
+         .find(|task| task.kind == kind)
+         .map(|task| task.target.max(1.0))
+         .unwrap_or(1.0);
+      if let Some(progress) = self
+         .status
+         .progress
+         .iter_mut()
+         .find(|progress| progress.kind == kind)
+      {
+         progress.value = target;
+         progress.done = true;
+      } else {
+         self.status.progress.push(Progress {
+            kind:    kind.to_owned(),
+            value:   target,
+            updated: 0,
+            done:    true,
+         });
+      }
+   }
+
+   fn task_done(&self, kind: &str) -> bool {
+      self
+         .status
+         .progress
+         .iter()
+         .any(|progress| progress.kind == kind && progress.done)
+   }
+
+   /// How far `kind` has got, or 0 when Discord has no entry for it.
+   pub fn progress_of(&self, kind: &str) -> f64 {
+      self
+         .status
+         .progress
+         .iter()
+         .find(|progress| progress.kind == kind)
+         .map(|progress| progress.value)
+         .unwrap_or(0.0)
+   }
+
+   /// Where the manager puts this quest, ignoring auto-complete that is
+   /// running on top of it.
+   pub fn standing(&self, ignored: &[String], now: u64) -> Standing {
+      if self.status.claimed.is_some() {
+         Standing::Claimed
+      } else if self.status.completed.is_some() {
+         Standing::Ready
+      } else if self.expires.is_some_and(|expires| expires <= now) {
+         Standing::Expired
+      } else if ignored.contains(&self.id) {
+         Standing::Ignored
+      } else if self.status.enrolled.is_some() || self.progress().is_some() {
+         Standing::Progress
+      } else {
+         Standing::Available
+      }
+   }
+}
+
+/// Video and desktop play tasks auto-complete can finish. Mobile video is
+/// included when the quest is dressed to offer it on desktop.
+pub fn supported(kind: &str) -> bool {
+   matches!(
+      kind,
+      "WATCH_VIDEO"
+         | "WATCH_VIDEO_ON_MOBILE"
+         | "PLAY_ON_DESKTOP"
+         | "PLAY_ON_DESKTOP_V2"
+         | "PLAY_ON_XBOX"
+         | "PLAY_ON_PLAYSTATION"
+         | "PLAY_ACTIVITY"
+   )
+}
+
+pub fn watch_task(kind: &str) -> bool {
+   matches!(kind, "WATCH_VIDEO" | "WATCH_VIDEO_ON_MOBILE")
+}
+
+/// Where a quest stands in the manager, in the order the list draws them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Standing {
+   Running,
+   Progress,
+   Ready,
+   Available,
+   Ignored,
+   Claimed,
+   Expired,
+}
+
+impl Standing {
+   pub const fn name(self) -> &'static str {
+      match self {
+         Self::Running => "Auto-Completing",
+         Self::Progress => "In Progress",
+         Self::Ready => "Ready to Claim",
+         Self::Available => "Available",
+         Self::Ignored => "Ignored",
+         Self::Claimed => "Claimed",
+         Self::Expired => "Expired",
+      }
+   }
+
+   pub const fn rank(self) -> u8 {
+      match self {
+         Self::Running => 0,
+         Self::Progress => 1,
+         Self::Ready => 2,
+         Self::Available => 3,
+         Self::Ignored => 4,
+         Self::Claimed => 5,
+         Self::Expired => 6,
+      }
+   }
+
+   /// Claimed, expired and ignored stay off the manager until asked for.
+   pub const fn hidden_by_default(self) -> bool {
+      matches!(self, Self::Claimed | Self::Expired | Self::Ignored)
    }
 }
 

@@ -1799,11 +1799,22 @@ impl Page<'_> {
    }
 
    fn nodes(&self) -> Vec<&PageNode> {
+      fn walk<'a>(root: &'a PageNode, found: &mut Vec<&'a PageNode>) {
+         let mut rest = vec![root];
+         while let Some(node) = rest.pop() {
+            found.push(node);
+            rest.extend(node.children.iter().rev());
+         }
+      }
       let mut found = Vec::new();
-      let mut rest = vec![&self.spec.root];
-      while let Some(node) = rest.pop() {
-         found.push(node);
-         rest.extend(node.children.iter().rev());
+      walk(&self.spec.root, &mut found);
+      if let Some(footer) = self
+         .spec
+         .dialog
+         .as_ref()
+         .and_then(|dialog| dialog.footer.as_ref())
+      {
+         walk(footer, &mut found);
       }
       found
    }
