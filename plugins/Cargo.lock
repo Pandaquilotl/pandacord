@@ -690,6 +690,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "mutual-group-dms"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "native-titlebar"
 version = "0.1.0"
 dependencies = [
@@ -774,8 +781,50 @@ dependencies = [
 ]
 
 [[package]]
+name = "normalize-message-links"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "notification-volume"
 version = "0.1.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "pending-friend-request"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "permissions-viewer"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "ping-notifications"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "platform-indicators"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "polish-wording"
+version = "0.2.0"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -788,6 +837,13 @@ checksum = "2bfe0f4c752e450fc2faf62654f1c134747922825d5b04ca717b8874f41a40c0"
 dependencies = [
  "proc-macro2",
  "syn",
+]
+
+[[package]]
+name = "preview-message"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
 ]
 
 [[package]]
@@ -821,6 +877,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "quick-theme-switcher"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "quote"
 version = "1.0.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -837,8 +900,64 @@ dependencies = [
 ]
 
 [[package]]
+name = "relationship-notifier"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "repeat-messages"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "replace-google-search"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "reply-timestamp"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "reveal-all-spoilers"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "reverse-image-search"
 version = "1.0.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "review-db"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "rich-magnet-links"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "scheduled-messages"
+version = "0.2.0"
 dependencies = [
  "sunbird-sdk",
 ]
