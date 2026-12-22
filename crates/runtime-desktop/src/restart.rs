@@ -21,13 +21,13 @@ use phoenix_hook::{
    image::Image,
 };
 use phoenix_sigs::locate::{
-   WINDOWS_RESTART_SCRIPT,
+   WINDOWS_RESTART_SCRIPTS,
    windows_restart_script,
 };
 
 /// GPUI's restart script, relaunching through the launcher that started this
 /// Discord so Pandacord loads again. Without one it restarts Discord as GPUI
-/// would.
+/// would. `ZED` stands for the prefix this build's variables have.
 const RESTART_SCRIPT: &str = r#"$oldPid = $env:ZED_RESTART_PID
 $exePath = $env:ZED_RESTART_EXECUTABLE
 $arguments = $env:ZED_RESTART_ARGUMENTS
@@ -78,24 +78,31 @@ pub fn install(image: &Image<'static>) {
 }
 
 fn redirect_script(image: &Image<'static>) {
-   let addr = match crate::located::get("locate::windows_restart_script", || {
+   let (addr, index) = match crate::located::get("locate::windows_restart_script", || {
       windows_restart_script(image)
    }) {
-      Ok(addr) => addr,
+      Ok(found) => found,
       Err(err) => {
          log::warn!("could not redirect Discord restart: {err}");
          return;
       },
    };
-   const {
-      assert!(RESTART_SCRIPT.len() <= WINDOWS_RESTART_SCRIPT.len());
-   }
+   let Some((prefix, shipped)) = WINDOWS_RESTART_SCRIPTS.get(index) else {
+      return;
+   };
    // GPUI passes the script as a Rust string slice, so keep its original
    // length.
-   let mut script = [b' '; WINDOWS_RESTART_SCRIPT.len()];
-   script[..RESTART_SCRIPT.len()].copy_from_slice(RESTART_SCRIPT.as_bytes());
+   let script = format!(
+      "{:<1$}",
+      RESTART_SCRIPT.replace("ZED", prefix),
+      shipped.len()
+   );
+   if script.len() != shipped.len() {
+      log::warn!("could not redirect Discord restart: the script does not fit");
+      return;
+   }
    // SAFETY: the locator matched the script and Discord has yet to start.
-   if let Err(err) = unsafe { image.write_code(addr, &script) } {
+   if let Err(err) = unsafe { image.write_code(addr, script.as_bytes()) } {
       log::warn!("could not redirect Discord restart: {err}");
    }
 }

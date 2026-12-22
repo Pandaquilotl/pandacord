@@ -73,6 +73,9 @@ pub struct FavoriteMedia {
    pub embed_animated_call: usize,
    pub animated_test:       AnimatedTest,
    pub render:              usize,
+   /// Whether `render` takes one more flag before its context, as from
+   /// 101989.
+   pub render_flag:         bool,
    pub clickable:           usize,
    pub click_flag:          ClickFlag,
    pub animation:           usize,
@@ -329,7 +332,7 @@ pub fn favorite_media(ix: &Index<'_>) -> Found<FavoriteMedia> {
    };
    let (accessory, gif_format, animated) = accessory_selector(ix, abi)?;
    let video = video_star(ix, abi, accessory, animated).ok();
-   let render = attachment_renderer(ix, animation)?;
+   let (render, render_flag) = attachment_renderer(ix, animation)?;
    let poster = video
       .as_ref()
       .and_then(|video| poster_star(ix, abi, render, video).ok());
@@ -355,6 +358,7 @@ pub fn favorite_media(ix: &Index<'_>) -> Found<FavoriteMedia> {
          Err(()) => AnimatedTest::Extension,
       },
       render,
+      render_flag,
       clickable,
       click_flag,
       animation,
@@ -644,7 +648,8 @@ fn media_args(flow: &Flow, id: i64) -> Found<(usize, usize)> {
 
 /// The render's `into_any(out, root)` calls on its return slot each follow
 /// a `children` call. The animated branch's pushes the accessory from the
-/// selector's `out` slot; the player branch's never reads it.
+/// selector's `out` slot; the player branch's never reads it. A component
+/// without a player returns an empty root no `children` call made (101989).
 fn player_finish(body: &Body, flow: &Flow, out: i64) -> Found<(usize, usize)> {
    let mut player = Vec::new();
    let mut animated = 0;
@@ -658,6 +663,9 @@ fn player_finish(body: &Body, flow: &Flow, out: i64) -> Found<(usize, usize)> {
       ) else {
          continue;
       };
+      if !matches!(last.int(1), Some(Val::Frame(_))) {
+         continue;
+      }
       if (earlier.index..last.index).any(|n| body.slot(n) == Some(out)) {
          animated += 1;
       } else {
@@ -756,12 +764,13 @@ fn accessory_selector(ix: &Index<'_>, abi: Abi) -> Found<(usize, u8, usize)> {
 /// Discord's attachment media renderer. Its thirteenth argument asks for
 /// animated playback, the only route to the animated component that draws the
 /// GIF star; without it every item becomes a plain image.
-fn attachment_renderer(ix: &Index<'_>, animation: usize) -> Found<usize> {
-   Ok(ix
+fn attachment_renderer(ix: &Index<'_>, animation: usize) -> Found<(usize, bool)> {
+   let found = ix
       .literal(b"media-{}")
-      .filter(|func| renderer_abi(ix, *func, animation))
-      .one("attachment media renderer")?
-      .start)
+      .iter()
+      .filter_map(|func| Some((func.start, renderer_abi(ix, *func, animation)?)))
+      .collect::<Vec<_>>();
+   crate::one("attachment media renderer", &found)
 }
 
 /// The renderer's media wrapper takes `!playing` as its first byte argument:
@@ -833,10 +842,12 @@ fn clickable_wrapper(ix: &Index<'_>, abi: Abi, render: usize) -> Found<(usize, C
    only(found, "attachment media click wrappers")
 }
 
-/// The renderer takes seventeen arguments, three of them floats: it reads the
-/// last from the stack, a byte from the thirteenth (the playback flag) and
-/// tests the `MediaItem`'s optional animation.
-fn renderer_abi(ix: &Index<'_>, func: Func<'_>, animation: usize) -> bool {
+/// The renderer takes seventeen arguments, or eighteen from 101989, which has
+/// one more flag before the last. Three of them are floats: it reads the last
+/// from the stack, a byte from the thirteenth (the playback flag) and tests
+/// the `MediaItem`'s optional animation. Whether it takes the flag, if `func`
+/// is the renderer.
+fn renderer_abi(ix: &Index<'_>, func: Func<'_>, animation: usize) -> Option<bool> {
    let (ints, play) = match ix.isa {
       Isa::X86_64 { win64: true } => (17, 0x68),
       _ => (14, 0x20),
@@ -855,12 +866,12 @@ fn renderer_abi(ix: &Index<'_>, func: Func<'_>, animation: usize) -> bool {
          reads_play |= at + offset == play && matches!(step.native, Native::X86(Mnemonic::Mov));
       }
    });
-   reads_play
-      && locate::stack_arity(ix, &func) == Some(ints)
-      && steps.iter().any(|s| {
+   let flag = locate::stack_arity(ix, &func)?.checked_sub(ints)?;
+   let animates = steps.iter().any(|s| {
          matches!(s.op, Op::CmpMem { offset, size: 8, value: u64::MAX, .. }
             if usize::try_from(offset).ok() == Some(animation))
-      })
+   });
+   (reads_play && flag <= 1 && animates).then_some(flag == 1)
 }
 
 /// The selector `(out, window, metadata, id, format, allowed, selected,
@@ -1301,8 +1312,8 @@ fn video_builder_call(ix: &Index<'_>, body: &Body, flow: &Flow) -> Found<usize> 
 /// builds the cover in a helper the renderer calls, which loads the id.
 fn play_cover(ix: &Index<'_>, abi: Abi, body: &Body, flow: &Flow, shared: usize) -> Found<usize> {
    let inline = cover_id(ix, abi, flow, shared).and_then(|id| cover(body, flow, id));
-   if inline.is_ok() {
-      return inline;
+   if let Ok((site, _)) = inline {
+      return Ok(site);
    }
    let called = flow
       .calls
@@ -1327,9 +1338,19 @@ fn play_cover(ix: &Index<'_>, abi: Abi, body: &Body, flow: &Flow, shared: usize)
       })
       .collect::<Vec<_>>();
    if sites.is_empty() {
-      return inline;
+      return inline.map(|(site, _)| site);
    }
-   only(sites, "play cover helpers")
+   // 101989's renderer also calls the helper making the blurred image below
+   // the cover, which names it as its group but adds nothing to it.
+   let adds = sites.iter().any(|&(_, adds)| adds);
+   only(
+      sites
+         .into_iter()
+         .filter(|&(_, own)| own == adds)
+         .map(|(site, _)| site)
+         .collect(),
+      "play cover helpers",
+   )
 }
 
 const PLAY_COVER: &[u8] = b"attachment-play-cover";
@@ -1383,8 +1404,8 @@ fn cover_id(ix: &Index<'_>, abi: Abi, flow: &Flow, shared: usize) -> Found<usize
 /// The cover's last `child(cover, node)`: of the calls on the cover's handle
 /// after its id that take another node, those to the callee made more than
 /// once, the image's and the overlay's, else the last of them. Without such
-/// calls, the id's.
-fn cover(body: &Body, flow: &Flow, id: usize) -> Found<usize> {
+/// calls, the id's. Also whether there are such calls.
+fn cover(body: &Body, flow: &Flow, id: usize) -> Found<(usize, bool)> {
    let Some(cover @ Val::Ret(_)) = flow.calls[id].int(0) else {
       return Err("play cover is not a node handle".to_owned());
    };
@@ -1401,10 +1422,10 @@ fn cover(body: &Body, flow: &Flow, id: usize) -> Found<usize> {
       .map(|calls| calls[0])
       .collect::<Vec<_>>();
    let child = match (&repeated[..], &adds[..]) {
-      ([], []) => return at_usize(body.code[flow.calls[id].index].ip()),
+      ([], []) => return Ok((at_usize(body.code[flow.calls[id].index].ip())?, false)),
       // 2.0.100825 adds the image from its source through another call, and
       // only the overlay as a node.
-      ([], [.., last]) => return at_usize(body.code[last.index].ip()),
+      ([], [.., last]) => return Ok((at_usize(body.code[last.index].ip())?, true)),
       (&[child], _) => child,
       (..) => return Err(format!("{} play cover child adders", repeated.len())),
    };
@@ -1413,7 +1434,7 @@ fn cover(body: &Body, flow: &Flow, id: usize) -> Found<usize> {
       .rev()
       .find(|c| c.target == Some(child))
       .ok_or("play cover gets no children")?;
-   at_usize(body.code[last.index].ip())
+   Ok((at_usize(body.code[last.index].ip())?, true))
 }
 
 /// Discord's node constructor, which the renderer calls at least twice with

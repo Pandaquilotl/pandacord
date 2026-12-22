@@ -61,6 +61,8 @@ type AccessoryFn =
    unsafe extern "C" fn(*mut u8, usize, *const u8, usize, u8, u8, u8, usize) -> *mut u8;
 type AnimatedFn = unsafe extern "C" fn(*const u8, usize, *const u8, usize, u8) -> bool;
 type ExtensionFn = unsafe extern "C" fn(*const u8, usize, *const u8, usize) -> bool;
+/// The context comes last, after one more flag on builds with
+/// [`FavoriteMedia::render_flag`]; others don't read the last argument.
 type RenderFn = unsafe extern "C" fn(
    usize,
    usize,
@@ -78,6 +80,7 @@ type RenderFn = unsafe extern "C" fn(
    usize,
    usize,
    u8,
+   usize,
    usize,
 ) -> usize;
 /// `(builder, clickable, captures)`, the captures holding the `MediaItem`
@@ -728,7 +731,8 @@ extern "C" fn render(
    a14: usize,
    a15: usize,
    a16: u8,
-   context: usize,
+   a17: usize,
+   a18: usize,
 ) -> usize {
    let play = if play == 0
       && !item.is_null()
@@ -738,6 +742,11 @@ extern "C" fn render(
       1
    } else {
       play
+   };
+   let context = if FOUND.get().is_some_and(|found| found.render_flag) {
+      a18
+   } else {
+      a17
    };
    let media = Media {
       id: index,
@@ -752,7 +761,7 @@ extern "C" fn render(
    let result = unsafe {
       RENDER.wait()(
          message, index, item, width, height, scale, a7, a8, a9, a10, a11, a12, play, a14, a15,
-         a16, context,
+         a16, a17, a18,
       )
    };
    RENDERING_MEDIA.set(outer);

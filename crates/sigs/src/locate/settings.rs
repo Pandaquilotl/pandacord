@@ -350,13 +350,15 @@ pub enum SectionArgs {
 ///
 /// The byte is read off `self` or a copy of it, at an offset a page byte sits
 /// at. 2.0.100825 dropped `account-loading`, which this used to find it by
-/// alone.
+/// alone, and 2.0.101989 `privacy-loading`, whose page it draws elsewhere.
 pub fn settings_section(ix: &Index<'_>) -> Found<Section> {
    const HEAD: usize = 96;
 
-   let func = ix
-      .literal(b"privacy-loading")
-      .one("settings page loading ids load")?;
+   let mut pages = ix.literal(b"privacy-loading");
+   if pages.is_empty() {
+      pages = ix.literal(b"accessibility-loading");
+   }
+   let func = pages.one("settings page loading ids load")?;
    // The hidden return pointer takes the first argument register on x86-64
    // and x8 on arm64, so `self` arrives second or first.
    let this = ix.isa.slot_arg(0).ok_or("no self register")?;
@@ -1066,7 +1068,8 @@ fn named<'a>(
 ///
 /// It is one of the functions that can panic in
 /// `nav/settings/user/host/load.rs`, reads the page byte early, and at least
-/// three page setters call it right after storing it.
+/// three page setters call it right after storing it, themselves or, from
+/// 2.0.101989, through one function that resets the page's state too.
 ///
 /// Before 2.0.100825 the setters a sidebar row runs stored and called it
 /// unconditionally, so clicking the page already shown called it too.
@@ -1084,8 +1087,12 @@ pub fn settings_page_changed(ix: &Index<'_>, page_offset: usize) -> Found<usize>
          .iter()
          .any(|step| matches!(step.op, Op::Load { offset: at, size: 1, .. } if at == offset))
    };
-   let stores =
-      |step: &Step| matches!(step.op, Op::Store { offset: at, size: 1, .. } if at == offset);
+   let stores = |step: &Step| {
+      match step.op {
+         Op::Call(callee) => stores_page(ix, callee, offset),
+         _ => is_page_store(step, offset),
+      }
+   };
    let found = ix
       .source("settings/user/host/load.rs")
       .into_iter()
@@ -1109,6 +1116,16 @@ pub fn settings_page_changed(ix: &Index<'_>, page_offset: usize) -> Found<usize>
    one("settings page-changed handler", &found)
 }
 
+const fn is_page_store(step: &Step, offset: isize) -> bool {
+   matches!(step.op, Op::Store { offset: at, size: 1, .. } if at == offset)
+}
+
+/// Whether the function at `addr` stores the page itself.
+fn stores_page(ix: &Index<'_>, addr: usize, offset: isize) -> bool {
+   ix.func(addr)
+      .is_ok_and(|func| func.steps().iter().any(|step| is_page_store(step, offset)))
+}
+
 /// Discord's page setter and the select a sidebar row runs before it.
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct PageSelect {
@@ -1124,9 +1141,9 @@ pub struct PageSelect {
 /// Discord's page setter and the select its callers gate it on.
 ///
 /// The setter is the one caller of the page-changed handler (`changed`) that
-/// stores its second argument into its first at the page offset and that a
-/// select gates. The select is the last call before a call of the setter,
-/// followed by a compare and a branch.
+/// stores its second argument into its first at the page offset, or whose first
+/// call does, and that a select gates. The select is the last call before a
+/// call of the setter, followed by a compare and a branch.
 pub fn settings_page_select(
    ix: &Index<'_>,
    page_offset: usize,
@@ -1147,10 +1164,19 @@ pub fn settings_page_select(
       .callers()
       .iter()
       .filter(|func| {
-         func.flat_steps().iter().take(HEAD).any(|step| {
-            matches!(step.op, Op::Store { value: Value::Reg(value), base, offset: at, size: 1 }
-               if value == page && base == state && at == offset)
-         })
+         let steps = func.flat_steps();
+         let head = &steps[..steps.len().min(HEAD)];
+         let first_call = head.iter().find_map(|step| {
+            match step.op {
+               Op::Call(callee) => Some(callee),
+               _ => None,
+            }
+         });
+         first_call.is_some_and(|callee| stores_page(ix, callee, offset))
+            || head.iter().any(|step| {
+               matches!(step.op, Op::Store { value: Value::Reg(value), base, offset: at, size: 1 }
+                  if value == page && base == state && at == offset)
+            })
       })
       .map(|func| func.start)
       .collect::<Vec<_>>();
@@ -1618,11 +1644,28 @@ pub fn optimistic_delete_of<'ix>(ix: &'ix Index<'ix>) -> Found<OptimisticDelete>
 /// dozens of times: each dotted-key branch validates its value and calls the same
 /// apply helper. The result is an 0x80-byte `Result` whose error enum leaves
 /// `0xFFFFFFFF` as the niche encoding of `Ok(())`.
+///
+/// From 2.0.101989 the bool settings are a table of dotted keys it searches
+/// first, so there it is the function that loads the table.
 pub fn user_settings_set(ix: &Index<'_>) -> Found<usize> {
    const CALLERS: usize = 4;
    const REPEATS: usize = 50;
+   // A key of the table, and its 50 entries of 0x20 bytes. arm64 loads the
+   // table's address up to one entry in.
+   const KEY: &[u8] = b"appearance.developer_mode";
+   const TABLE: usize = 0x640;
+   const ENTRY: usize = 0x20;
+
+   let keys = ix
+      .image
+      .find_data(KEY)
+      .into_iter()
+      .flat_map(|at| ix.image.pointers_to(at))
+      .filter(|&slot| ix.image.read_usize(slot + ix.image.pointer_width) == Some(KEY.len()))
+      .collect::<Vec<_>>();
 
    let mut found = Vec::new();
+   let mut searching = Vec::new();
    let sources = ["ops/settings.rs", "ops/settings/edits.rs"];
    for func in sources.iter().flat_map(|source| ix.source(source)) {
       if func.callers().len() < CALLERS {
@@ -1635,6 +1678,17 @@ pub fn user_settings_set(ix: &Index<'_>) -> Found<usize> {
       if counts.values().copied().max().unwrap_or(0) >= REPEATS {
          found.push(func.start);
       }
+      let loads_table = func.loads().into_iter().any(|table| {
+         keys
+            .iter()
+            .any(|&key| (table - ENTRY..table + TABLE).contains(&key))
+      });
+      if loads_table {
+         searching.push(func.start);
+      }
+   }
+   if found.is_empty() {
+      found = searching;
    }
    let setter = one("user settings setter", &found)?;
    Abi::sret(&[Arg::Ptr, Arg::Ptr, Arg::Scalar, Arg::Ptr])

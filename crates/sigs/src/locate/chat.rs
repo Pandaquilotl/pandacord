@@ -92,7 +92,8 @@ pub fn pane_commands(ix: &Index<'_>) -> Found<PaneCommands> {
       ))
    };
    // 101557 inlines the shim, so each callback calls the runner itself.
-   let (reply, edit) = both(shim.start).or_else(|err| both(runner.start).map_err(|_| err))?;
+   let (reply, edit) =
+      both(shim.start).or_else(|err| both(runner.start).map_err(|own| format!("{err}, {own}")))?;
    let pane_type = pane_type(ix, &edit)?;
    if pane_type != self::pane_type(ix, &reply)? {
       return Err("reply and edit check different pane types".to_owned());
@@ -215,6 +216,20 @@ fn item_id(ix: &Index<'_>, builder: &Func<'_>, at: usize) -> Option<Vec<u8>> {
          },
       }
    }
+   // 101989's builder switches on the action itself, constructs the item in
+   // its case and hands the action's address to the id function in the tail.
+   let switched = {
+      let steps = builder.steps();
+      cases(ix, builder, &steps).and_then(|(_, cases)| {
+         let site = path[at.min(BEFORE)].at;
+         cases
+            .iter()
+            .enumerate()
+            .filter(|&(_, &case)| case <= site)
+            .max_by_key(|&(_, &case)| case)
+            .map(|(number, _)| number)
+      })
+   };
    let ctor = path.iter().position(|step| step.at == steps[at].at)?;
    let regs = crate::locate::regs_of(ix, &path);
    path
@@ -236,47 +251,65 @@ fn item_id(ix: &Index<'_>, builder: &Func<'_>, at: usize) -> Option<Vec<u8>> {
          }
          match regs[index][usize::from(action)] {
             Val::Imm(number) => action_id(ix, callee, usize::try_from(number).ok()?),
-            _ => None,
+            _ => action_id(ix, callee, switched?),
          }
       })
 }
 
-/// What `func`, an action's id function, returns for action `number`: the
-/// `&'static str` the case its jump table picks returns. x86 tables hold each
-/// case's offset from the table as an `i32`.
-fn action_id(ix: &Index<'_>, func: usize, number: usize) -> Option<Vec<u8>> {
+/// Where `func`'s first jump table sends each number, and the steps up to its
+/// load. x86 tables hold each case's offset from the table as an `i32`; arm64
+/// ones a count of instructions past an address taken before the load.
+fn cases<'a>(
+   ix: &Index<'_>,
+   func: &Func<'_>,
+   steps: &'a [Step],
+) -> Option<(&'a [Step], Vec<usize>)> {
    const CASES: usize = 256;
-   const LONGEST: u64 = 64;
-   if !matches!(ix.isa, Isa::X86_64 { .. }) {
-      return None;
-   }
-   let func = ix.function(func)?;
-   let steps = func.steps();
-   let table = steps.iter().enumerate().find_map(|(at, step)| {
-      let Op::Addr { reg, target } = step.op else {
+   let regs = crate::locate::regs_of(ix, steps);
+   let (at, table, size) = steps.iter().enumerate().find_map(|(at, step)| {
+      let Op::LoadIndexed { base, size, .. } = step.op else {
          return None;
       };
-      steps[at + 1..]
-         .iter()
-         .take(3)
-         .any(|step| {
-            matches!(step.op, Op::LoadIndexed { base, scale: 4, size: 4, .. } if base == reg)
-         })
-         .then_some(target)
-   })?;
-   if number >= CASES {
-      return None;
-   }
-   let mut case = None;
-   for index in 0..=number {
-      let offset = i32::from_le_bytes(ix.image.read(table + 4 * index, 4)?.try_into().ok()?);
-      let target = table.checked_add_signed(isize::try_from(offset).ok()?)?;
-      if !(func.start..func.end).contains(&target) {
-         return None;
+      match regs[at][usize::from(base)] {
+         Val::Addr(table) => Some((at, table, usize::from(size))),
+         _ => None,
       }
-      case = Some(target);
-   }
-   let mut block = crate::index::op::decode(ix.image, ix.isa, case?, func.end);
+   })?;
+   let first = match ix.isa {
+      Isa::X86_64 { .. } => table,
+      _ => {
+         steps[..at].iter().rev().find_map(|step| {
+            match step.op {
+               Op::Addr { target, .. } if (func.start..func.end).contains(&target) => Some(target),
+               _ => None,
+            }
+         })?
+      },
+   };
+   let case = |number: usize| {
+      let entry = ix.image.read(table + size * number, size)?;
+      let target = match (ix.isa, entry) {
+         (Isa::X86_64 { .. }, &[a, b, c, d]) => {
+            first.checked_add_signed(isize::try_from(i32::from_le_bytes([a, b, c, d])).ok()?)?
+         },
+         (Isa::Aarch64, &[count]) => first + 4 * usize::from(count),
+         (Isa::Aarch64, &[a, b]) => first + 4 * usize::from(u16::from_le_bytes([a, b])),
+         _ => return None,
+      };
+      (func.start..func.end).contains(&target).then_some(target)
+   };
+   Some((&steps[..at], (0..CASES).map_while(case).collect()))
+}
+
+/// What `func`, an action's id function, returns for action `number`: the
+/// `&'static str` the case its jump table picks returns.
+fn action_id(ix: &Index<'_>, func: usize, number: usize) -> Option<Vec<u8>> {
+   const LONGEST: u64 = 64;
+   let func = ix.function(func)?;
+   let steps = func.steps();
+   let (before, cases) = cases(ix, &func, &steps)?;
+   let case = *cases.get(number)?;
+   let mut block = crate::index::op::decode(ix.image, ix.isa, case, func.end);
    // macOS x86-64 2.0.101557 jumps from each case to a shared `pop rbp; ret`.
    if let Some(jump) = block.iter().take(8).position(|step| matches!(step.op, Op::Jump(_)))
       && !block[..jump].iter().any(|step| step.op == Op::Ret)
@@ -287,9 +320,12 @@ fn action_id(ix: &Index<'_>, func: usize, number: usize) -> Option<Vec<u8>> {
       block.extend(crate::index::op::decode(ix.image, ix.isa, tail, func.end));
    }
    let ret = block.iter().take(8).position(|step| step.op == Op::Ret)?;
-   let regs = crate::locate::regs_of(ix, &block[..=ret]);
+   // arm64 sets what most cases share before the jump.
+   let path = [before, &block[..=ret]].concat();
+   let regs = crate::locate::regs_of(ix, &path).pop()?;
    // A `&str` comes back in the first two return registers.
-   let (Val::Addr(text), Val::Imm(size @ 1..=LONGEST)) = (regs[ret][0], regs[ret][2]) else {
+   let second = if ix.isa == Isa::Aarch64 { 1 } else { 2 };
+   let (Val::Addr(text), Val::Imm(size @ 1..=LONGEST)) = (regs[0], regs[second]) else {
       return None;
    };
    ix.image

@@ -35,7 +35,9 @@ pub struct PendingDelete {
    /// when it recorded nothing, which every caller handles.
    pub record: usize,
    /// `fn(store, channel: u64, message: u64)`, which takes a confirmed
-   /// delete's message out of the store. The startup replay calls it too.
+   /// delete's message out of the store. The startup replay calls it too,
+   /// except on Windows and macOS arm64 2.0.101989, where it runs an inline
+   /// copy.
    pub remove: usize,
    /// A copy of `remove` only the startup replay calls (macOS x86-64
    /// 2.0.101557), with `remove`'s signature.
@@ -123,6 +125,9 @@ pub fn pending_delete(ix: &Index<'_>) -> Found<PendingDelete> {
    if removes.is_empty() {
       removes = confirmed_removes(ix, &replay, &replayed, &messages, &steps);
    }
+   if removes.is_empty() {
+      removes = merged_removes(ix, &replay, &replayed, &messages, &steps);
+   }
    let [remove] = removes[..] else {
       return Err(format!(
          "pending delete removal matched {} times",
@@ -168,6 +173,37 @@ fn confirmed_removes(
    removes.sort_unstable();
    removes.dedup();
    removes
+}
+
+/// The removal merged into its confirm wrapper (Windows and macOS arm64
+/// 2.0.101989), which takes the same arguments. The replay has its own inline
+/// copy, so the two share the store edit nothing else calls.
+fn merged_removes(
+   ix: &Index<'_>,
+   replay: &Func<'_>,
+   replayed: &[usize],
+   messages: &[usize],
+   steps: &[usize],
+) -> Vec<usize> {
+   steps
+      .iter()
+      .copied()
+      .filter(|step| messages.contains(step) && !replayed.contains(step))
+      .filter(|&step| {
+         ix.func(step).is_ok_and(|func| {
+            func.calls().iter().any(|callee| {
+               replayed.contains(callee)
+                  && ix.func(*callee).is_ok_and(|edit| {
+                     let callers = edit.callers();
+                     callers.len() == 2
+                        && callers
+                           .iter()
+                           .all(|caller| caller.start == replay.start || caller.start == step)
+                  })
+            })
+         })
+      })
+      .collect()
 }
 
 /// The replayed `messages.rs` function only the replay calls whose calls are

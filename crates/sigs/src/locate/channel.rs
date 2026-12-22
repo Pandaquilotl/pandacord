@@ -174,9 +174,9 @@ pub struct RailWidths {
    /// out: what [`ChannelSidebar::publish`] handed over, less the rail and its
    /// border.
    pub column: usize,
-   /// The calls of `rail` in `column`, and in each function that adds the two
-   /// up: `Workspace::render`, the chat's layout and, before its host div, the
-   /// user panel's.
+   /// The calls of `rail` in `column`, in each function that adds the two up,
+   /// and in each that inlines `column`: `Workspace::render`, the chat's layout
+   /// and, before its host div, the user panel's.
    pub sites:  Vec<usize>,
 }
 
@@ -184,37 +184,46 @@ pub struct RailWidths {
 /// function of its own.
 ///
 /// `column` is the small function that reads the published width, then the
-/// rail's, and calls nothing else. The render calls it and `publish`.
+/// rail's, and calls nothing else. A copy of it from build 101989 adds padding
+/// too, but only `column` has callers reading the rail's width just before, to
+/// add the two up.
 pub fn rail_widths(ix: &Index<'_>) -> Found<RailWidths> {
    let sidebar = channel_sidebar(ix)?;
-   let publishers = ix
-      .func(sidebar.publish)?
+   let adds_up = |caller: &Func<'_>, column: usize| {
+      let calls = caller
+         .calls_at()
+         .into_iter()
+         .map(|(_, callee)| callee)
+         .collect::<Vec<_>>();
+      calls.windows(2).any(|pair| *pair == [sidebar.rail, column])
+   };
+   let columns = ix
+      .func(sidebar.rail)?
       .callers()
-      .iter()
-      .map(|func| func.start)
-      .collect::<Vec<_>>();
-   let readers = ix.func(sidebar.rail)?.callers();
-   let columns = readers
       .iter()
       .filter(|func| {
          func.start != sidebar.column
             && func.size() <= SMALL
             && straight(func)
-            && matches!(flat_calls(func)[..], [_, (_, rail)] if rail == sidebar.rail)
-            && publishers
+            && func
+               .callers()
                .iter()
-               .all(|publisher| func.callers().iter().any(|caller| caller.start == *publisher))
+               .any(|caller| adds_up(caller, func.start))
       })
-      .map(|func| func.start)
+      .filter_map(|func| {
+         match flat_calls(func)[..] {
+            [(_, published), (_, rail)] if rail == sidebar.rail => Some((func.start, published)),
+            _ => None,
+         }
+      })
       .collect::<Vec<_>>();
-   let column = one("the channel column's published width", &columns)?;
-   let mut wide = ix
-      .func(column)?
-      .callers()
-      .iter()
-      .map(|func| func.start)
-      .collect::<Vec<_>>();
-   wide.push(column);
+   let (column, published) = one("the channel column's published width", &columns)?;
+   // `column` reads the published width itself, as the functions it is inlined
+   // into do.
+   let mut wide = Vec::new();
+   for read in [column, published] {
+      wide.extend(ix.func(read)?.callers().iter().map(|func| func.start));
+   }
    // From 2.0.101321 the user panel sits in a host that starts beside the list,
    // so it moves over with a second column already. Widened as well, it ran
    // past the channel column and lost its right end, the settings button.
@@ -504,6 +513,8 @@ pub struct ChannelToolbar {
    /// `button(out, id, id_len, icon: u16, tooltip: &mut SharedString,
    /// selected, _, cx) -> out`, the toolbar icon button builder.
    pub button:       usize,
+   /// Whether `button` takes the flag before `cx`, which 101989 dropped.
+   pub button_flag:  bool,
    /// `append(out, &mut toolbar, &mut button) -> out`, which pushes the button
    /// into the toolbar in place and then moves the toolbar to `out`.
    pub append:       usize,
@@ -522,8 +533,25 @@ pub struct ChannelToolbar {
 /// The function loading the id builds the button with the first call that
 /// takes the id, sets its click handler, and appends it to the toolbar it
 /// returns with the last call before its first return past the build.
+///
+/// Since 101989 the id has more loads, in toolbars whose buttons are views of
+/// their own, so exactly one load has to lead to such a function.
 pub fn channel_toolbar(ix: &Index<'_>) -> Found<ChannelToolbar> {
-   let (load, members_id) = exact_load(ix, TOOLBAR_MEMBERS_ID)?;
+   let tried = id_loads(ix, TOOLBAR_MEMBERS_ID)
+      .into_iter()
+      .map(|(load, id)| toolbar_at(ix, load, id))
+      .collect::<Vec<_>>();
+   let found = tried.iter().flatten().copied().collect::<Vec<_>>();
+   if found.is_empty()
+      && let Some(Err(err)) = tried.first()
+   {
+      return Err(format!("{err} ({} loads of the members id)", tried.len()));
+   }
+   one("members toolbar", &found)
+}
+
+/// The [`ChannelToolbar`] whose member list button takes the id at `load`.
+fn toolbar_at(ix: &Index<'_>, load: usize, members_id: usize) -> Found<ChannelToolbar> {
    let toolbar = ix
       .function(load)
       .ok_or_else(|| format!("the members button id load at {load:#x} is in no function"))?;
@@ -615,12 +643,36 @@ pub fn channel_toolbar(ix: &Index<'_>) -> Found<ChannelToolbar> {
    }
    Ok(ChannelToolbar {
       button,
+      button_flag: button_flag(ix, button)?,
       append,
       members_id,
       button_size,
       toolbar_size,
       on_click,
    })
+}
+
+/// Whether the toolbar button builder takes its context eighth, after a flag,
+/// rather than seventh.
+fn button_flag(ix: &Index<'_>, button: usize) -> Found<bool> {
+   let func = ix.func(button)?;
+   if matches!(ix.isa, Isa::X86_64 { .. }) {
+      return match super::stack_arity(ix, &func) {
+         Some(8) => Ok(true),
+         Some(7) => Ok(false),
+         arity => {
+            Err(format!(
+               "the toolbar button builder takes {arity:?} arguments"
+            ))
+         },
+      };
+   }
+   let cx = ix.isa.slot_arg(6).ok_or("no eighth argument register")?;
+   Ok(func
+      .flat_steps()
+      .iter()
+      .take_while(|step| step.writes & 1 << cx == 0)
+      .any(|step| matches!(step.op, Op::Move { src, .. } if src == cx)))
 }
 
 /// Where a click handler setter stores the handler in the button it takes,
@@ -722,12 +774,18 @@ fn flat_calls(func: &Func<'_>) -> Vec<(usize, usize)> {
 /// The one load of `id`'s exact address, and that address. Ids are packed back
 /// to back without a NUL, so a load of an earlier literal doesn't count.
 fn exact_load(ix: &Index<'_>, id: &[u8]) -> Found<(usize, usize)> {
-   let loads = ix
-      .text(id)
+   one(
+      &format!("{} load", String::from_utf8_lossy(id)),
+      &id_loads(ix, id),
+   )
+}
+
+/// Every load of `id`, and the address each takes.
+fn id_loads(ix: &Index<'_>, id: &[u8]) -> Vec<(usize, usize)> {
+   ix.text(id)
       .into_iter()
       .flat_map(|at| ix.loads_of(at..at + 1))
-      .collect::<Vec<_>>();
-   one(&format!("{} load", String::from_utf8_lossy(id)), &loads)
+      .collect()
 }
 
 /// The channel row's element id, keyed by its channel.

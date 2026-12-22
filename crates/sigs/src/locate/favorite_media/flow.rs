@@ -314,7 +314,8 @@ impl Body {
    }
 
    /// Follows values through the body in order. Control flow is not
-   /// merged: after a jump or return only callee-saved registers keep theirs.
+   /// merged: after a jump or return only callee-saved registers keep a
+   /// value, the one the first branch there had, else the last.
    #[expect(clippy::too_many_lines, reason = "one pass over each instruction kind")]
    pub fn flow(&self, ix: &Index<'_>) -> Flow {
       let abi = self.abi;
@@ -329,8 +330,16 @@ impl Body {
       }
       let mut flow = Flow::default();
       let mut info = InstructionInfoFactory::new();
+      let mut branches = HashMap::<u64, HashMap<Register, Val>>::new();
+      let mut exited = false;
       for (n, insn) in self.code.iter().enumerate() {
          let depth = self.depth.get(n).copied().flatten();
+         if std::mem::take(&mut exited) {
+            if let Some(regs) = branches.remove(&insn.ip()) {
+               state.regs = regs;
+            }
+            state.regs.retain(|reg, _| abi.saved.contains(reg));
+         }
          // A struct built in the frame is often filled through a register
          // holding its address.
          let slot = self.slot(n).or_else(|| {
@@ -561,10 +570,16 @@ impl Body {
          }
          if matches!(
             insn.flow_control(),
-            FlowControl::UnconditionalBranch | FlowControl::IndirectBranch | FlowControl::Return
+            FlowControl::ConditionalBranch | FlowControl::UnconditionalBranch
          ) {
-            state.regs.retain(|reg, _| abi.saved.contains(reg));
+            branches
+               .entry(insn.near_branch_target())
+               .or_insert_with(|| state.regs.clone());
          }
+         exited = matches!(
+            insn.flow_control(),
+            FlowControl::UnconditionalBranch | FlowControl::IndirectBranch | FlowControl::Return
+         );
       }
       flow
    }

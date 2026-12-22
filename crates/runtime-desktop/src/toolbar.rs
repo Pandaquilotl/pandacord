@@ -39,7 +39,9 @@ use crate::gpui::{
    SharedString,
 };
 
-/// `button(out, id, id_len, icon, tooltip, selected, _, cx) -> out`.
+/// `button(out, id, id_len, icon, tooltip, selected, flag, cx) -> out`. Builds
+/// since 101989 have no `flag` and take `cx` in its place, see [`FLAG`]; the
+/// last argument is then one they don't read.
 type ButtonFn = unsafe extern "C" fn(
    *mut u8,
    *const u8,
@@ -47,8 +49,8 @@ type ButtonFn = unsafe extern "C" fn(
    u32,
    *mut SharedString,
    u8,
-   u8,
-   *mut c_void,
+   usize,
+   usize,
 ) -> *mut u8;
 /// `append(out, &mut toolbar, &mut button) -> out`.
 type AppendFn = unsafe extern "C" fn(*mut u8, *mut u8, *mut u8) -> *mut u8;
@@ -69,6 +71,8 @@ static APPEND: OnceLock<AppendFn> = OnceLock::new();
 static MEMBERS_ID: AtomicUsize = AtomicUsize::new(0);
 static ON_CLICK: AtomicUsize = AtomicUsize::new(0);
 static TOOLBAR_SIZE: AtomicUsize = AtomicUsize::new(0);
+/// Whether the builder takes a flag before `cx`.
+static FLAG: AtomicBool = AtomicBool::new(false);
 static READY: AtomicBool = AtomicBool::new(false);
 static BUTTONS: RwLock<Vec<HeaderButton>> = RwLock::new(Vec::new());
 static WORKER: OnceLock<mpsc::Sender<u64>> = OnceLock::new();
@@ -101,6 +105,7 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
       };
    MEMBERS_ID.store(found.members_id, Ordering::Release);
    ON_CLICK.store(found.on_click, Ordering::Release);
+   FLAG.store(found.button_flag, Ordering::Release);
    TOOLBAR_SIZE.store(found.toolbar_size, Ordering::Release);
    let hooked = hook(
       image,
@@ -185,15 +190,20 @@ unsafe extern "C" fn button_detour(
    icon: u32,
    tooltip: *mut SharedString,
    selected: u8,
-   flag: u8,
-   cx: *mut c_void,
+   flag: usize,
+   last: usize,
 ) -> *mut u8 {
    if id as usize == MEMBERS_ID.load(Ordering::Acquire) {
-      APP.set(cx as usize);
+      APP.set(if FLAG.load(Ordering::Acquire) {
+         last
+      } else {
+         flag
+      });
    }
    let button = *BUTTON.wait();
-   // SAFETY: forwards the builder's own arguments.
-   unsafe { button(out, id, id_len, icon, tooltip, selected, flag, cx) }
+   // SAFETY: forwards the builder's own arguments, and past them a word it
+   // doesn't read.
+   unsafe { button(out, id, id_len, icon, tooltip, selected, flag, last) }
 }
 
 unsafe extern "C" fn append_detour(out: *mut u8, toolbar: *mut u8, button: *mut u8) -> *mut u8 {
@@ -209,7 +219,7 @@ unsafe extern "C" fn append_detour(out: *mut u8, toolbar: *mut u8, button: *mut 
       .unwrap_or_else(PoisonError::into_inner)
       .clone();
    for button in &buttons {
-      let _ = std::panic::catch_unwind(|| add(toolbar, button, cx as *mut c_void));
+      let _ = std::panic::catch_unwind(|| add(toolbar, button, cx));
    }
    toolbar
 }
@@ -217,7 +227,7 @@ unsafe extern "C" fn append_detour(out: *mut u8, toolbar: *mut u8, button: *mut 
 /// Builds `button` like the member list button and adds it to `toolbar`,
 /// which `append` pushes into in place before moving it to a separate return
 /// slot.
-fn add(toolbar: *mut u8, button: &HeaderButton, cx: *mut c_void) {
+fn add(toolbar: *mut u8, button: &HeaderButton, cx: usize) {
    let (Some(build), Some(append)) = (BUTTON.get(), APPEND.get()) else {
       return;
    };
@@ -236,7 +246,7 @@ fn add(toolbar: *mut u8, button: &HeaderButton, cx: *mut c_void) {
          u32::from(button.icon),
          &raw mut tooltip,
          0,
-         0,
+         if FLAG.load(Ordering::Acquire) { 0 } else { cx },
          cx,
       );
    }

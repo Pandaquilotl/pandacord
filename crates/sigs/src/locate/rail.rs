@@ -184,22 +184,12 @@ pub fn folders(ix: &Index<'_>) -> Found<Folders> {
          saved_by(ix).map_err(|inlined| format!("{err}, and {inlined}"))?
       },
    };
-   let sync = ix
-      .func(copy)?
-      .callers()
-      .one("what fills the open folders")?
-      .start;
-   let calls = ix
-      .func(sync)?
-      .calls_at()
-      .into_iter()
-      .map(|(_, callee)| callee)
-      .take(3)
-      .collect::<Vec<_>>();
+   let sync = only_caller(ix, copy)?;
+   let calls = first_calls(ix, sync)?;
    let &[global, store, third] = calls.as_slice() else {
       return Err(format!("{sync:#x} makes only {} calls", calls.len()));
    };
-   if third != copy {
+   if through_thunk(ix, third) != copy {
       return Err(format!(
          "{sync:#x} calls {third:#x} before it reads the open folders"
       ));
@@ -228,6 +218,38 @@ pub fn folders(ix: &Index<'_>) -> Found<Folders> {
    })
 }
 
+/// The first three calls `func` makes. The store's getter can be `add x0, x0,
+/// #0x20; ret`, which [`Func::calls_at`] takes for outlined code.
+fn first_calls(ix: &Index<'_>, func: usize) -> Found<Vec<usize>> {
+   Ok(ix
+      .func(func)?
+      .steps()
+      .iter()
+      .filter_map(|step| {
+         match step.op {
+            Op::Call(callee) => Some(callee),
+            _ => None,
+         }
+      })
+      .take(3)
+      .collect())
+}
+
+/// The one function calling `func`, itself or through a thunk, as macOS
+/// branches far from build 101989.
+fn only_caller(ix: &Index<'_>, func: usize) -> Found<usize> {
+   let caller = |func: usize| -> Found<usize> {
+      let callers = ix.func(func)?.callers();
+      Ok(callers.one("what fills the open folders")?.start)
+   };
+   let direct = caller(func)?;
+   if through_thunk(ix, direct) == func {
+      caller(direct)
+   } else {
+      Ok(direct)
+   }
+}
+
 /// The setter and the copy, among the three callers of the [`OPEN_FOLDERS`]
 /// `reader`.
 fn read_by(ix: &Index<'_>, reader: usize) -> Found<(usize, usize)> {
@@ -254,23 +276,39 @@ fn read_by(ix: &Index<'_>, reader: usize) -> Found<(usize, usize)> {
 
 /// The setter and the copy on builds that read the setting inline. The copy
 /// is the function in [`FOLDER_SOURCE`] whose one caller, the sync, calls it
-/// third, after the store's getters. The setter and the toggle both call one
-/// save there, and whatever calls either one then syncs the list.
+/// third, after the store's getters.
+///
+/// From build 101989 the toggle calls the setter and reports by itself, so
+/// the setter is the one other function there making all the copy's calls.
+/// Before, the setter and the toggle both call one save there, and whatever
+/// calls either one then syncs the list.
 fn saved_by(ix: &Index<'_>) -> Found<(usize, usize)> {
    let funcs = ix.source(FOLDER_SOURCE);
    let copies = funcs
       .iter()
       .filter_map(|func| {
-         let caller = func.callers().one("").ok()?;
-         let third = caller.calls_at().get(2).map(|&(_, callee)| callee);
-         (third == Some(func.start)).then_some((func.start, caller.start))
+         let caller = only_caller(ix, func.start).ok()?;
+         let third = first_calls(ix, caller).ok()?.get(2).copied()?;
+         (through_thunk(ix, third) == func.start).then_some((func.start, caller))
       })
       .collect::<Vec<_>>();
    let (copy, sync) = one("the open folders' copy", &copies)?;
+   let reads = ix.func(copy)?.calls();
+   let setters = funcs
+      .iter()
+      .filter(|func| {
+         let calls = func.calls();
+         func.start != copy && reads.iter().all(|call| calls.contains(call))
+      })
+      .map(|func| func.start)
+      .collect::<Vec<_>>();
+   if let [set] = setters[..] {
+      return Ok((set, copy));
+   }
    let syncs = |func: usize| {
       ix.func(func).is_ok_and(|func| {
          let callers = func.callers();
-         callers.len() > 0 && callers.iter().all(|caller| caller.calls().contains(&sync))
+         !callers.is_empty() && callers.iter().all(|caller| caller.calls().contains(&sync))
       })
    };
    let mut pairs = Vec::new();
@@ -404,9 +442,7 @@ pub fn folder_row(ix: &Index<'_>) -> Found<FolderRow> {
    let (slide, publish, folder, settle) = steps[asked..]
       .iter()
       .enumerate()
-      .filter(|(_, step)| {
-         matches!(step.op, Op::Store { value: Value::Imm(value), size: 1, .. } if value == u64::from(tag))
-      })
+      .filter(|&(at, _)| names(ix, &steps[asked..], at, tag))
       .find_map(|(at, _)| folder_calls(ix, &steps[asked + at..], slot))
       .ok_or_else(|| format!("{draw:#x} publishes no folder"))?;
    if !(2..=5).contains(&folder) {
@@ -435,6 +471,43 @@ pub fn folder_row(ix: &Index<'_>) -> Found<FolderRow> {
       folder,
       settle,
    })
+}
+
+/// Whether step `at` writes a `NamedInteger`'s tag, itself or in the
+/// constructor it calls, as 101321 does on Linux.
+fn names(ix: &Index<'_>, steps: &[Step], at: usize, tag: u8) -> bool {
+   const CTOR: usize = 0x100;
+   match steps[at].op {
+      Op::Call(callee) => {
+         ix.func(callee).is_ok_and(|func| {
+            let steps = func.steps();
+            func.size() <= CTOR
+               && (0..steps.len()).any(|at| {
+                  matches!(steps[at].op, Op::Store { offset: 0, .. }) && writes(&steps, at, tag)
+               })
+         })
+      },
+      _ => writes(steps, at, tag),
+   }
+}
+
+/// Whether step `at` stores the byte `value`, which arm64 loads into a
+/// register just before.
+fn writes(steps: &[Step], at: usize, value: u8) -> bool {
+   let value = u64::from(value);
+   match steps[at].op {
+      Op::Store {
+         value: Value::Imm(stored),
+         size: 1,
+         ..
+      } => stored == value,
+      Op::Store {
+         value: Value::Reg(from),
+         size: 1,
+         ..
+      } => at > 0 && steps[at - 1].op == Op::Imm { reg: from, value },
+      _ => false,
+   }
 }
 
 /// The slide, the publish, which of its arguments is the folder, and the
@@ -474,9 +547,11 @@ fn folder_calls(
                continue;
             }
             let arg = given.take().map(|reg| {
-               stacked
-                  .take()
-                  .or_else(|| (0..8).find(|&n| ix.isa.arg(n) == Some(reg)))
+               stacked.take().or_else(|| {
+                  (0..8)
+                     .find(|&n| ix.isa.slot_arg(n) == Some(reg))
+                     .map(|n| n + 1)
+               })
             });
             calls.push((callee, arg));
             if calls.len() == 3 {

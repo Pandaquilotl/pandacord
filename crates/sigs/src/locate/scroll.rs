@@ -44,7 +44,7 @@ const SHORT: usize = 0x100;
 const LISTENERS: std::ops::Range<isize> = 0x40..0x4000;
 
 /// A `RefCell` borrow taken this many steps after the load of its `Rc`.
-const BORROW_REACH: usize = 8;
+const BORROW_REACH: usize = 16;
 
 /// `gpui::ScrollHandle`, an `Rc<RefCell<ScrollHandleState>>`, and where a
 /// `Div` keeps one. Offsets into the handle count from its `Rc` allocation.
@@ -156,7 +156,7 @@ struct Clamp {
 /// `Interactivity::clamp_scroll_position(&self, bounds, style, window, cx)`:
 /// it loads `self.scroll_offset`, then borrows `self.tracked_scroll_handle`
 /// mutably, and writes the box's bounds (16 bytes) and the scroll range (8
-/// bytes) into the handle.
+/// bytes, or two floats from 101989) into the handle.
 fn clamp_layout(ix: &Index<'_>, func: &Func<'_>) -> Option<Clamp> {
    let this = ix.isa.arg(0)?;
    let steps = func.steps();
@@ -197,12 +197,22 @@ fn clamp_layout(ix: &Index<'_>, func: &Func<'_>) -> Option<Clamp> {
          _ => None,
       }
    };
+   // 101989 also writes the 8-byte index of the item it scrolled to.
+   let floats = writes
+      .iter()
+      .filter(|&&(_, len)| len == 4)
+      .map(|&(at, _)| at)
+      .collect::<Vec<isize>>();
+   let max_offset = match floats[..] {
+      [width, height] if height == width + 4 => usize::try_from(width).ok()?,
+      _ => sized(8)?,
+   };
    Some(Clamp {
       tracked:       usize::try_from(tracked).ok()?,
       scroll_offset: usize::try_from(scroll_offset).ok()?,
       borrow:        usize::try_from(borrow).ok()?,
       bounds:        sized(16)?,
-      max_offset:    sized(8)?,
+      max_offset,
    })
 }
 
@@ -273,7 +283,7 @@ fn biased_writes(ix: &Index<'_>, steps: &[Step], base: Reg) -> Vec<(isize, usize
             reg,
             base: from,
             offset,
-         } if reg != from => {
+         } => {
             if let Some(&at) = bias.get(&from) {
                bias.insert(reg, at + offset);
             }

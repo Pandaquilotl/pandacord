@@ -1,7 +1,10 @@
 //! The profile popout's role list, which the `expand-profile-roles` tweak
 //! draws whole.
 
-use std::collections::HashMap;
+use std::collections::{
+   BTreeSet,
+   HashMap,
+};
 
 use iced_x86::Mnemonic;
 use phoenix_hook::arm64::Insn;
@@ -334,16 +337,26 @@ fn always_skip(ix: &Index<'_>, guard: &Step) -> Found<CodePatch> {
 /// the flag at the byte, select every role, and always select 2.
 fn split_toggle(ix: &Index<'_>, label: &Func<'_>) -> Found<Vec<CodePatch>> {
    let list = label.callers().one("profile roles list")?;
-   let section = list.callers().one("profile roles section")?;
+   // 2.0.101989 puts one more function between the section and the caller, and
+   // a second caller of the section that never shows a toggle.
+   let near = list.callers();
+   let sections = near
+      .iter()
+      .chain(near.callers().iter())
+      .map(|func| func.start)
+      .collect::<BTreeSet<_>>();
    let mut found = Vec::new();
-   for caller in section.callers().iter() {
+   for caller in ix
+      .funcs(sections.iter().flat_map(|&at| ix.call_sites(at)))
+      .iter()
+   {
       let steps = caller.flat_steps();
       let mut helper = None;
       for (at, step) in steps.iter().enumerate() {
          let Op::Call(target) = step.op else {
             continue;
          };
-         if target == section.start {
+         if sections.contains(&target) {
             if let Some((from, shown)) = helper.take() {
                found.push((shown, no_toggle(ix, &steps[from..at])));
             }
