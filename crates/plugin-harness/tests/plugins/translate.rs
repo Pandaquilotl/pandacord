@@ -185,3 +185,13 @@ scenario!(uses_google_for_kagi_without_a_token, |app| {
 
    assert_eq!(under(app, 900), ["hello (Spanish)"]);
 });
+
+scenario!(takes_the_translation_away_when_pressed_again, |app| {
+   google(app, "hello", "es");
+   let message = Message::new(900).saying("hola");
+   app.action().press(&message);
+
+   app.action().press(&message);
+
+   assert_eq!(under(app, 900), [""; 0]);
+});
