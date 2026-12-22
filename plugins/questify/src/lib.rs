@@ -1896,6 +1896,11 @@ async fn run_completes() {
    loop {
       match complete::step().await {
          Step::Idle => {
+            // A stale step returns Idle after Stop. Keep going if a restart
+            // already put another job in place.
+            if complete::has_job() {
+               continue;
+            }
             if let Some(id) = complete::take_waiting() {
                if let Err(err) = start_complete(&id).await {
                   warn(&err);

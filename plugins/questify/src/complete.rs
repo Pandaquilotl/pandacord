@@ -121,6 +121,10 @@ pub fn busy() -> bool {
    })
 }
 
+pub fn has_job() -> bool {
+   QUEUE.with_borrow(|queue| !queue.jobs.is_empty())
+}
+
 pub fn begin_start(id: &str) {
    QUEUE.with_borrow_mut(|queue| {
       if !queue.starting.iter().any(|known| known == id) {
