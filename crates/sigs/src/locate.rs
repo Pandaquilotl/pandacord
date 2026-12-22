@@ -3461,14 +3461,18 @@ pub(crate) fn clear_winner(
 #[cfg(all(test, desktop_locators))]
 mod tests {
    use iced_x86::Register;
+   use phoenix_hook::image::Format;
 
    use super::{
       Frame,
+      WINDOWS_RESTART_SCRIPTS,
       passes_on,
+      windows_restart_script,
    };
    use crate::index::test_image::{
       BASE,
       arm64,
+      image,
    };
 
    #[test]
@@ -3508,5 +3512,13 @@ mod tests {
       assert_eq!(text(Frame::Stack, Register::RCX), "lea rcx,[rsp+8]");
       assert_eq!(text(Frame::Stack, Register::RDX), "lea rdx,[rsp+8]");
       assert_eq!(text(Frame::Stack, Register::R9), "lea r9,[rsp+8]");
+   }
+
+   #[test]
+   fn the_restart_script_is_found_under_either_prefix() {
+      for (index, (_, script)) in WINDOWS_RESTART_SCRIPTS.iter().enumerate() {
+         let image = image(Format::Pe, format!("..{script}..").into_bytes());
+         assert_eq!(windows_restart_script(&image), Ok((BASE + 2, index)));
+      }
    }
 }

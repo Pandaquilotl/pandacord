@@ -495,3 +495,60 @@ fn poll_next(ix: &Index<'_>, vtable: usize) -> Option<usize> {
    (ix.image.is_function(drop_fn) && ix.image.is_function(poll) && ix.image.is_code(size_hint))
       .then_some(poll)
 }
+
+#[cfg(test)]
+mod tests {
+   use super::rebased;
+   use crate::index::{
+      Op,
+      test_image::{
+         BASE,
+         arm64,
+      },
+   };
+
+   /// The offsets `words` load from or point at, once rebased.
+   fn offsets(words: &[u32]) -> Vec<isize> {
+      arm64(words, |ix| {
+         rebased(&ix.func(BASE).unwrap().steps())
+            .iter()
+            .filter_map(|step| {
+               match step.op {
+                  Op::Load { offset, .. } | Op::Offset { offset, .. } => Some(offset),
+                  _ => None,
+               }
+            })
+            .collect()
+      })
+   }
+
+   #[test]
+   fn a_field_past_a_loads_reach_keeps_its_own_offset() {
+      // add x8, x0, #8, lsl #12; ldr x9, [x8, #0x318]; ret
+      assert_eq!(offsets(&[0x9140_2008, 0xF941_8D09, 0xD65F_03C0]), [
+         0x8000, 0x8318
+      ]);
+      // add x8, x0, #8, lsl #12; add x9, x8, #0x318; ret
+      assert_eq!(offsets(&[0x9140_2008, 0x910C_6109, 0xD65F_03C0]), [
+         0x8000, 0x8318
+      ]);
+      // mov w10, #0x8318; add x8, x0, x10; ldr x9, [x8]; ret
+      assert_eq!(
+         offsets(&[0x5290_630A, 0x8B0A_0008, 0xF940_0109, 0xD65F_03C0]),
+         [0x8318, 0x8318]
+      );
+      // add x8, x0, #8, lsl #12; ldp x9, x10, [x8, #0x10]; ret
+      assert_eq!(offsets(&[0x9140_2008, 0xA941_2909, 0xD65F_03C0]), [
+         0x8000, 0x8010, 0x8018
+      ]);
+   }
+
+   #[test]
+   fn a_register_written_again_is_no_longer_moved() {
+      // add x8, x0, #8, lsl #12; mov x8, x1; ldr x9, [x8, #0x318]; ret
+      assert_eq!(
+         offsets(&[0x9140_2008, 0xAA01_03E8, 0xF941_8D09, 0xD65F_03C0]),
+         [0x8000, 0x318]
+      );
+   }
+}

@@ -263,3 +263,40 @@ fn names(ix: &Index<'_>, func: &Func<'_>, needle: &[u8]) -> bool {
       .iter()
       .any(|named| named.start == func.start)
 }
+
+#[cfg(test)]
+mod tests {
+   use super::merged_removes;
+   use crate::index::test_image::{
+      BASE,
+      arm64_functions,
+   };
+
+   const NOP: u32 = 0xD503_201F;
+   const RET: u32 = 0xD65F_03C0;
+   /// Longer than an outlined stub, which a call would be followed through.
+   const EDIT: [u32; 8] = [NOP, NOP, NOP, NOP, NOP, NOP, NOP, RET];
+
+   /// A `bl` over `words` instructions, itself included.
+   const fn call(words: u32) -> u32 {
+      0x9400_0000 | words
+   }
+
+   #[test]
+   fn a_removal_merged_into_its_wrapper_shares_an_edit_with_the_replay() {
+      const REPLAY: usize = BASE;
+      const REMOVE: usize = BASE + 8;
+      const OTHER: usize = BASE + 16;
+      let removes = |other: u32| {
+         let functions: [&[u32]; 4] = [&[call(6), RET], &[call(4), RET], &[other, RET], &EDIT];
+         arm64_functions(&functions, |ix| {
+            let replay = ix.func(REPLAY).unwrap();
+            let steps = [REMOVE, OTHER];
+            merged_removes(ix, &replay, &replay.calls(), &steps, &steps)
+         })
+      };
+      assert_eq!(removes(NOP), [REMOVE]);
+      // With a third caller, the edit is no longer the pair's own.
+      assert_eq!(removes(call(2)), []);
+   }
+}

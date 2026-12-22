@@ -1329,14 +1329,28 @@ pub(crate) mod test_image {
 
    /// `read` over one arm64 function of `words` with the index it is in.
    pub fn arm64<T>(words: &[u32], read: impl Fn(&Index<'_>) -> T) -> T {
-      let mut code = words
+      arm64_functions(&[words], read)
+   }
+
+   /// [`arm64`] over several functions, one after another from [`BASE`].
+   pub fn arm64_functions<T>(functions: &[&[u32]], read: impl Fn(&Index<'_>) -> T) -> T {
+      let mut code = functions
          .iter()
+         .flat_map(|words| words.iter())
          .flat_map(|word| word.to_le_bytes())
          .collect::<Vec<_>>();
-      // The list of function starts: one, a byte past `BASE - 1`.
+      let list = BASE + code.len();
+      // The list of function starts: each one's distance from the last as a
+      // ULEB128, which is one byte under 0x80. The first is a byte past
+      // `BASE - 1`.
       code.push(1);
+      for words in &functions[..functions.len() - 1] {
+         let len = u8::try_from(4 * words.len()).unwrap();
+         assert!(len < 0x80);
+         code.push(len);
+      }
       let mut image = image(Format::MachO, code);
-      image.function_starts = Some(FunctionStarts::new(BASE + 4 * words.len(), 1, BASE - 1));
+      image.function_starts = Some(FunctionStarts::new(list, functions.len(), BASE - 1));
       read(&Index::new(&image, Isa::Aarch64))
    }
 }

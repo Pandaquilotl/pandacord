@@ -77,6 +77,18 @@ pub fn install(image: &Image<'static>) {
    hook_relaunch();
 }
 
+/// [`RESTART_SCRIPT`] for `prefix`, padded to the length of the `shipped`
+/// script it replaces, since GPUI passes that as a Rust string slice. `None`
+/// when it is longer.
+fn script_for(prefix: &str, shipped: &str) -> Option<String> {
+   let script = format!(
+      "{:<1$}",
+      RESTART_SCRIPT.replace("ZED", prefix),
+      shipped.len()
+   );
+   (script.len() == shipped.len()).then_some(script)
+}
+
 fn redirect_script(image: &Image<'static>) {
    let (addr, index) = match crate::located::get("locate::windows_restart_script", || {
       windows_restart_script(image)
@@ -90,17 +102,10 @@ fn redirect_script(image: &Image<'static>) {
    let Some((prefix, shipped)) = WINDOWS_RESTART_SCRIPTS.get(index) else {
       return;
    };
-   // GPUI passes the script as a Rust string slice, so keep its original
-   // length.
-   let script = format!(
-      "{:<1$}",
-      RESTART_SCRIPT.replace("ZED", prefix),
-      shipped.len()
-   );
-   if script.len() != shipped.len() {
+   let Some(script) = script_for(prefix, shipped) else {
       log::warn!("could not redirect Discord restart: the script does not fit");
       return;
-   }
+   };
    // SAFETY: the locator matched the script and Discord has yet to start.
    if let Err(err) = unsafe { image.write_code(addr, script.as_bytes()) } {
       log::warn!("could not redirect Discord restart: {err}");
@@ -209,4 +214,20 @@ fn relaunch_command() -> Option<(Vec<u16>, Vec<u16>)> {
 
 fn wide(text: &OsStr) -> Vec<u16> {
    text.encode_wide().chain([0]).collect()
+}
+
+#[cfg(test)]
+mod tests {
+   use super::{
+      WINDOWS_RESTART_SCRIPTS,
+      script_for,
+   };
+
+   #[test]
+   fn the_restart_script_fits_every_shipped_one() {
+      for (prefix, shipped) in WINDOWS_RESTART_SCRIPTS {
+         let script = script_for(prefix, shipped).expect("the script fits");
+         assert!(script.contains(&format!("$env:{prefix}_RESTART_PID")));
+      }
+   }
 }
