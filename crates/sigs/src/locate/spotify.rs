@@ -10,6 +10,7 @@ use crate::{
       Op,
       Reg,
       Step,
+      flow,
    },
    locate::CodePatch,
 };
@@ -125,20 +126,16 @@ pub fn idle_activity(ix: &Index<'_>) -> Found<CodePatch> {
          continue;
       };
       let steps = func.steps();
-      for at in 0..steps.len() {
+      for at in after_idle_state(ix, &steps, state)..steps.len() {
          let patch = match ix.isa {
             #[cfg(desktop_locators)]
-            Isa::X86_64 { win64 } => x86::idle_patch(ix, &steps[at..], start, win64, shown),
+            Isa::X86_64 { .. } => x86::idle_patch(ix, &steps, at, shown),
             Isa::Aarch64 => {
                arm64::idle_patch(ix, &steps[at..], shown.ok_or("no fifth argument register")?)
             },
             Isa::Thumb2 => return Err(NO_THUMB.into()),
          };
-         if let Some(patch) = patch
-            && reads_idle_state(&steps[..at], state)
-         {
-            sites.push(patch);
-         }
+         sites.extend(patch);
       }
    }
    let (at, word) = crate::one("spotify idle flag", &sites)?;
@@ -179,22 +176,32 @@ fn presence_builders(ix: &Index<'_>) -> Vec<usize> {
    builders
 }
 
-/// Whether the builder reads the state's `idle` tag (a byte on x86-64, a word
-/// on arm64) and loads its `idle_since` before the test.
-fn reads_idle_state(before: &[Step], state: Reg) -> bool {
+/// The steps of a builder past its reads of the state's `idle` tag (a byte on
+/// x86-64, a word on arm64) and `idle_since`, from the argument or a copy.
+fn after_idle_state(ix: &Index<'_>, steps: &[Step], state: Reg) -> usize {
    const IDLE: isize = 0;
    const SINCE: isize = 8;
-   let reads_idle = before.iter().any(|step| {
-      matches!(
-         step.op,
+   let (mut idle, mut since) = (None, None);
+   let mut at = 0;
+   flow::follow(ix.isa, steps, state, |step, holds| {
+      match step.op {
          Op::CmpMem { base, offset: IDLE, size: 1 | 4, value: 0 }
-            | Op::Load { base, offset: IDLE, size: 1 | 4, .. } if base == state
-      )
+         | Op::Load { base, offset: IDLE, size: 1 | 4, .. }
+            if holds(base) =>
+         {
+            idle.get_or_insert(at);
+         },
+         Op::Load { base, offset: SINCE, size: 8, .. } if holds(base) => {
+            since.get_or_insert(at);
+         },
+         _ => {},
+      }
+      at += 1;
    });
-   let loads_since = before.iter().any(
-      |step| matches!(step.op, Op::Load { base, offset: SINCE, size: 8, .. } if base == state),
-   );
-   reads_idle && loads_since
+   match (idle, since) {
+      (Some(idle), Some(since)) => idle.max(since) + 1,
+      _ => steps.len(),
+   }
 }
 
 mod arm64 {
@@ -273,51 +280,53 @@ mod arm64 {
 
 #[cfg(desktop_locators)]
 mod x86 {
-   use iced_x86::{
-      Decoder,
-      DecoderOptions,
-      Instruction,
-      Mnemonic,
-      OpKind,
-      Register,
+   use crate::{
+      index::{
+         Index,
+         Op,
+         Reg,
+         Step,
+         Value,
+         flow::{
+            self,
+            Val,
+         },
+         op::{
+            Cond,
+            LogicOp,
+         },
+      },
+      locate::stack_arg,
    };
 
-   use crate::index::{
-      Index,
-      Op,
-      Reg,
-      Step,
-      Value,
-      op::{Cond, LogicOp},
-   };
-
-   // Above the return address, the 32-byte shadow space and the fifth argument.
-   const WIN64_SIXTH: u64 = 0x30;
-
-   fn decode<const N: usize>(ix: &Index<'_>, at: usize) -> Option<[Instruction; N]> {
-      const LONGEST: usize = 15;
-      let code = ix.image.read(at, N * LONGEST)?;
-      let mut decoder = Decoder::with_ip(64, code, at as u64, DecoderOptions::NONE);
-      let insns = std::array::from_fn(|_| decoder.decode());
-      insns.iter().all(|insn| !insn.is_invalid()).then_some(insns)
-   }
+   // Past the hidden slot and the four arguments in front of it.
+   const WIN64_SHOWN: usize = 5;
 
    pub(super) fn idle_patch(
       ix: &Index<'_>,
       steps: &[Step],
-      start: usize,
-      win64: bool,
+      at: usize,
       shown: Option<Reg>,
    ) -> Option<(usize, u32)> {
-      let [test, set, and, ..] = steps else {
+      let [test, set, and, ..] = &steps[at..] else {
          return None;
       };
 
-      let Op::Test { lhs, rhs: Value::Reg(rhs), size: 8 } = test.op else {
+      let Op::Test {
+         lhs,
+         rhs: Value::Reg(rhs),
+         size: 8,
+      } = test.op
+      else {
          return None;
       };
 
-      let Op::SetCond { dst: flag, cond: Cond::Eq, size: 1 } = set.op else {
+      let Op::SetCond {
+         dst: flag,
+         cond: Cond::Eq,
+         size: 1,
+      } = set.op
+      else {
          return None;
       };
 
@@ -325,38 +334,31 @@ mod x86 {
          return None;
       }
 
-      let valid = if win64 {
-         let Op::LogicMem { op: LogicOp::And, dst, base, offset, size: 1 } = and.op else {
-            return None;
-         };
-         dst == flag
-            && base == ix.isa.sp()
-            && u64::try_from(offset).ok()?
-               == frame_below_return(ix, start)?.checked_add(WIN64_SIXTH)?
-      } else {
-         let Op::Logic { op: LogicOp::And, dst, lhs: input, src: Value::Reg(src), size: 1 } = and.op
-         else {
-            return None;
-         };
-
-         dst == flag && input == flag && Some(src) == shown
+      let valid = match and.op {
+         Op::LogicMem {
+            op: LogicOp::And,
+            dst,
+            base,
+            offset,
+            size: 1,
+         } => dst == flag && reads_shown(ix, &steps[..=at], base, offset),
+         Op::Logic {
+            op: LogicOp::And,
+            dst,
+            lhs: input,
+            src: Value::Reg(src),
+            size: 1,
+         } => dst == flag && input == flag && Some(src) == shown,
+         _ => return None,
       };
       valid.then_some((test.at + 1, 0x39))
    }
 
-   fn frame_below_return(ix: &Index<'_>, start: usize) -> Option<u64> {
-      let mut pushed = 0;
-      for insn in decode::<12>(ix, start)? {
-         match (insn.mnemonic(), insn.op0_kind(), insn.op1_kind()) {
-            (Mnemonic::Push, OpKind::Register, _) => pushed += 8,
-            (Mnemonic::Sub, OpKind::Register, OpKind::Immediate8to64 | OpKind::Immediate32to64)
-               if insn.op0_register() == Register::RSP =>
-            {
-               return Some(pushed + insn.immediate(1));
-            },
-            _ => return None,
-         }
-      }
-      None
+   /// Whether `[base + offset]` is the caller's `shown` at the last of `steps`,
+   /// through `rsp` or a frame pointer set from it.
+   fn reads_shown(ix: &Index<'_>, steps: &[Step], base: Reg, offset: isize) -> bool {
+      let mut frame = Val::Unknown;
+      flow::walk(ix.isa, steps, |_, _, regs| frame = regs[usize::from(base)]);
+      matches!(frame, Val::Stack(slot) if stack_arg(ix, slot + offset) == Some(WIN64_SHOWN))
    }
 }

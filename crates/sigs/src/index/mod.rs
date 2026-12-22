@@ -1116,6 +1116,14 @@ impl<'ix> Func<'ix> {
             flat.push(step);
             continue;
          };
+         // A Mach-O branch island only carries a call further, so the call
+         // keeps the site [`Func::calls_at`] gives.
+         if called
+            && self.ix.image.function_starts.is_some()
+            && let [island] = &mut stub[..]
+         {
+            island.at = step.at;
+         }
          if let Some(last) = stub.last_mut() {
             match last.op {
                Op::Jump(tail) if called => last.op = Op::Call(tail),
@@ -1384,6 +1392,25 @@ mod share_tests {
          writable:   false,
       });
       image
+   }
+
+   #[test]
+   fn a_call_through_a_branch_island_keeps_its_site() {
+      const NOP: u32 = 0xD503_201F;
+      const RET: u32 = 0xD65F_03C0;
+      let caller = [NOP, 0x9400_0002, RET]; // bl over 2 words
+      let island = [0x1400_0001]; // b over 1 word
+      // Longer than an outlined stub, which the call would be followed through.
+      let target = [
+         NOP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, RET,
+      ];
+      test_image::arm64_functions(&[&caller, &island, &target], |ix| {
+         let base = test_image::BASE;
+         let func = ix.func(base).unwrap();
+         let step = func.flat_steps()[1];
+         assert_eq!((step.at, step.op), (base + 4, Op::Call(base + 16)));
+         assert_eq!(func.calls_at(), [(base + 4, base + 16)]);
+      });
    }
 
    #[test]

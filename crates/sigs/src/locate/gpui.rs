@@ -2187,6 +2187,9 @@ impl Trace {
          },
          _ => writes.extend(arithmetic(ix, step, self)),
       }
+      let moved = step
+         .writeback
+         .map(|(base, by)| (base, self.get(base).offset(by)));
       let clobbered = if clobbers_args {
          step.writes | ix.isa.caller_saved()
       } else {
@@ -2197,7 +2200,7 @@ impl Trace {
             *value = Expr::Unknown;
          }
       }
-      for (reg, value) in writes {
+      for (reg, value) in writes.into_iter().chain(moved) {
          self.regs[usize::from(reg)] = value;
       }
    }
@@ -2453,7 +2456,14 @@ fn mutation(ix: &Index<'_>, step: &Step, regs: &Trace) -> Option<(Expr, isize, u
       let Expr::Offset(field, delta) = regs.value(ix, value) else {
          return None;
       };
-      return (*field == base.clone().field(offset, size)).then_some((base, offset, size, delta));
+      if *field != base.clone().field(offset, size) {
+         return None;
+      }
+      // A counter reached through a pointer to it belongs to its struct.
+      return Some(match base {
+         Expr::Offset(owner, bias) => (*owner, bias + offset, size, delta),
+         owner => (owner, offset, size, delta),
+      });
    }
    let delta = match step.native {
       Native::X86(Inc) => 1,
@@ -2552,4 +2562,37 @@ fn passes_first(ix: &Index<'_>, func: &Func<'_>, callee: usize, arg: Reg) -> boo
       matched |= step.op == Op::Call(callee) && holds(arg);
    });
    matched
+}
+
+#[cfg(test)]
+mod tests {
+   use super::{
+      Expr,
+      mutation,
+      trace,
+   };
+   use crate::index::test_image::{
+      BASE,
+      arm64,
+   };
+
+   #[test]
+   fn a_count_reached_through_a_moved_pointer_belongs_to_its_cell() {
+      let code = [
+         0xF940_0008, // ldr x8, [x0]
+         0xAA08_03F5, // mov x21, x8
+         0xF847_8EA9, // ldr x9, [x21, #0x78]!
+         0x9100_0529, // add x9, x9, #1
+         0xF900_02A9, // str x9, [x21]
+         0xD65F_03C0, // ret
+      ];
+      arm64(&code, |ix| {
+         let mut changes = Vec::new();
+         trace(ix, &ix.func(BASE).unwrap().steps(), |step, regs| {
+            changes.extend(mutation(ix, step, regs));
+         });
+         let cell = Expr::Arg(0).field(0, 8);
+         assert_eq!(changes, [(cell, 0x78, 8, 1)]);
+      });
+   }
 }

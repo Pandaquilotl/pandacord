@@ -95,15 +95,25 @@ const ATLAS: &[u8] = b"the atlas built no tile";
 
 /// Locates [`Paints`].
 ///
-/// `paint_image` is the function in `window.rs` that names [`ATLAS`], and
-/// `paint_quad` the caller of a scene insert that reads a whole quad
-/// ([`quad_shape`]) through its one pointer argument. [`sprites`] tells the
-/// other two. What a hook replaces is decoded in each: the color or corners
+/// `paint_image` is the function in `window.rs` that names [`ATLAS`], or on
+/// macOS 2.0.102128, which finds the tile in a function of its own, that one's
+/// one caller. `paint_quad` is the caller of a scene insert that reads a whole
+/// quad ([`quad_shape`]) through its one pointer argument. [`sprites`] tells
+/// the other two. What a hook replaces is decoded in each: the color or corners
 /// where the function reads 16 bytes ([`subject`]), and the quad.
 pub fn paints(ix: &Index<'_>) -> Found<Paints> {
    let window = ix.source("src/window.rs");
-   let image = ix.literal(ATLAS).and(&window).one("paint_image")?;
-   let (painters, glyph, svg) = match insert(ix, &image) {
+   let mut image = ix.literal(ATLAS).and(&window).one("paint_image")?;
+   let mut insert = insert_of(ix, &image);
+   if insert.is_none()
+      && let Ok(caller) = image.callers().and(&window).one("paint_image")
+   {
+      insert = insert_of(ix, &caller);
+      if insert.is_some() {
+         image = caller;
+      }
+   }
+   let (painters, glyph, svg) = match insert {
       Some(insert) => {
          let painters = insert.callers();
          let (glyph, svg) = sprites(ix, &image, &painters)?;
@@ -150,7 +160,7 @@ pub fn paints(ix: &Index<'_>) -> Found<Paints> {
 /// The scene's one insert from 2.0.101989, which takes an enum of every kind
 /// of primitive: the function `paint_image` calls that many others in the
 /// window and its elements call, and that is no helper of the whole client.
-fn insert<'ix>(ix: &'ix Index<'ix>, image: &Func<'ix>) -> Option<Func<'ix>> {
+fn insert_of<'ix>(ix: &'ix Index<'ix>, image: &Func<'ix>) -> Option<Func<'ix>> {
    const PAINTERS: std::ops::RangeInclusive<usize> = 12..=30;
    const BYTES: usize = 0x300;
    let mut calls = image.calls();
@@ -164,7 +174,7 @@ fn insert<'ix>(ix: &'ix Index<'ix>, image: &Func<'ix>) -> Option<Func<'ix>> {
    crate::one("insert", &found).ok()
 }
 
-/// `paint_glyph` and `paint_svg` among the callers of the one [`insert`].
+/// `paint_glyph` and `paint_svg` among the callers of the one [`insert_of`].
 ///
 /// `paint_glyph` keeps its font and glyph, reads a color and nothing else
 /// through its arguments. `paint_svg` is the one that takes its color last,

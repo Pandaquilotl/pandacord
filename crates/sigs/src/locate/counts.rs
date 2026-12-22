@@ -326,11 +326,23 @@ pub fn relationship_counts(ix: &Index<'_>) -> Found<Vec<usize>> {
       .filter_map(|callee| ix.func(callee).ok())
       .collect::<Vec<_>>();
    let tallies_by = |sorts: fn(&Func<'_>) -> bool| {
+      let mut cached = Vec::new();
       let mut sorting = reached
          .iter()
-         .filter(|func| sorts(func))
-         .map(|func| (func.start, filled_words(ix, func)))
+         .filter_map(|func| {
+            let words = match memoized(ix, func, sorts) {
+               Some((tally, slot)) => {
+                  cached.push(tally.start);
+                  filled_words(ix, &tally, slot)
+               },
+               None if sorts(func) => filled_words(ix, func, ix.isa.slot()?),
+               None => return None,
+            };
+            Some((func.start, words))
+         })
          .collect::<Vec<_>>();
+      // Hooked as well, a cached tally would have its counts changed twice.
+      sorting.retain(|(func, _)| !cached.contains(func));
       sorting.sort_unstable();
       sorting.dedup();
       // arm64 builds keep a 5-word tally beside the 8-word one, so the 5
@@ -376,11 +388,64 @@ fn called_tallies<'ix>(ix: &'ix Index<'ix>, counter: &Func<'_>) -> Vec<Func<'ix>
    calls
       .into_iter()
       .filter_map(|callee| ix.func(callee).ok())
-      .filter(|tally| {
-         (sorts_relationships(tally) || switches_relationships(tally))
-            && filled_words(ix, tally) & TAB_WORDS == TAB_WORDS
+      .filter(|func| {
+         let sorts = |func: &Func<'_>| sorts_relationships(func) || switches_relationships(func);
+         let words = match memoized(ix, func, sorts) {
+            Some((tally, slot)) => filled_words(ix, &tally, slot),
+            None if sorts(func) => ix.isa.slot().map_or(0, |slot| filled_words(ix, func, slot)),
+            None => 0,
+         };
+         words & TAB_WORDS == TAB_WORDS
       })
       .collect()
+}
+
+/// The tally `func` answers from a cache and the register it takes its return
+/// slot in: the one function `sorts` accepts that `func` hands both its slot
+/// and its store. 2.0.102128 caches each tally that way, and a hook on the
+/// tally itself would leave what it changed in the cache. macOS passes that
+/// slot as a first argument. A function that calls the tally before any branch
+/// checks no cache, and only adds to the counts.
+fn memoized<'ix>(
+   ix: &'ix Index<'ix>,
+   func: &Func<'_>,
+   sorts: impl Fn(&Func<'_>) -> bool,
+) -> Option<(Func<'ix>, Reg)> {
+   let isa = ix.isa;
+   let (slot, store) = (isa.slot()?, isa.slot_arg(0)?);
+   let steps = func.flat_steps();
+   let handed = |entry: Reg, arg: Reg| {
+      let mut calls = Vec::new();
+      let mut checked = false;
+      flow::follow(isa, &steps, entry, |step, holds| {
+         if let Op::Call(target) | Op::Jump(target) = step.op
+            && checked
+            && holds(arg)
+         {
+            calls.push((step.at, target));
+         }
+         checked |= matches!(step.op, Op::Branch(_));
+      });
+      calls
+   };
+   [(slot, store), (isa.arg(0)?, isa.arg(1)?)]
+      .into_iter()
+      .find_map(|(out, input)| {
+         let stores = handed(store, input);
+         let mut targets = handed(slot, out)
+            .into_iter()
+            .filter(|call| stores.contains(call))
+            .map(|(_, target)| target)
+            .collect::<Vec<_>>();
+         targets.sort_unstable();
+         targets.dedup();
+         let mut tallies = targets
+            .into_iter()
+            .filter_map(|target| ix.func(target).ok())
+            .filter(|tally| sorts(tally));
+         let tally = tallies.next()?;
+         tallies.next().is_none().then_some((tally, out))
+      })
 }
 
 /// Whether `func` compares one register with 3 and with 4, the last two
@@ -417,12 +482,9 @@ fn switches_relationships(func: &Func<'_>) -> bool {
    })
 }
 
-/// The words of the counts `func` returns through a slot that it writes, as a
-/// bit per word.
-fn filled_words(ix: &Index<'_>, func: &Func<'_>) -> u8 {
-   let Some(slot) = ix.isa.slot() else {
-      return 0;
-   };
+/// The words of the counts `func` returns through the slot it takes in `slot`
+/// that it writes, as a bit per word.
+fn filled_words(ix: &Index<'_>, func: &Func<'_>, slot: Reg) -> u8 {
    let mut words = 0_u8;
    let mut fill = |offset: isize| {
       if offset % 8 == 0
@@ -512,8 +574,41 @@ fn row_badge(ix: &Index<'_>, link: &[u8], label: &[u8]) -> Found<(usize, usize)>
 }
 
 /// Follows the count argument of the call at `site` in `list` back through
-/// register copies and stack spills to the call that returned it.
+/// register copies and stack spills to the call that returned it. 2.0.102128's
+/// Friends row is passed its count, so the search goes on in its one caller.
 fn count_source(ix: &Index<'_>, list: &Func<'_>, site: usize, count: usize) -> Found<usize> {
+   match count_origin(ix, list, site, count)? {
+      Origin::Call(callee) => Ok(callee),
+      Origin::Arg(count) => {
+         let row = list.callers().one("badge row caller")?;
+         let calls = row
+            .calls_at()
+            .into_iter()
+            .filter(|&(_, target)| target == list.start)
+            .map(|(site, _)| site)
+            .collect::<Vec<_>>();
+         let site = one("badge row call", &calls)?;
+         match count_origin(ix, &row, site, count)? {
+            Origin::Call(callee) => Ok(callee),
+            Origin::Arg(_) => {
+               Err(format!(
+                  "the badge row call at {site:#x} has no count source"
+               ))
+            },
+         }
+      },
+   }
+}
+
+/// Where a badge's count comes from.
+enum Origin {
+   /// The call that returned it.
+   Call(usize),
+   /// The [`Isa::slot_arg`] it arrived in.
+   Arg(usize),
+}
+
+fn count_origin(ix: &Index<'_>, list: &Func<'_>, site: usize, count: usize) -> Found<Origin> {
    let mut reg = ix.isa.slot_arg(count).ok_or("no count argument register")?;
    let steps = list.steps();
    let regs = regs_of(ix, &steps);
@@ -556,7 +651,7 @@ fn count_source(ix: &Index<'_>, list: &Func<'_>, site: usize, count: usize) -> F
          },
          Op::Call(target) if reg == ix.isa.ret() => {
             if let Some(callee) = list.through_outlined(target) {
-               return Ok(callee);
+               return Ok(Origin::Call(callee));
             }
          },
          Op::Call(_) if ix.isa.caller_saved() & 1 << reg != 0 => {
@@ -568,7 +663,11 @@ fn count_source(ix: &Index<'_>, list: &Func<'_>, site: usize, count: usize) -> F
          _ => {},
       }
    }
-   Err(format!("the badge call at {site:#x} has no count source"))
+   (0..)
+      .map_while(|index| Some((index, ix.isa.slot_arg(index)?)))
+      .find(|&(_, arg)| spilled.is_none() && arg == reg)
+      .map(|(index, _)| Origin::Arg(index))
+      .ok_or_else(|| format!("the badge call at {site:#x} has no count source"))
 }
 
 /// The one call `friend_requests` passes its store to, which counts the game

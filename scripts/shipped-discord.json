@@ -1,22 +1,40 @@
 {
   "distros": {
     "windows-x86_64": {
-      "version": "2.0.101989",
-      "url": "https://stable.dl2.discordapp.net/distro/phoenix/stable/win/x64/2.0.101989/full.distro",
-      "sha256": "4872f0c8317f39320c6374387dd04417b77ea5ba38b9755d575bc2268393d9cb",
-      "size": 231400509
+      "version": "2.0.102128",
+      "url": "https://canary.dl2.discordapp.net/distro/phoenix/canary/win/x64/2.0.102128/full.distro",
+      "sha256": "98bb64ae73c4a80ca91231f7d49cb04b99a6d1a52ff6f3bd290fc118da033968",
+      "size": 246748839,
+      "previous": {
+        "version": "2.0.101989",
+        "url": "https://stable.dl2.discordapp.net/distro/phoenix/stable/win/x64/2.0.101989/full.distro",
+        "sha256": "4872f0c8317f39320c6374387dd04417b77ea5ba38b9755d575bc2268393d9cb",
+        "size": 231400509
+      }
     },
     "linux-x86_64": {
-      "version": "2.0.101989",
-      "url": "https://stable.dl2.discordapp.net/distro/phoenix/stable/linux/x64/2.0.101989/full.distro",
-      "sha256": "8db3777b002af772e2d6240ce61cb8360a52ab2f3bd8ba2e8caeed51e3862a6e",
-      "size": 336413424
+      "version": "2.0.102128",
+      "url": "https://canary.dl2.discordapp.net/distro/phoenix/canary/linux/x64/2.0.102128/full.distro",
+      "sha256": "6c83083e0abfdbad09a1ac649b5eb292c74270f0a66c0c95d411ce02aaccbee0",
+      "size": 355665356,
+      "previous": {
+        "version": "2.0.101989",
+        "url": "https://stable.dl2.discordapp.net/distro/phoenix/stable/linux/x64/2.0.101989/full.distro",
+        "sha256": "8db3777b002af772e2d6240ce61cb8360a52ab2f3bd8ba2e8caeed51e3862a6e",
+        "size": 336413424
+      }
     },
     "macos-aarch64": {
-      "version": "2.0.101989",
-      "url": "https://stable.dl2.discordapp.net/distro/phoenix/stable/osx/arm64/2.0.101989/full.distro",
-      "sha256": "1cf1387c7230442bb59565cc117f92edd3484f825f422bd0a57648fb0ee0205a",
-      "size": 307369687
+      "version": "2.0.102128",
+      "url": "https://canary.dl2.discordapp.net/distro/phoenix/canary/osx/arm64/2.0.102128/full.distro",
+      "sha256": "c323d5c0b4bec855b1048992f9782b940f3a57baccaa47b9d1325c63fc9e2604",
+      "size": 325422090,
+      "previous": {
+        "version": "2.0.101989",
+        "url": "https://stable.dl2.discordapp.net/distro/phoenix/stable/osx/arm64/2.0.101989/full.distro",
+        "sha256": "1cf1387c7230442bb59565cc117f92edd3484f825f422bd0a57648fb0ee0205a",
+        "size": 307369687
+      }
     }
   }
 }

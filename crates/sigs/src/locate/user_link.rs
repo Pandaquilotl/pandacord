@@ -16,8 +16,10 @@ use crate::{
    locate::CodePatch,
 };
 
-/// The modal's type name, which its opener loads.
-const INACCESSIBLE: &[u8] = b"discord_desktop_workspace::nav::inaccessible_link::Inaccessible";
+/// The modal's type name, which its opener loads, without its crate:
+/// `discord_desktop_workspace` up to 2.0.101989 and `discord_desktop_kit_view`
+/// from 2.0.102128.
+const INACCESSIBLE: &[u8] = b"::nav::inaccessible_link::Inaccessible";
 /// Where a Rust `dyn FnOnce` vtable keeps its call, after drop, size and align
 /// and sometimes `call_mut`.
 const CALL_SLOTS: [usize; 3] = [0x18, 0x20, 0x28];

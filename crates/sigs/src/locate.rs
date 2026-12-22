@@ -3255,8 +3255,13 @@ pub fn entry_moved(image: &Image<'_>, func: usize) -> Found<usize> {
 /// Detours forward this many, as builds add arguments silently.
 #[must_use]
 pub fn stack_arity(ix: &Index<'_>, func: &Func<'_>) -> Option<usize> {
+   let steps = framed_steps(func);
+   let runs = reached(&steps);
    let mut highest = None::<usize>;
-   crate::index::flow::walk(ix.isa, &framed_steps(func), |_, step, vals| {
+   crate::index::flow::walk(ix.isa, &steps, |index, step, vals| {
+      if !runs[index] {
+         return;
+      }
       let (base, first, last) = match step.op {
          Op::Load { base, offset, .. } | Op::VecLoad { base, offset, .. } => (base, offset, offset),
          Op::LoadPair { base, offset, size, .. } | Op::VecLoadPair { base, offset, size, .. } => {
@@ -3269,6 +3274,39 @@ pub fn stack_arity(ix: &Index<'_>, func: &Func<'_>) -> Option<usize> {
       }
    });
    highest.map(|arg| arg + 1)
+}
+
+/// Which of a function's steps its entry leads to. The others are landing
+/// pads, which run with the frame the return before them gave up, so `walk`
+/// takes their locals for arguments. A jump table leads anywhere.
+fn reached(steps: &[Step]) -> Vec<bool> {
+   if steps.iter().any(crate::index::flow::jumps_away) {
+      return vec![true; steps.len()];
+   }
+   let at = steps
+      .iter()
+      .enumerate()
+      .map(|(index, step)| (step.at, index))
+      .collect::<std::collections::HashMap<_, _>>();
+   let mut runs = vec![false; steps.len()];
+   let mut starts = vec![0];
+   while let Some(start) = starts.pop() {
+      for index in start..steps.len() {
+         if std::mem::replace(&mut runs[index], true) {
+            break;
+         }
+         match steps[index].op {
+            Op::Branch(target) => starts.extend(at.get(&target)),
+            Op::Jump(target) => {
+               starts.extend(at.get(&target));
+               break;
+            },
+            Op::Ret => break,
+            _ => {},
+         }
+      }
+   }
+   runs
 }
 
 /// How many arguments the element rule hooks pass on.
@@ -3467,6 +3505,7 @@ mod tests {
       Frame,
       WINDOWS_RESTART_SCRIPTS,
       passes_on,
+      stack_arity,
       windows_restart_script,
    };
    use crate::index::test_image::{
@@ -3512,6 +3551,23 @@ mod tests {
       assert_eq!(text(Frame::Stack, Register::RCX), "lea rcx,[rsp+8]");
       assert_eq!(text(Frame::Stack, Register::RDX), "lea rdx,[rsp+8]");
       assert_eq!(text(Frame::Stack, Register::R9), "lea r9,[rsp+8]");
+   }
+
+   #[test]
+   fn a_landing_pad_reads_locals_and_no_arguments() {
+      let arity = |load: u32| {
+         let code = [
+            0xD101_43FF, // sub sp, sp, #0x50
+            load,
+            0x9101_43FF, // add sp, sp, #0x50
+            0xD65F_03C0, // ret
+            0xF940_23E8, // ldr x8, [sp, #0x40]
+            0xD65F_03C0, // ret
+         ];
+         arm64(&code, |ix| stack_arity(ix, &ix.func(BASE).unwrap()))
+      };
+      assert_eq!(arity(0xD503_201F), None); // nop
+      assert_eq!(arity(0xF940_2FE8), Some(10)); // ldr x8, [sp, #0x58]
    }
 
    #[test]
