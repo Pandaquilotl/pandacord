@@ -19,7 +19,7 @@ thread_local! {
 
 struct NoReplyMention;
 
-#[sunbird_sdk::plugin(grants: [discord_write], description: "Stops your replies from pinging the person you reply to", version: "0.2.0", author: "amaanq")]
+#[sunbird_sdk::plugin(grants: [discord_write], description: "Stops your replies from pinging the person you reply to", version: "0.2.1", author: "amaanq")]
 impl Plugin for NoReplyMention {
    async fn init() -> Result<(), String> {
       let hook = intercept_requests(0, &Route {

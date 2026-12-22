@@ -644,6 +644,9 @@ struct Reference {
 #[derive(Default, Serialize, Deserialize)]
 struct Mentions {
    replied_user: bool,
+   /// The kinds of mention in the text that ping.
+   #[serde(default, skip_serializing_if = "Vec::is_empty")]
+   parse:        Vec<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -714,7 +717,18 @@ impl Draft {
       self.message_reference = Some(Reference {
          message_id: message.to_string(),
       });
-      self.allowed_mentions = Some(Mentions { replied_user: true });
+      self.allowed_mentions = Some(Mentions {
+         replied_user: true,
+         parse:        Vec::new(),
+      });
+      self
+   }
+
+   /// Without the list of who it pings, which Discord takes as everyone it
+   /// mentions and the author it replies to.
+   #[must_use]
+   pub fn pinging_by_default(mut self) -> Self {
+      self.allowed_mentions = None;
       self
    }
 
@@ -839,6 +853,12 @@ impl Posted {
    #[must_use]
    pub const fn pings_reply(&self) -> bool {
       self.allowed_mentions.replied_user
+   }
+
+   /// Someone its text mentions gets a ping.
+   #[must_use]
+   pub fn pings_mentioned(&self) -> bool {
+      self.allowed_mentions.parse.iter().any(|kind| kind == "users")
    }
 
    /// The names its files go out under.
