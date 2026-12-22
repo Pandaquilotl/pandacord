@@ -1,9 +1,9 @@
 name: test
 # Builds and tests what runs on desktop for every pull request, so a change or
 # a dependency update that breaks the build shows before it is merged. The
-# Android and iOS runtime needs its own toolchains and is left out. Questify,
-# which can act on an account, has its own tests run too, and every locator is
-# checked against the Discord builds in use.
+# Android and iOS runtime needs its own toolchains and is left out. Every
+# plugin's own tests run too, since Pandacord carries them all, and every locator
+# is checked against the Discord builds in use.
 on:
   pull_request:
   push:
@@ -91,10 +91,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      # The plugins the catalog has taken or updated since its first compiled batch.
-      PLUGINS: >-
-        collapse-channels game-activity-toggle questify quick-delete quick-mention
-        read-all stream-codec-selector taptap voice-indicator
       BINARYEN: version_134.a
       BINARYEN_SHA256: 1d36402f83ccef82f7d53ed5cc4a1f55b73b4e9e141e469397cdcdc33d46f6dd
     steps:
@@ -118,8 +114,11 @@ jobs:
           DISCORD_PINS="$RUNNER_TEMP/pins.json" sh scripts/check-discord.sh windows-x86_64 target/release/sigscan "$RUNNER_TEMP/distro" "$RUNNER_TEMP/found"
           mkdir "$RUNNER_TEMP/events"
           cp "$RUNNER_TEMP"/found/*.events "$RUNNER_TEMP/events/windows.events"
-      - run: target/release/plugin-pack --dev $(printf "plugins/%s " $PLUGINS) --out "$RUNNER_TEMP/plugins/"
-      - run: cargo test --locked -p plugin-harness --test plugins -- $(echo "$PLUGINS" | tr - _)
+      - name: Build every plugin that has tests
+        run: |
+          names=$(sed -n 's/^mod \(.*\);/\1/p' crates/plugin-harness/tests/plugins/main.rs | tr _ -)
+          target/release/plugin-pack --dev $(printf "plugins/%s " $names) --out "$RUNNER_TEMP/plugins/"
+      - run: cargo test --locked -p plugin-harness --test plugins --no-fail-fast
         env:
           PANDACORD_STAND_IN: ${{ github.workspace }}/target/release/libstand_in.so
           PANDACORD_EVENTS: ${{ runner.temp }}/events
