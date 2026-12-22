@@ -93,7 +93,7 @@ pub fn prepare(home: &Path, selected: Vec<String>, legacy: Vec<Plugin>) -> Resul
          *status = Status::Complete;
       }
    }
-   for Plugin { name, code } in legacy {
+   for Plugin { name, code, .. } in legacy {
       if name.is_empty() || name.contains(['/', '\\', '\0']) || matches!(name.as_str(), "." | "..")
       {
          return Err(Error::PluginSetup("invalid embedded plugin name".into()));
@@ -237,6 +237,7 @@ mod tests {
             Plugin {
                name: name.into(),
                code: Code::Wasm(vec![1, 2]),
+               start: crate::Start::Declared,
             }
          };
          prepare(&home, Vec::new(), vec![

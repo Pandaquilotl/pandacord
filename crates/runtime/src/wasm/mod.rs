@@ -398,12 +398,18 @@ enum Code {
    Foreign,
 }
 
+#[derive(Clone)]
+struct Bundled {
+   source: Source,
+   start:  crate::Start,
+}
+
 pub struct Host {
    engine:  Engine,
    linker:  Linker<Guest>,
    plugins: Mutex<BTreeMap<String, Arc<Plugin>>>,
-   /// The components the patcher bundled, which a Discord update carries over.
-   bundled: Mutex<BTreeMap<String, Source>>,
+   /// The components bundled into the app, which a Discord update carries over.
+   bundled: Mutex<BTreeMap<String, Bundled>>,
    clock:   Clock,
    cache:   PathBuf,
 }
@@ -517,6 +523,7 @@ impl Host {
       &self,
       found: &BTreeMap<String, std::io::Result<(Source, Vec<u8>)>>,
       saved: &SavedChoices,
+      starts: &BTreeMap<String, crate::Start>,
    ) {
       // Android loads plugins in the library's constructor, under the linker's
       // lock, which a compiler panic unwinding on another thread would wait on
@@ -530,7 +537,11 @@ impl Host {
          .filter_map(|(name, entry)| {
             let (_, bytes) = entry.as_ref().ok()?;
             let manifest = vet(name, bytes).ok()?;
-            (manifest.platform.supported() && manifest.starts(saved.toggled(name)))
+            // Compiling the ones that stay off would cost minutes at first launch.
+            let toggled = saved
+               .toggled(name)
+               .or_else(|| (starts.get(name) == Some(&crate::Start::Off)).then_some(false));
+            (manifest.platform.supported() && manifest.starts(toggled))
                .then_some((name, bytes))
          })
          .collect::<Vec<_>>();
@@ -726,9 +737,10 @@ impl Host {
       source: Source,
       bytes: &[u8],
       choices: Choices,
+      start: crate::Start,
    ) -> Result<bool, WasmError> {
       let state = crate::state().ok_or(WasmError::NotStarted)?;
-      let checked = self.check_for_choices(name, bytes, &choices)?;
+      let checked = self.check_for_choices(name, bytes, &choices, start)?;
       Ok(self.load_checked(name, source, bytes, choices, checked, state.storage_path(name)))
    }
 
@@ -737,8 +749,12 @@ impl Host {
       name: &str,
       bytes: &[u8],
       choices: &Choices,
+      start: crate::Start,
    ) -> Result<Checked, WasmError> {
-      let manifest = vet(name, bytes)?;
+      let mut manifest = vet(name, bytes)?;
+      if start == crate::Start::Off {
+         manifest.enabled = Some(false);
+      }
       if manifest.platform.supported() && !manifest.starts(choices.enabled) {
          Ok(Checked {
             manifest,
@@ -908,7 +924,7 @@ impl Host {
    /// The component the patcher bundled as plugin `name`.
    #[must_use]
    pub fn bundled(&self, name: &str) -> Option<Arc<[u8]>> {
-      lock(&self.bundled).get(name).cloned()?.to_arc()
+      lock(&self.bundled).get(name).cloned()?.source.to_arc()
    }
 
    pub(super) fn prepare_bundled(
@@ -916,7 +932,7 @@ impl Host {
       name: &str,
       choices_path: &Path,
    ) -> Result<Option<PreparedBundled>, WasmError> {
-      let Some(source) = lock(&self.bundled).get(name).cloned() else {
+      let Some(Bundled { source, start }) = lock(&self.bundled).get(name).cloned() else {
          return Ok(None);
       };
       let choices = choices(choices_path, name)?;
@@ -929,7 +945,7 @@ impl Host {
             }
          })?
          .into_owned();
-      let checked = self.check_for_choices(name, &bytes, &choices)?;
+      let checked = self.check_for_choices(name, &bytes, &choices, start)?;
       Ok(Some(PreparedBundled {
          source,
          bytes,
@@ -1019,12 +1035,18 @@ impl Host {
       &'static self,
       dir: &Path,
       choices_path: &Path,
-      bundled: BTreeMap<String, Vec<u8>>,
+      bundled: BTreeMap<String, (Vec<u8>, crate::Start)>,
    ) -> Vec<String> {
       let mut found = BTreeMap::new();
-      for (name, bytes) in bundled {
+      let mut starts = BTreeMap::new();
+      for (name, (bytes, start)) in bundled {
          let source = self.store_bundled(&bytes);
-         lock(&self.bundled).insert(name.clone(), source.clone());
+         let kept = Bundled {
+            source: source.clone(),
+            start,
+         };
+         lock(&self.bundled).insert(name.clone(), kept);
+         starts.insert(name.clone(), start);
          found.insert(name, Ok((source, bytes)));
       }
       for path in std::fs::read_dir(dir)
@@ -1042,12 +1064,13 @@ impl Host {
             continue;
          };
          let entry = std::fs::read(&path).map(|bytes| (Source::file(path, &bytes), bytes));
+         starts.remove(&name);
          found.insert(name, entry);
       }
       let mut saved = SavedChoices::read(choices_path);
       // No plugin starts without its choices, so none is compiled for nothing.
       if let Ok(saved) = &saved {
-         self.compile_missing(&found, saved);
+         self.compile_missing(&found, saved, &starts);
       }
       let mut names = Vec::new();
       for (name, entry) in found {
@@ -1068,7 +1091,8 @@ impl Host {
                         message: message.clone(),
                      }
                   })?;
-               self.load(&name, source, &bytes, choices)
+               let start = starts.get(&name).copied().unwrap_or(crate::Start::Declared);
+               self.load(&name, source, &bytes, choices, start)
             });
          match loaded {
             Ok(true) => names.push(name),
@@ -1469,6 +1493,11 @@ pub fn grants_of(name: &str, bytes: &[u8]) -> Result<Permissions, WasmError> {
 #[must_use]
 pub fn version_of(bytes: &[u8]) -> Option<String> {
    manifest(bytes)?.version
+}
+
+/// Whether a component stays off until the user turns it on.
+pub(crate) fn default_off(bytes: &[u8]) -> bool {
+   manifest(bytes).is_some_and(|manifest| manifest.enabled == Some(false))
 }
 
 /// The manifest of `bytes`, or why this Pandacord can't run them as plugin

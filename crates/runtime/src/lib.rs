@@ -43,6 +43,7 @@ use crate::permissions::Permissions;
 pub mod account;
 pub mod arguments;
 mod atomic_file;
+mod bundled;
 pub mod codecs;
 pub mod console;
 pub mod debug;
@@ -260,10 +261,20 @@ pub fn set_platform(platform: &'static dyn Platform) {
    let _ = PLATFORM.set(platform);
 }
 
-/// A plugin the patcher bundled into the app.
+/// A plugin the patcher or the loader bundled into the app.
 pub struct Plugin {
-   pub name: String,
-   pub code: Code,
+   pub name:  String,
+   pub code:  Code,
+   pub start: Start,
+}
+
+/// Whether a bundled plugin the user never touched runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Start {
+   /// As its own manifest says, for the plugins picked for this install.
+   Declared,
+   /// Only once the user turns it on, for the ones every install carries.
+   Off,
 }
 
 pub enum Code {
@@ -1292,12 +1303,20 @@ pub fn start_hooked(
 
    let first_run = !state.choices_path().exists();
    platform.before_plugins(&state.home);
+   let carried = bundled
+      .iter()
+      .filter(|plugin| plugin.start == Start::Off)
+      .map(|plugin| plugin.name.as_str())
+      .collect();
+   if let Err(err) = bundled::take_over(&state.home, &carried) {
+      log::error!("installed plugins stay as they are: {err}");
+   }
    let (mut js, mut components) = (Vec::new(), BTreeMap::new());
-   for Plugin { name, code } in bundled {
+   for Plugin { name, code, start } in bundled {
       match code {
          Code::Js(source) => js.push((name, source)),
          Code::Wasm(bytes) => {
-            components.insert(name, bytes);
+            components.insert(name, (bytes, start));
          },
       }
    }
