@@ -15,6 +15,9 @@
 // Foundation, either version 3 of the License, or (at your option) any later
 // version. It is distributed WITHOUT ANY WARRANTY; see the LICENSE file.
 
+#[path = "../../shared/access.rs"]
+#[allow(dead_code, reason = "each plugin uses its own part")]
+mod access;
 #[path = "../../shared/base.rs"]
 #[allow(dead_code, reason = "each plugin uses its own part")]
 mod base;
@@ -45,7 +48,6 @@ use sunbird::plugin::{
       Outcome,
    },
    host::current_user,
-   json::Value,
    types::Place,
 };
 
@@ -88,8 +90,6 @@ const NAMES: [(&str, u32); 36] = [
    ("Move members", 24),
    ("Manage events", 33),
 ];
-const ADMIN: u64 = 1 << 3;
-
 struct Role {
    id:   u64,
    name: String,
@@ -104,22 +104,6 @@ fn givers(roles: &[Role], bit: u64) -> String {
       .map(|role| role.name.as_str())
       .collect::<Vec<_>>()
       .join(", ")
-}
-
-/// What `may` leaves once the rules in `place` that `counts` picks applied
-/// together.
-fn apply(may: u64, place: &[Value], counts: impl Fn(u64) -> bool) -> u64 {
-   let rules = place
-      .iter()
-      .filter(|rule| base::id(rule, "id").is_some_and(&counts))
-      .collect::<Vec<_>>();
-   let all = |key| {
-      rules
-         .iter()
-         .filter_map(|rule| base::id(rule, key))
-         .fold(0, |all, bits| all | bits)
-   };
-   may & !all("deny") | all("allow")
 }
 
 fn describe(may: u64, roles: &[Role]) -> String {
@@ -182,10 +166,10 @@ async fn look(channel: u64, user: u64) -> Option<String> {
       return Some("They own this server, so they may do everything.".to_owned());
    }
    let may = roles.iter().fold(0, |all, role| all | role.may);
-   if may & ADMIN != 0 {
+   if may & access::ADMIN != 0 {
       return Some(format!(
          "They may do everything, as an administrator ({}).",
-         givers(&roles, ADMIN)
+         givers(&roles, access::ADMIN)
       ));
    }
    let read =
@@ -195,12 +179,10 @@ async fn look(channel: u64, user: u64) -> Option<String> {
    if matches!(base::id(&place, "type"), Some(10..=12)) {
       place = read(base::id(&place, "parent_id")?).await?;
    }
-   // Everyone's rules come first, then those of all roles together, then the
-   // person's.
-   let rules = items(&place, "permission_overwrites");
-   let may = apply(may, &rules, |id| id == server);
-   let may = apply(may, &rules, |id| id != server && held.contains(&id));
-   Some(describe(apply(may, &rules, |id| id == user), &roles))
+   Some(describe(
+      access::within(may, &place, server, &held, user),
+      &roles,
+   ))
 }
 
 struct PermissionsViewer;

@@ -976,6 +976,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "sed-enhanced"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "semver"
 version = "1.0.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1039,6 +1046,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "server-info"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "server-list-indicators"
 version = "1.1.0"
 dependencies = [
@@ -1053,6 +1067,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "show-badges-in-chat"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "show-connections"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "show-hidden-channels"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "show-me-your-name"
 version = "0.2.0"
 dependencies = [
@@ -1060,7 +1095,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "show-message-embeds"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "show-timeout-duration"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "signature"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "silence-users"
 version = "0.2.0"
 dependencies = [
  "sunbird-sdk",
@@ -1088,7 +1144,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "spotify-crack"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "spotify-share-commands"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "spotify-tweaks"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "sticker-blocker"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "streaks"
 version = "0.2.0"
 dependencies = [
  "sunbird-sdk",
@@ -1143,6 +1227,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "talk-in-reverse"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "taptap"
 version = "1.2.0"
 dependencies = [
@@ -1152,6 +1243,20 @@ dependencies = [
 [[package]]
 name = "text-replace"
 version = "0.3.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "timezones"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "tone-indicators"
+version = "0.2.0"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -1177,8 +1282,29 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
+name = "unindent"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "unit-converter"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "unsuppress-embeds"
 version = "1.0.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "user-messages-pronouns"
+version = "0.2.0"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -1205,10 +1331,45 @@ dependencies = [
 ]
 
 [[package]]
+name = "voice-channel-log"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "voice-download"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "voice-indicator"
 version = "0.1.0"
 dependencies = [
  "base64",
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "voice-join-messages"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "voice-stats"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "wait-for-slot"
+version = "0.2.0"
+dependencies = [
  "sunbird-sdk",
 ]
 
@@ -1244,6 +1405,20 @@ dependencies = [
  "hashbrown",
  "indexmap",
  "semver",
+]
+
+[[package]]
+name = "who-reacted"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "whos-watching"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
 ]
 
 [[package]]
@@ -1335,6 +1510,13 @@ dependencies = [
  "serde_json",
  "unicode-ident",
  "wasmparser",
+]
+
+[[package]]
+name = "write-upper-case"
+version = "0.2.0"
+dependencies = [
+ "sunbird-sdk",
 ]
 
 [[package]]

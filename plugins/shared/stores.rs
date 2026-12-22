@@ -80,15 +80,31 @@ pub async fn jump(channel: u64, id: u64) {
    }
 }
 
-/// The names of `users` that the cache has.
+/// The usernames of `users` that the cache has.
 pub async fn usernames(users: &[u64]) -> HashMap<u64, String> {
+   names_by("json_extract(CAST(v AS TEXT), '$.username')", users).await
+}
+
+/// The names Discord shows for `users`, those that the cache has.
+pub async fn names(users: &[u64]) -> HashMap<u64, String> {
+   names_by(
+      "coalesce(json_extract(CAST(v AS TEXT), '$.global_name'), json_extract(CAST(v AS TEXT), \
+       '$.username'))",
+      users,
+   )
+   .await
+}
+
+async fn names_by(name: &str, users: &[u64]) -> HashMap<u64, String> {
+   if users.is_empty() {
+      return HashMap::new();
+   }
    let keys = users
       .iter()
       .map(|&user| crate::base::pad(user))
       .collect::<Vec<_>>();
    let query = format!(
-      "SELECT json_extract(CAST(v AS TEXT), '$.id'), json_extract(CAST(v AS TEXT), '$.username') \
-       FROM users WHERE k IN ({})",
+      "SELECT json_extract(CAST(v AS TEXT), '$.id'), {name} FROM users WHERE k IN ({})",
       vec!["?"; keys.len()].join(", ")
    );
    let keys = keys.iter().map(String::as_str).collect::<Vec<_>>();
