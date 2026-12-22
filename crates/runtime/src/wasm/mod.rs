@@ -516,6 +516,34 @@ impl Host {
       }
    }
 
+   /// Deletes the copies [`Self::store_bundled`] made of plugins this release
+   /// no longer carries, so updates don't pile them up.
+   fn prune_bundled(&self, carried: &BTreeMap<String, crate::Start>) {
+      let kept = {
+         let bundled = lock(&self.bundled);
+         carried
+            .keys()
+            .filter_map(|name| {
+               match &bundled.get(name)?.source {
+                  Source::File { path, .. } => Some(path.clone()),
+                  Source::Bytes(_) => None,
+               }
+            })
+            .collect::<BTreeSet<_>>()
+      };
+      let stale = std::fs::read_dir(self.cache.join("bundled"))
+         .into_iter()
+         .flatten()
+         .filter_map(Result::ok)
+         .map(|entry| entry.path())
+         .filter(|path| path.extension().is_some_and(|ext| ext == "wasm") && !kept.contains(path));
+      for path in stale {
+         if let Err(err) = std::fs::remove_file(&path) {
+            log::warn!("wasm: could not delete {}: {err}", path.display());
+         }
+      }
+   }
+
    /// Compiles the plugins in `found` whose code isn't cached yet, several at
    /// once, so [`Self::load_installed`] finds each one cached and starts them
    /// in order, as closely spaced as on a warm start.
@@ -1049,6 +1077,7 @@ impl Host {
          starts.insert(name.clone(), start);
          found.insert(name, Ok((source, bytes)));
       }
+      self.prune_bundled(&starts);
       for path in std::fs::read_dir(dir)
          .into_iter()
          .flatten()
