@@ -144,6 +144,7 @@ const TICK: u32 = 0;
 const EXCLUDED: u32 = 1;
 const ACCEPT: u32 = 2;
 const COMPLETE: u32 = 3;
+const HALT: u32 = 5;
 
 // Nodes and panel buttons. Header and server list keep distinct tags so a
 // press on one never lands on the other.
@@ -843,6 +844,7 @@ fn change_ignored(change: impl FnOnce(&mut Vec<String>)) {
 }
 
 fn toggle_ignored(id: &str) {
+   let ignoring = STATE.with_borrow(|state| !state.ignored.iter().any(|known| known == id));
    change_ignored(|ignored| {
       if let Some(at) = ignored.iter().position(|known| known == id) {
          ignored.remove(at);
@@ -850,6 +852,9 @@ fn toggle_ignored(id: &str) {
          ignored.push(id.to_owned());
       }
    });
+   if ignoring {
+      defer(HALT, id.parse().unwrap_or(0));
+   }
 }
 
 fn ignore_all() {
@@ -1463,15 +1468,15 @@ fn progress_line(quest: &Quest, standing: Standing, now: u64) -> String {
          }
       },
       Standing::Running | Standing::Progress | Standing::Ignored => {
-         if let Some((progress, target)) = complete::active(&quest.id) {
+         let queued = complete::queued(&quest.id) && !complete::running(&quest.id);
+         let line = if let Some((progress, target)) = complete::active(&quest.id) {
             let pct = if target > 0.0 {
                ((progress / target) * 100.0) as u32
             } else {
                0
             };
-            let queued = complete::queued(&quest.id) && !complete::running(&quest.id);
             format!(
-               "{} of {} ({pct}%){}",
+               "{} of {} ({pct}%)",
                amount(
                   quest.primary().map(|task| task.kind.as_str()).unwrap_or(""),
                   progress
@@ -1479,8 +1484,7 @@ fn progress_line(quest: &Quest, standing: Standing, now: u64) -> String {
                amount(
                   quest.primary().map(|task| task.kind.as_str()).unwrap_or(""),
                   target
-               ),
-               if queued { ", queued" } else { "" }
+               )
             )
          } else if let Some((task, value)) = quest.progress() {
             let pct = ((value / task.target) * 100.0) as u32;
@@ -1493,6 +1497,11 @@ fn progress_line(quest: &Quest, standing: Standing, now: u64) -> String {
             "Enrolled".to_owned()
          } else {
             standing.name().to_owned()
+         };
+         if queued {
+            format!("{line}, queued")
+         } else {
+            line
          }
       },
    }
@@ -1504,26 +1513,22 @@ fn fill_page(page: &mut OpenPage, options: &Options) -> Result<(), String> {
    let (quests, hidden, counts) = STATE.with_borrow(|state| {
       let mut hidden = 0;
       let mut counts = [0usize; 7];
-      let mut quests = state
-         .quests
-         .iter()
-         .filter(|quest| page.show_hidden || !state.hidden(quest, options, now))
-         .map(|quest| {
-            let standing = standing_of(quest, &state.ignored, now);
-            counts[standing.rank() as usize] += 1;
-            (
-               quest.clone(),
-               standing,
-               state.ignored.contains(&quest.id),
-               acceptable(quest, &state.ignored, now),
-            )
-         })
-         .filter(|(_, standing, ..)| {
-            let hides = standing.hidden_by_default();
-            hidden += usize::from(hides);
-            page.show_hidden || !hides
-         })
-         .collect::<Vec<_>>();
+      let mut quests = Vec::new();
+      for quest in &state.quests {
+         let standing = standing_of(quest, &state.ignored, now);
+         counts[standing.rank() as usize] += 1;
+         let hides = state.hidden(quest, options, now) || standing.hidden_by_default();
+         hidden += usize::from(hides);
+         if !page.show_hidden && hides {
+            continue;
+         }
+         quests.push((
+            quest.clone(),
+            standing,
+            state.ignored.contains(&quest.id),
+            acceptable(quest, &state.ignored, now),
+         ));
+      }
       quests.sort_by(|a, b| {
          a.1.rank().cmp(&b.1.rank()).then_with(|| {
             a.0.expires
@@ -1589,9 +1594,9 @@ fn fill_page(page: &mut OpenPage, options: &Options) -> Result<(), String> {
    if hidden > 0 || page.show_hidden {
       let toggle = Component::Toggle(Toggle {
          label: if page.show_hidden {
-            "Hide claimed, expired and ignored".to_owned()
+            "Hide hidden quests".to_owned()
          } else {
-            format!("Show claimed ({hidden})")
+            format!("Show hidden ({hidden})")
          },
          on:    page.show_hidden,
       });
@@ -1686,10 +1691,12 @@ fn fill_page(page: &mut OpenPage, options: &Options) -> Result<(), String> {
       card.insert(&title, None);
       card.insert(&Node::create(STILL, &about).map_err(fail)?, None);
       card.insert(&Node::create(STILL, &progress).map_err(fail)?, None);
-      if let Some((task, value)) = quest.progress()
+      let live = complete::active(&quest.id).map(|(progress, target)| (progress, target.max(1.0)));
+      let stored = quest.progress().map(|(task, value)| (value, task.target));
+      if let Some((value, target)) = live.or(stored)
          && quest.status.completed.is_none()
          && let Ok(bar) = Node::create_progress(STILL, &Progress {
-            value: (value / task.target) as f32,
+            value: (value / target) as f32,
             label: progress_line(&quest, standing, now),
          })
       {
@@ -1818,10 +1825,44 @@ async fn manage() {
    }
 }
 
+fn still_completable(id: &str) -> Result<Quest, String> {
+   let now = now();
+   STATE.with_borrow(|state| {
+      let quest = state
+         .quests
+         .iter()
+         .find(|quest| quest.id == id)
+         .cloned()
+         .ok_or_else(|| format!("Quest {id} is no longer available."))?;
+      let standing = quest.standing(&state.ignored, now);
+      if !matches!(standing, Standing::Available | Standing::Progress) {
+         return Err(format!(
+            "{} is no longer available to auto-complete.",
+            quest.name
+         ));
+      }
+      if !quest.completable() {
+         return Err(format!(
+            "Quest {} has no supported auto-complete task.",
+            quest.name
+         ));
+      }
+      Ok(quest)
+   })
+}
+
 async fn start_complete(id: &str) -> Result<String, String> {
-   let quest = STATE
-      .with_borrow(|state| state.quests.iter().find(|quest| quest.id == id).cloned())
-      .ok_or_else(|| format!("Quest {id} is no longer available."))?;
+   complete::begin_start(id);
+   let started = start_complete_inner(id).await;
+   complete::end_start(id);
+   started
+}
+
+async fn start_complete_inner(id: &str) -> Result<String, String> {
+   if complete::start_cancelled(id) {
+      return Err("Auto-complete was stopped.".to_owned());
+   }
+   let quest = still_completable(id)?;
    if quest.status.enrolled.is_none() {
       match accept(id).await {
          Accepted::Done => {},
@@ -1831,9 +1872,10 @@ async fn start_complete(id: &str) -> Result<String, String> {
          Accepted::Refused => return Err(format!("Failed to enroll in {}.", quest.name)),
       }
    }
-   let quest = STATE
-      .with_borrow(|state| state.quests.iter().find(|quest| quest.id == id).cloned())
-      .unwrap_or(quest);
+   if complete::start_cancelled(id) {
+      return Err("Auto-complete was stopped.".to_owned());
+   }
+   let quest = still_completable(id).unwrap_or(quest);
    let job = job_of(&quest)
       .ok_or_else(|| format!("Quest {} has no supported auto-complete task.", quest.name))?;
    let started = complete::start(job)?;
@@ -1868,13 +1910,25 @@ async fn run_completes() {
                complete::wait_step(kind).await;
             }
          },
-         Step::Done { id, name } => {
-            STATE.with_borrow_mut(|state| {
-               if let Some(quest) = state.quests.iter_mut().find(|quest| quest.id == id) {
-                  quest.status.completed.get_or_insert_with(now);
+         Step::Done { id, name, task } => {
+            let more = STATE.with_borrow_mut(|state| {
+               let Some(quest) = state.quests.iter_mut().find(|quest| quest.id == id) else {
+                  return false;
+               };
+               quest.finish_task(&task);
+               if quest.needs_all() && quest.next_task().is_some() {
+                  return true;
                }
+               quest.status.completed.get_or_insert_with(now);
+               false
             });
-            toast(&format!("Questify: completed {name}"));
+            if more {
+               if let Err(err) = start_complete(&id).await {
+                  warn(&err);
+               }
+            } else {
+               toast(&format!("Questify: completed {name}"));
+            }
             redraw(&Options::load());
          },
          Step::Failed { name } => {
@@ -1887,12 +1941,17 @@ async fn run_completes() {
 }
 
 async fn complete_all() {
+   let show_hidden = UI.with_borrow(|ui| ui.page.as_ref().is_some_and(|page| page.show_hidden));
+   let options = Options::load();
    let ids = STATE.with_borrow(|state| {
       let now = now();
       state
          .quests
          .iter()
          .filter(|quest| {
+            if !show_hidden && state.hidden(quest, &options, now) {
+               return false;
+            }
             let standing = standing_of(quest, &state.ignored, now);
             matches!(standing, Standing::Available | Standing::Progress) && quest.completable()
          })
@@ -1905,6 +1964,7 @@ async fn complete_all() {
    }
    let mut started = 0;
    let mut queued = 0;
+   let mut failed = None;
    for id in ids {
       if complete::running(&id) || complete::queued(&id) {
          continue;
@@ -1913,8 +1973,8 @@ async fn complete_all() {
          match start_complete(&id).await {
             Ok(_) => started += 1,
             Err(err) => {
-               set_status(&err);
-               return;
+               warn(&err);
+               failed = Some(err);
             },
          }
       } else {
@@ -1922,9 +1982,21 @@ async fn complete_all() {
          queued += 1;
       }
    }
+   if started == 0 && queued == 0 {
+      set_status(
+         failed
+            .as_deref()
+            .unwrap_or("No quests available to auto-complete."),
+      );
+      return;
+   }
    set_status(&format!(
-      "Started auto-complete{}; {queued} more queued.",
-      if started == 1 { "" } else { "s" }
+      "Started auto-complete{}; {queued} more queued.{}",
+      if started == 1 { "" } else { "s" },
+      failed
+         .as_ref()
+         .map(|err| format!(" {err}"))
+         .unwrap_or_default()
    ));
 }
 
@@ -2040,6 +2112,10 @@ impl Plugin for Questify {
       match tag {
          EXCLUDED => look_up_excluded().await,
          ACCEPT => accept_new().await,
+         HALT => {
+            complete::stop(&id.to_string()).await;
+            redraw(&Options::load());
+         },
          COMPLETE if id == 1 => complete::stop_all().await,
          COMPLETE => run_completes().await,
          _ => {

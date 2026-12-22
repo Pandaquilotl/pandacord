@@ -380,12 +380,60 @@ impl Quest {
          .or_else(|| self.tasks.first())
    }
 
-   /// Whether auto-complete can finish a task of this quest.
+   /// Whether auto-complete can finish this quest. An `and` quest needs every
+   /// task to be one auto-complete can do.
    pub fn completable(&self) -> bool {
-      self.tasks.iter().any(|task| supported(&task.kind))
+      if self.tasks.is_empty() {
+         return false;
+      }
+      if self.all_tasks {
+         self.tasks.iter().all(|task| supported(&task.kind))
+      } else {
+         self.tasks.iter().any(|task| supported(&task.kind))
+      }
    }
 
-   /// How far `task` has got, or the furthest progress of any task.
+   /// Every listed task has to be done.
+   pub const fn needs_all(&self) -> bool {
+      self.all_tasks
+   }
+
+   /// The next supported task that is not yet at its target.
+   pub fn next_task(&self) -> Option<&Task> {
+      self
+         .tasks
+         .iter()
+         .find(|task| supported(&task.kind) && self.progress_of(&task.kind) < task.target.max(1.0))
+   }
+
+   /// Records that auto-complete finished `kind`, so an `and` quest can start
+   /// the next task before Discord's list catches up.
+   pub fn finish_task(&mut self, kind: &str) {
+      let target = self
+         .tasks
+         .iter()
+         .find(|task| task.kind == kind)
+         .map(|task| task.target)
+         .unwrap_or(0.0);
+      if let Some(progress) = self
+         .status
+         .progress
+         .iter_mut()
+         .find(|progress| progress.kind == kind)
+      {
+         progress.value = target;
+         progress.done = true;
+      } else {
+         self.status.progress.push(Progress {
+            kind:    kind.to_owned(),
+            value:   target,
+            updated: 0,
+            done:    true,
+         });
+      }
+   }
+
+   /// How far `kind` has got, or 0 when Discord has no entry for it.
    pub fn progress_of(&self, kind: &str) -> f64 {
       self
          .status
@@ -393,14 +441,6 @@ impl Quest {
          .iter()
          .find(|progress| progress.kind == kind)
          .map(|progress| progress.value)
-         .or_else(|| {
-            self
-               .status
-               .progress
-               .iter()
-               .map(|progress| progress.value)
-               .max_by(|a, b| a.total_cmp(b))
-         })
          .unwrap_or(0.0)
    }
 
