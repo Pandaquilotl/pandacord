@@ -29,6 +29,7 @@ const EVERYWHERE: &[&str] = &[
    "ref_url",
    "fbclid",
    "gclid",
+   "gclsrc",
    "dclid",
    "gbraid",
    "wbraid",
@@ -46,6 +47,8 @@ const EVERYWHERE: &[&str] = &[
    "oly_anon_id",
    "oly_enc_id",
    "vero_id",
+   "_branch_match_id",
+   "_branch_referrer",
    "wickedid",
    "__s",
 ];
@@ -74,19 +77,38 @@ struct Site {
 const SITES: &[Site] = &[
    Site {
       domains: TWITTER,
-      params:  &["s", "t"],
+      params:  &["s", "t", "cxt"],
    },
    Site {
       domains: TIKTOK,
-      params:  &["s", "t"],
+      params:  &[
+         "s",
+         "t",
+         "_r",
+         "_t",
+         "_d",
+         "is_from_webapp",
+         "is_copy_url",
+         "sender_device",
+         "sender_web_id",
+         "share_*",
+         "tt_from",
+         "u_code",
+         "user_id",
+         "sec_user_id",
+      ],
    },
    Site {
       domains: &["youtube.com", "youtu.be"],
-      params:  &["feature", "pp", "si"],
+      params:  &["feature", "pp", "si", "embeds_referring_*", "source_ve_path"],
    },
    Site {
-      domains: &["spotify.com", "soundcloud.com"],
-      params:  &["si"],
+      domains: &["spotify.com"],
+      params:  &["si", "context", "nd", "pt", "dlsi"],
+   },
+   Site {
+      domains: &["soundcloud.com"],
+      params:  &["si", "in_system_playlist"],
    },
    Site {
       domains: AMAZON,
@@ -108,8 +130,7 @@ const SITES: &[Site] = &[
          "linkCode",
          "linkId",
          "camp",
-         "creative",
-         "creativeASIN",
+         "creative*",
          "_encoding",
          "__mk_*",
          "ascsubtag",
@@ -128,11 +149,11 @@ const SITES: &[Site] = &[
    },
    Site {
       domains: &["reddit.com"],
-      params:  &["share_id", "rdt", "ref_campaign", "ref_source"],
+      params:  &["share_id", "rdt", "ref", "ref_campaign", "ref_source"],
    },
    Site {
       domains: &["instagram.com", "threads.net", "threads.com"],
-      params:  &["xmt", "slof"],
+      params:  &["xmt", "slof", "ig_rid", "ig_mid"],
    },
    Site {
       domains: &["facebook.com", "fb.watch"],
@@ -143,13 +164,15 @@ const SITES: &[Site] = &[
          "rdid",
          "share_url",
          "sfnsn",
+         "paipv",
+         "eav",
       ],
    },
    Site {
       domains: &["google.*"],
       params:  &[
          "ved", "ei", "sca_esv", "sca_upv", "sxsrf", "gs_*", "oq", "aqs", "sourceid", "ie", "rlz",
-         "uact", "sclient", "bih", "biw", "client",
+         "uact", "sclient", "iflsig", "bih", "biw", "client",
       ],
    },
    Site {
@@ -195,6 +218,7 @@ const SITES: &[Site] = &[
          "gps-id",
          "pvid",
          "btsid",
+         "ws_ab_test",
          "sk",
          "gatewayAdapt",
       ],
@@ -223,9 +247,13 @@ fn on(host: &str, domains: &[&str]) -> bool {
 }
 
 fn matches(pattern: &str, key: &str) -> bool {
-   pattern
-      .strip_suffix('*')
-      .map_or(pattern == key, |prefix| key.starts_with(prefix))
+   pattern.strip_suffix('*').map_or_else(
+      || pattern.eq_ignore_ascii_case(key),
+      |prefix| {
+         key.get(..prefix.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
+      },
+   )
 }
 
 fn tracker(key: &str, host: &str) -> bool {
@@ -401,7 +429,7 @@ struct ClearUrls;
 #[sunbird_sdk::plugin(
    grants: [rewrite, messages],
    description: "Removes tracking parameters from links you send and receive",
-   version: "0.4.0",
+   version: "0.5.0",
    author: "amaanq",
 )]
 impl Plugin for ClearUrls {

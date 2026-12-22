@@ -98,3 +98,10 @@ scenario!(strips_a_tracker_from_a_link_in_parentheses, |app| {
       Some("(https://en.wikipedia.org/wiki/Rust_(language))")
    );
 });
+
+scenario!(strips_a_tracker_whatever_its_case, |app| {
+   assert_eq!(
+      app.send("https://open.spotify.com/track/1?SI=abc&nd=1&dlsi=x").as_deref(),
+      Some("https://open.spotify.com/track/1")
+   );
+});
