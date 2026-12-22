@@ -232,3 +232,31 @@ fn reads_vec(ix: &Index<'_>, func: usize, size: usize) -> Found<()> {
       ))
    }
 }
+
+#[cfg(test)]
+mod tests {
+   use super::writes_key;
+   use crate::index::test_image::{
+      BASE,
+      arm64,
+   };
+
+   #[test]
+   fn the_codecs_key_is_found_when_stored_from_registers() {
+      let writes = |tail: u32| {
+         let code = [
+            0x528D_EC68, // mov w8, #0x6F63
+            0x72AC_AC88, // movk w8, #0x6564, lsl #16
+            0x528E_6C69, // mov w9, #0x7363
+            0xB900_0008, // str w8, [x0]
+            tail,
+            0xD65F_03C0, // ret
+         ];
+         arm64(&code, |ix| writes_key(ix, BASE))
+      };
+      // strh w9, [x0, #4]
+      assert!(writes(0x7900_0809));
+      // strh w9, [x0, #6], which leaves a gap
+      assert!(!writes(0x7900_0C09));
+   }
+}

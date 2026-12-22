@@ -51,3 +51,46 @@ fn structs(image: &Image<'_>, module: usize) -> BTreeMap<u32, BTreeMap<u32, u32>
    }
    found
 }
+
+#[cfg(test)]
+mod tests {
+   use phoenix_hook::image::Format;
+
+   use super::{
+      FIRST_TYPE,
+      HEADER_WORDS,
+      MAGIC,
+      MEMBER_DECORATE,
+      OFFSET,
+      reflects,
+   };
+   use crate::index::test_image::image;
+
+   #[test]
+   fn a_struct_is_told_by_all_of_its_member_offsets() {
+      let decorate = |id, member, offset| [5 << 16 | MEMBER_DECORATE, id, member, OFFSET, offset];
+      let mut words = vec![u32::from_le_bytes(MAGIC)];
+      words.resize(HEADER_WORDS, 0);
+      // Two structs interleaved, one with its members out of order.
+      for instruction in [
+         decorate(7, 1, 16),
+         decorate(9, 0, 0),
+         decorate(7, 0, 0),
+         decorate(9, 1, 8),
+         decorate(7, 2, 32),
+      ] {
+         words.extend(instruction);
+      }
+      words.extend([2 << 16 | FIRST_TYPE, 1]);
+      // Past the first type, so not a decoration.
+      words.extend(decorate(9, 2, 24));
+      let image = image(
+         Format::Elf,
+         words.iter().flat_map(|word| word.to_le_bytes()).collect(),
+      );
+      assert!(reflects(&image, &[0, 16, 32]));
+      assert!(reflects(&image, &[0, 8]));
+      assert!(!reflects(&image, &[0, 16]));
+      assert!(!reflects(&image, &[0, 8, 24]));
+   }
+}

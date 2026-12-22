@@ -2,7 +2,8 @@ name: test
 # Builds and tests what runs on desktop for every pull request, so a change or
 # a dependency update that breaks the build shows before it is merged. The
 # Android and iOS runtime needs its own toolchains and is left out. Questify,
-# which can act on an account, has its own tests run too.
+# which can act on an account, has its own tests run too, and every locator is
+# checked against the Discord builds in use.
 on:
   pull_request:
   push:
@@ -29,6 +30,60 @@ jobs:
       - run: rustup toolchain install stable --profile minimal && rustup default stable
         shell: bash
       - run: cargo test --locked --workspace --exclude phoenix-runtime-mobile --lib --bins --no-fail-fast
+  # Every locator on the Discord builds in use, so a change that fixes one build
+  # can't break another. The daily check workflow looks at builds newer than
+  # these.
+  locators:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [windows-x86_64, linux-x86_64, macos-aarch64, android]
+    env:
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo build --locked --profile dev-fast -p sigscan
+      - name: Check the pinned desktop builds and the ones Discord shipped since
+        if: matrix.platform != 'android'
+        run: |
+          pins=web/discord.json
+          # The member row locators miss on macOS 2.0.100825.
+          if [ "$PLATFORM" = macos-aarch64 ]; then
+            pins="$RUNNER_TEMP/pins.json"
+            jq 'del(.distros[].previous)' web/discord.json > "$pins"
+          fi
+          missed=0
+          for list in "$pins" scripts/shipped-discord.json; do
+            DISCORD_PINS="$list" sh scripts/check-discord.sh "$PLATFORM" target/dev-fast/sigscan "$RUNNER_TEMP/distro" || missed=1
+            rm -rf "$RUNNER_TEMP/distro"
+          done
+          exit $missed
+      # The alpha scripts/mobile-colors.py reads the color slots from, so its
+      # pin and this one move together.
+      - name: Check the Android alpha
+        if: matrix.platform == 'android'
+        env:
+          ALPHA: 360211
+          ARM64_V8A: 358ca6dd800ce0461a7b2666d2f0afb5ae0e28a43831be85e8c2e44065078e73
+          ARMEABI_V7A: 93b28f59db48f52d25ba0ff9fa53d705d981e0300e247d98eee5b347cbb8a337
+        run: |
+          missed=0
+          for split in "arm64_v8a arm64-v8a $ARM64_V8A" "armeabi_v7a armeabi-v7a $ARMEABI_V7A"; do
+            set -- $split
+            curl -fsSL --proto =https --retry 3 -o "$1.apk" "https://tracker.vendetta.rocks/tracker/download/$ALPHA/config.$1"
+            echo "$3  $1.apk" | sha256sum -c
+            unzip -p "$1.apk" "lib/$2/libapp.so" > "$1.so"
+            target/dev-fast/sigscan "$1.so" check || { missed=1; echo "::error::$ALPHA $1: a locator missed"; }
+          done
+          exit $missed
   # The plugins' own tests, on the gateway stand-in, which loads on Unix alone.
   # They run as the Windows client, with the events of the Discord build
   # web/discord.json pins.

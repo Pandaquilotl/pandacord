@@ -746,3 +746,35 @@ fn moved_pieces(isa: Isa, steps: &[Step]) -> Vec<(Reg, Reg, isize, isize, u8)> {
    }
    pieces
 }
+
+#[cfg(test)]
+mod tests {
+   use super::moved_pieces;
+   use crate::index::{
+      Isa,
+      test_image::{
+         BASE,
+         arm64,
+      },
+   };
+
+   #[test]
+   fn a_block_loaded_through_a_pointer_is_moved_from_its_frame() {
+      let code = [
+         0x9101_03E9, // add x9, sp, #0x40
+         0x3DC0_0520, // ldr q0, [x9, #0x10]
+         0x3D80_0C00, // str q0, [x0, #0x30]
+         0xF940_1128, // ldr x8, [x9, #0x20]
+         0xF900_2008, // str x8, [x0, #0x40]
+         0xD65F_03C0, // ret
+      ];
+      let sp = Isa::Aarch64.sp();
+      arm64(&code, |ix| {
+         let steps = ix.func(BASE).unwrap().steps();
+         assert_eq!(moved_pieces(ix.isa, &steps), [
+            (0, sp, -0x20, 0x30, 16),
+            (0, sp, -0x20, 0x40, 8),
+         ]);
+      });
+   }
+}

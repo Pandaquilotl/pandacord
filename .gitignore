@@ -90,6 +90,7 @@
 !scripts/*.nu
 !scripts/*.ps1
 !scripts/*.py
+!scripts/*.json
 !scripts/*.sh
 
 !web/
