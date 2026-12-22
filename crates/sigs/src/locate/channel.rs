@@ -430,44 +430,34 @@ fn field_gate(ix: &Index<'_>, steps: &[Step], publish_at: usize) -> Option<Found
          .iter()
          .find(|step| matches!(step.op, Op::Branch(_)))?
    };
-   let mut stores = steps
-      .iter()
-      .enumerate()
-      .filter(|(_, step)| {
-         matches!(step.op, Op::Store { base, offset: stored, .. }
-            if in_frame(base) && stored == offset)
-      })
-      .collect::<Vec<_>>();
-   // macOS x86-64 2.0.101557 reuses the flag's slot for a pointer later.
+   // The load of the byte a store of `value` at `store_at` keeps.
+   let flag_load = |store_at: usize, value: Value| {
+      let Value::Reg(held) = value else {
+         return None;
+      };
+      steps[store_at.saturating_sub(3)..store_at]
+         .iter()
+         .rfind(|step| {
+            matches!(step.op, Op::Load { reg, size: 1, base, .. } if reg == held && !in_frame(base))
+         })
+         .map(|load| (held, load))
+   };
+   let mut stores = slot_stores(steps, offset, in_frame);
+   // The slot is reused later: for a pointer on macOS x86-64 2.0.101557, and as
+   // half of a pair on macOS 2.0.101989.
    if stores.len() > 1 {
-      stores.retain(|(_, step)| matches!(step.op, Op::Store { size: 1, .. }));
+      stores.retain(|&(at, value)| flag_load(at, value).is_some());
    }
-   let [(store_at, store)] = stores[..] else {
+   let [(store_at, value)] = stores[..] else {
       return Some(Err(format!(
          "the sidebar handle flag at sp+{offset:#x} has {} stores",
          stores.len()
       )));
    };
-   let Op::Store {
-      value: Value::Reg(held),
-      ..
-   } = store.op
-   else {
-      return Some(Err(format!(
-         "the sidebar handle flag store {:#x} keeps no register",
-         store.at
-      )));
-   };
-   let load = steps[store_at.saturating_sub(3)..store_at]
-      .iter()
-      .rev()
-      .find(|step| {
-         matches!(step.op, Op::Load { reg, size: 1, base, .. } if reg == held && !in_frame(base))
-      });
-   let Some(load) = load else {
+   let Some((held, load)) = flag_load(store_at, value) else {
       return Some(Err(format!(
          "the sidebar handle flag store {:#x} keeps no byte the render loaded",
-         store.at
+         steps[store_at].at
       )));
    };
    if x86 {
@@ -476,6 +466,44 @@ fn field_gate(ix: &Index<'_>, steps: &[Step], publish_at: usize) -> Option<Found
    // `mov wN, #1`.
    let set = 0x5280_0020 | u32::from(held);
    Some(CodePatch::at(ix, load.at, &set.to_le_bytes()))
+}
+
+/// Each store to the frame slot at `offset`, with what it keeps there.
+fn slot_stores(
+   steps: &[Step],
+   offset: isize,
+   in_frame: impl Fn(Reg) -> bool,
+) -> Vec<(usize, Value)> {
+   steps
+      .iter()
+      .enumerate()
+      .filter_map(|(at, step)| {
+         let (base, stored, value) = match step.op {
+            Op::Store {
+               value,
+               base,
+               offset,
+               ..
+            } => (base, offset, value),
+            // macOS 2.0.102128 keeps the flag along with another byte.
+            Op::StorePair {
+               values,
+               base,
+               offset: first,
+               size,
+            } => {
+               let second = first + isize::from(size);
+               if offset == second {
+                  (base, second, Value::Reg(values[1]))
+               } else {
+                  (base, first, Value::Reg(values[0]))
+               }
+            },
+            _ => return None,
+         };
+         (in_frame(base) && stored == offset).then_some((at, value))
+      })
+      .collect()
 }
 
 /// Sends the x86 test `cmp byte [flag], 0` and its branch down the covered

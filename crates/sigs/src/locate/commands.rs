@@ -16,6 +16,7 @@ use crate::{
       Reg,
       Step,
       Value,
+      op::LogicOp,
    },
 };
 
@@ -1096,12 +1097,81 @@ fn resolver_action_at(ix: &Index<'_>, resolver: &Func<'_>) -> Found<isize> {
    );
    match at[..] {
       [offset] => Ok(offset),
+      [] if picker_helper(ix, resolver) => Ok(8),
       _ => {
          Err(format!(
             "the built-in command resolver stores pickers at {at:x?}"
          ))
       },
    }
+}
+
+/// Whether a function `resolver` calls writes a picker beside an [`OK_TAG`]
+/// into the result it is passed first. 2.0.102128 shares one between `/gif`
+/// and `/sticker`, which adds its flag argument to [`PICKERS`], and copies
+/// that result out whole.
+fn picker_helper(ix: &Index<'_>, resolver: &Func<'_>) -> bool {
+   let Some(out) = ix.isa.arg(0) else {
+      return false;
+   };
+   dedup(resolver.calls()).into_iter().any(|helper| {
+      ix.func(helper)
+         .is_ok_and(|helper| writes_picker(ix, &helper.flat_steps(), out))
+   })
+}
+
+/// Whether `steps` store [`OK_TAG`] and, a word later, [`PICKERS`] with a flag
+/// added through the pointer that arrives in `out`.
+fn writes_picker(ix: &Index<'_>, steps: &[Step], out: Reg) -> bool {
+   let outs = moved_from(steps, out);
+   let wrapped = stored_words(ix, steps)
+      .into_iter()
+      .any(|(_, base, offset, value)| outs.contains(&base) && offset == 0 && value == OK_TAG);
+   let mut pickers = 0_u32;
+   let mut stored = false;
+   for step in steps {
+      let picker = |reg: Reg| pickers & 1 << reg != 0;
+      stored |= match step.op {
+         Op::Store {
+            value: Value::Reg(value),
+            base,
+            offset: 8,
+            size: 8,
+         }
+         | Op::StorePair {
+            values: [_, value],
+            base,
+            offset: 0,
+            size: 8,
+         } => outs.contains(&base) && picker(value),
+         _ => false,
+      };
+      let made = match step.op {
+         Op::Imm {
+            reg,
+            value: PICKERS,
+         }
+         | Op::Logic {
+            op: LogicOp::Or,
+            dst: reg,
+            src: Value::Imm(PICKERS),
+            ..
+         } => Some(reg),
+         Op::Select {
+            dst,
+            if_true,
+            if_false,
+            increment: true,
+            ..
+         } if picker(if_true) && picker(if_false) => Some(dst),
+         _ => None,
+      };
+      pickers &= !step.writes;
+      if let Some(reg) = made {
+         pickers |= 1 << reg;
+      }
+   }
+   wrapped && stored
 }
 
 /// `slot` and every register `steps` copy it to.
@@ -1207,29 +1277,35 @@ const NAMER_SIZE: usize = 32;
 /// ```
 pub fn builtin_analytics(ix: &Index<'_>, lookup: &BuiltinLookup) -> Found<Callee> {
    const TRACKER: usize = 0x1000;
+   const WRAPPERS: usize = 2;
    let locations = ix
       .text(SLASH_UI)
       .into_iter()
       .collect::<std::collections::HashSet<_>>();
-   let steps = ix.func(lookup.analytics)?.flat_steps();
-   let mut sites = steps
-      .iter()
-      .enumerate()
-      .filter(|(_, step)| matches!(step.op, Op::Addr { target, .. } if locations.contains(&target)))
-      .filter_map(|(at, _)| {
-         steps[at..].iter().find_map(|step| {
-            match step.op {
-               Op::Call(callee) => Some(callee),
-               _ => None,
-            }
-         })
-      })
-      .collect::<Vec<_>>();
-   sites.sort_unstable();
-   sites.dedup();
+   let mut reporters = vec![lookup.analytics];
+   let mut sites = Vec::new();
+   // 2.0.102128 resolves the draft in a function of its own, two calls below
+   // the one that reports it.
+   for _ in 0..=WRAPPERS {
+      sites = reporters
+         .iter()
+         .map(|&func| Ok(sites_passing(&ix.func(func)?.flat_steps(), &locations)))
+         .collect::<Found<Vec<_>>>()?
+         .concat();
+      if !sites.is_empty() {
+         break;
+      }
+      reporters = ix
+         .funcs(reporters.iter().flat_map(|&func| ix.call_sites(func)))
+         .iter()
+         .map(|func| func.start)
+         .collect();
+   }
+   let sites = dedup(sites);
    let [used] = sites[..] else {
       return Err(format!(
-         "the built-in command analytics pass {SLASH_UI:?} to {} functions",
+         "the built-in command analytics pass {} to {} functions",
+         String::from_utf8_lossy(SLASH_UI),
          sites.len()
       ));
    };
@@ -1258,6 +1334,23 @@ pub fn builtin_analytics(ix: &Index<'_>, lookup: &BuiltinLookup) -> Found<Callee
    }
    at_most(ix, used, USED_ARITY, "analytics tracker")?;
    Ok(Callee::of(ix, &ix.func(used)?))
+}
+
+/// What each load of one of `texts` in `steps` is passed to: the next call.
+fn sites_passing(steps: &[Step], texts: &std::collections::HashSet<usize>) -> Vec<usize> {
+   steps
+      .iter()
+      .enumerate()
+      .filter(|(_, step)| matches!(step.op, Op::Addr { target, .. } if texts.contains(&target)))
+      .filter_map(|(at, _)| {
+         steps[at..].iter().find_map(|step| {
+            match step.op {
+               Op::Call(callee) => Some(callee),
+               _ => None,
+            }
+         })
+      })
+      .collect()
 }
 
 /// How the `/` list sections the built-ins.
@@ -2170,4 +2263,33 @@ fn niche_variants(ix: &Index<'_>, func: &Func<'_>) -> Option<u64> {
          }
       })
       .max()
+}
+
+#[cfg(test)]
+mod tests {
+   use super::writes_picker;
+   use crate::index::test_image::{
+      BASE,
+      arm64,
+   };
+
+   #[test]
+   fn a_shared_helper_writes_either_picker() {
+      let picks = |kind: u32| {
+         let code = [
+            kind,
+            0x9A88_0508, // cinc x8, x8, ne
+            0x9280_0029, // mov x9, #-2
+            0xA900_2009, // stp x9, x8, [x0]
+            0xD65F_03C0, // ret
+         ];
+         arm64(&code, |ix| {
+            writes_picker(ix, &ix.func(BASE).unwrap().steps(), 0)
+         })
+      };
+      // mov w8, #10
+      assert!(picks(0x5280_0148));
+      // mov w8, #12
+      assert!(!picks(0x5280_0188));
+   }
 }

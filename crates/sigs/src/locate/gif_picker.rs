@@ -85,7 +85,11 @@ fn header_row(ix: &Index<'_>, render: &Func<'_>, bar: usize) -> Found<usize> {
          call_at(site).is_some_and(|at| stack(at, arg).is_some()) && !imported(ix, callee)
       })
       .map(|&(_, callee)| callee)
-      .find(|&callee| ix.call_sites(callee).len() >= SHARED)
+      // macOS 2.0.102128 reaches it mostly through branch islands.
+      .find(|&callee| {
+         ix.function(callee)
+            .is_some_and(|func| func.flat_call_sites().len() >= SHARED)
+      })
       .ok_or("no Div::child after the GIF search bar")?;
    let bar_at = call_at(bar_site).ok_or("GIF search bar call does not decode")?;
    let input_row = || {

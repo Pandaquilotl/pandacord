@@ -147,7 +147,7 @@ fn damage_switch(ix: &Index<'_>) -> Found<usize> {
 /// Windows, and a few more on Linux, where the X11 and Wayland windows go
 /// through Discord's own renderer layers first. `present` is the function
 /// that loads that method from a vtable, with the scene in the second
-/// argument, and then clears a `Cell<bool>` behind a field of the window,
+/// argument, and then sets a `Cell<bool>` behind a field of the window,
 /// which is `needs_present`.
 fn window_present(ix: &Index<'_>, draw: &Func<'_>, conv: CallConv) -> Found<(usize, usize)> {
    /// How far above `draw` the window's method may be.
@@ -228,7 +228,7 @@ fn presents(ix: &Index<'_>, slots: &[isize], conv: CallConv) -> Vec<(usize, usiz
          .any(|step| slot_call(ix, step).is_some_and(|slot| slots.contains(&slot)))
          && head.iter().any(|step| {
             matches!(step.op, Op::Store {
-               value: Value::Imm(0),
+               value: Value::Imm(0) | Value::Reg(_),
                offset: RC_VALUE,
                size: 1,
                ..
@@ -249,9 +249,10 @@ fn presents(ix: &Index<'_>, slots: &[isize], conv: CallConv) -> Vec<(usize, usiz
 }
 
 /// The field of `self` holding the `Rc<Cell<bool>>` that `steps` set to
-/// false after calling a `slots` method with a field of `self` still in its
-/// second argument. The call goes through the slot itself or through the
-/// register the slot was loaded into.
+/// false, or from 2.0.102128 to another byte of `self`, after calling a
+/// `slots` method with a field of `self` still in its second argument. The
+/// call goes through the slot itself or through the register the slot was
+/// loaded into.
 fn cleared_cell(
    steps: &[Step],
    slots: &[isize],
@@ -265,6 +266,8 @@ fn cleared_cell(
    let mut called = false;
    // The field of `self` each register was loaded from.
    let mut fields = [None::<isize>; 16];
+   // The register holding a byte of `self`, until it is written.
+   let mut flag = None::<Reg>;
    for step in steps {
       let held = |reg: Reg| holders & 1 << reg != 0;
       let calls = flow::calls(step);
@@ -285,11 +288,11 @@ fn cleared_cell(
             size: 8,
          } if called && held(base) => loaded = Some((reg, offset)),
          Op::Store {
-            value: Value::Imm(0),
+            value,
             base,
             offset: RC_VALUE,
             size: 1,
-         } if called => {
+         } if called && (value == Value::Imm(0) || matches!(value, Value::Reg(reg) if flag == Some(reg))) => {
             if let Some(field) = fields.get(usize::from(base)).copied().flatten() {
                return usize::try_from(field).ok();
             }
@@ -307,6 +310,16 @@ fn cleared_cell(
          method = None;
       }
       method = method_in.or(method);
+      if flag.is_some_and(|reg| clobbered & 1 << reg != 0) {
+         flag = None;
+      }
+      if let Op::Load {
+         reg, base, size: 1, ..
+      } = step.op
+         && held(base)
+      {
+         flag = Some(reg);
+      }
       if let Some((reg, offset)) = loaded
          && let Some(field) = fields.get_mut(usize::from(reg))
       {
@@ -432,6 +445,33 @@ mod tests {
          cleared_cell(&steps, &[PRESENT_SLOT + 8], win64, loaded_slot),
          None
       );
+   }
+
+   #[test]
+   fn finds_the_cell_present_sets_to_a_byte_of_the_window() {
+      let win64 = CallConv::of(true);
+      let set = |base: Reg| {
+         let mut steps = present_steps();
+         let flag = step(
+            Op::Load {
+               reg: RAX,
+               base,
+               offset: 0x1C,
+               size: 1,
+            },
+            1 << RAX,
+         );
+         steps.insert(4, flag);
+         steps[6].op = Op::Store {
+            value:  Value::Reg(RAX),
+            base:   RSI,
+            offset: RC_VALUE,
+            size:   1,
+         };
+         cleared_cell(&steps, &[PRESENT_SLOT], win64, loaded_slot)
+      };
+      assert_eq!(set(RBX), Some(0x2F0));
+      assert_eq!(set(R8), None);
    }
 
    #[test]

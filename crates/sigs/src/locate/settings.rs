@@ -352,7 +352,8 @@ pub enum SectionArgs {
 /// at. 2.0.100825 dropped `account-loading`, which this used to find it by
 /// alone, and 2.0.101989 `privacy-loading`, whose page it draws elsewhere.
 pub fn settings_section(ix: &Index<'_>) -> Found<Section> {
-   const HEAD: usize = 96;
+   // 2.0.102128 builds the page around its titles before it reads the byte.
+   const HEAD: usize = 160;
 
    let mut pages = ix.literal(b"privacy-loading");
    if pages.is_empty() {
@@ -392,21 +393,29 @@ pub fn settings_section(ix: &Index<'_>) -> Found<Section> {
    let packed = || {
       let args = ix.isa.slot_arg(1)?;
       let mut loads = Vec::new();
+      let mut at = 0;
       flow::follow(ix.isa, head, args, |step, holds| {
-         if let Op::Load {
-            reg,
-            base,
-            offset: 0,
-            size: 8,
-         } = step.op
-            && holds(base)
-         {
-            loads.push((reg, step.at));
+         at += 1;
+         match step.op {
+            Op::Load {
+               reg,
+               base,
+               offset: 0,
+               size: 8,
+            }
+            // macOS 2.0.102128 loads `state` and `data` at once.
+            | Op::LoadPair {
+               regs: [reg, _],
+               base,
+               offset: 0,
+               size: 8,
+            } if holds(base) => loads.push((reg, at)),
+            _ => {},
          }
       });
       loads
          .into_iter()
-         .find_map(|(reg, at)| page_load(reg, head.partition_point(|step| step.at <= at)))
+         .find_map(|(reg, from)| page_load(reg, from))
    };
    let (page_offset, args) = page_load(this, 0)
       .map(|offset| (offset, SectionArgs::Direct))

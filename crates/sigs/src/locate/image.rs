@@ -49,6 +49,10 @@ const MIN_ANY_SITES: usize = 1;
 /// The longest asset path Discord passes.
 const MAX_PATH: usize = 200;
 
+/// 2.0.102128's `img(&str)` makes the path an `ImageSource` and calls `img`,
+/// which hands the `Interactivity` to a third function.
+const MOST_WRAPPERS: usize = 2;
+
 /// GPUI's `Img` element builders.
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ImgBuilders {
@@ -393,24 +397,47 @@ fn img_new(ix: &Index<'_>, interactivity: usize) -> Found<(usize, Vec<usize>)> {
          });
       }
    }
-   let copies_interactivity = |callee: usize| {
-      ix.func(callee).is_ok_and(|func| {
-         func.steps().iter().any(|step| {
-            matches!(step.op, Op::Imm { reg, value }
-               if Some(reg) == isa.arg(2) && value == interactivity as u64)
-         })
-      })
-   };
    path_sites
       .into_iter()
-      .map(|(callee, mut callers)| {
+      .filter_map(|(callee, mut callers)| {
          callers.sort_unstable();
          callers.dedup();
-         (callee, callers)
+         if callers.len() < MIN_PATH_SITES {
+            return None;
+         }
+         let wrappers = builds_element(ix, callee, interactivity, MOST_WRAPPERS)?;
+         Some((wrappers, callee, callers))
       })
-      .filter(|(callee, callers)| callers.len() >= MIN_PATH_SITES && copies_interactivity(*callee))
-      .max_by_key(|(_, callers)| callers.len())
+      .min_by_key(|(wrappers, _, callers)| (*wrappers, std::cmp::Reverse(callers.len())))
+      .map(|(_, callee, callers)| (callee, callers))
       .ok_or_else(|| "no element builder takes asset paths".to_owned())
+}
+
+/// How many calls below `func` an `Interactivity` is copied into the element
+/// it returns, at most `most`, each call handed `func`'s own return slot.
+fn builds_element(ix: &Index<'_>, func: usize, interactivity: usize, most: usize) -> Option<usize> {
+   let isa = ix.isa;
+   let (out, len) = (isa.slot()?, isa.arg(2)?);
+   let steps = ix.func(func).ok()?.flat_steps();
+   let size = (len, interactivity as u64);
+   let copies = |step: &Step| matches!(step.op, Op::Imm { reg, value } if (reg, value) == size);
+   if steps.iter().any(copies) {
+      return Some(0);
+   }
+   let most = most.checked_sub(1)?;
+   let mut handed = Vec::new();
+   flow::follow(isa, &steps, out, |step, holds| {
+      if let Op::Call(callee) = step.op
+         && holds(out)
+      {
+         handed.push(callee);
+      }
+   });
+   handed
+      .into_iter()
+      .filter_map(|callee| builds_element(ix, callee, interactivity, most))
+      .min()
+      .map(|wrappers| wrappers + 1)
 }
 
 #[cfg(test)]

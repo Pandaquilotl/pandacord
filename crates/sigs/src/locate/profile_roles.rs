@@ -335,6 +335,9 @@ fn always_skip(ix: &Index<'_>, guard: &Step) -> Found<CodePatch> {
 /// collapsed flag and selects how many roles show, then selects it as the
 /// toggle's state, or 2 for no toggle once every role fits. The patches hold
 /// the flag at the byte, select every role, and always select 2.
+///
+/// 2.0.102128 hands the helper's iterator the expanded byte as it is, so the
+/// first patch goes where the iterator tests it.
 fn split_toggle(ix: &Index<'_>, label: &Func<'_>) -> Found<Vec<CodePatch>> {
    let list = label.callers().one("profile roles list")?;
    // 2.0.101989 puts one more function between the section and the caller, and
@@ -378,17 +381,111 @@ const HELPER: usize = 0x200;
 /// The helper's flip of the expanded byte into the collapsed flag, held at
 /// the byte as [`collapsed_off`] does, and its select of how many roles show,
 /// turned into one that always takes every role, the last select since
-/// arm64 selects the flag first. `None` when `func` is no such helper.
+/// arm64 selects the flag first. Without a flip, the first patch is
+/// [`never_narrows`]. `None` when `func` is no such helper.
 fn shown_roles(ix: &Index<'_>, func: &Func<'_>) -> Option<Found<[CodePatch; 2]>> {
    if func.size() > HELPER {
       return None;
    }
    let steps = func.steps();
-   let flip = steps.iter().position(|step| flips(ix, step))?;
    let select = steps.iter().rposition(|step| conditional_select(ix, step).is_some())?;
-   Some(collapsed_off(ix, &steps, flip.checked_sub(1)?).and_then(|flag| {
-      Ok([flag, always_select(ix, &steps, select, true)?])
-   }))
+   let flag = if let Some(flip) = steps.iter().position(|step| flips(ix, step)) {
+      collapsed_off(ix, &steps, flip.checked_sub(1)?)
+   } else {
+      if !stores_tested(&steps, select) {
+         return None;
+      }
+      Ok(never_narrows(ix, func)?)
+   };
+   Some(flag.and_then(|flag| Ok([flag, always_select(ix, &steps, select, true)?])))
+}
+
+/// Whether the select at `select` goes by a byte the helper also stores for
+/// its iterator.
+fn stores_tested(steps: &[Step], select: usize) -> bool {
+   let before = &steps[..select];
+   let tested = before[select.saturating_sub(NEAR)..]
+      .iter()
+      .rev()
+      .find_map(|step| {
+         match step.op {
+            Op::Test {
+               lhs,
+               rhs: Value::Reg(rhs),
+               ..
+            } if lhs == rhs => Some(lhs),
+            Op::Cmp { reg, value: 0 } => Some(reg),
+            _ => None,
+         }
+      });
+   tested.is_some_and(|flag| {
+      before.iter().any(|step| {
+         matches!(step.op, Op::Store { value: Value::Reg(value), size: 1, .. } if value == flag)
+      })
+   })
+}
+
+/// Keeps the iterator two calls below the helper from narrowing the last role
+/// shown to the room left beside the toggle, which it does while the byte its
+/// closure borrows is 0. x86 compares the byte with 2, which it never holds,
+/// and arm64 takes 1 in place of the load. `None` when no single function
+/// there branches on such a byte.
+fn never_narrows(ix: &Index<'_>, helper: &Func<'_>) -> Option<CodePatch> {
+   let sites = helper
+      .calls()
+      .into_iter()
+      .filter_map(|at| ix.function(at))
+      .flat_map(|collect| collect.calls())
+      .filter_map(|at| ix.function(at))
+      .map(|func| func.start)
+      .collect::<BTreeSet<_>>()
+      .into_iter()
+      .filter_map(|at| ix.function(at))
+      .flat_map(|func| {
+         let steps = func.steps();
+         steps
+            .iter()
+            .enumerate()
+            .filter_map(|(at, step)| expanded_test(ix, step, &steps[at + 1..]))
+            .collect::<Vec<_>>()
+      })
+      .collect::<Vec<_>>();
+   let [patch] = sites[..] else {
+      return None;
+   };
+   Some(patch)
+}
+
+/// The patch for a `step` that tests a borrowed byte for a branch in `after`.
+fn expanded_test(ix: &Index<'_>, step: &Step, after: &[Step]) -> Option<CodePatch> {
+   match step.op {
+      Op::CmpMem {
+         base,
+         offset: 0,
+         size: 1,
+         value: 0,
+      } if base != ix.isa.sp()
+         && after
+            .iter()
+            .take(2)
+            .any(|step| matches!(step.native, Native::X86(Mnemonic::Jne))) =>
+      {
+         CodePatch::at(ix, step.at + usize::from(step.len) - 1, &[2]).ok()
+      },
+      Op::Load {
+         reg,
+         base,
+         offset: 0,
+         size: 1,
+      } if ix.isa == Isa::Aarch64
+         && base != ix.isa.sp()
+         && matches!(after.first()?.native, Native::Arm64(Insn::Tbz { rt, bit: 0, nonzero: true, .. }) if rt == reg) =>
+      {
+         let mov = 0x5280_0020 | u32::from(reg);
+         CodePatch::at(ix, step.at, &mov.to_le_bytes()).ok()
+      },
+      _ => None,
+   }
 }
 
 /// Whether `step` is an x86 `xor` with 1 or an arm64 `eor` with 1.
@@ -480,3 +577,58 @@ fn always_select(ix: &Index<'_>, steps: &[Step], at: usize, moves: bool) -> Foun
    CodePatch::at(ix, opcode, &[if moves { 0x43 } else { 0x40 }])
 }
 
+#[cfg(test)]
+mod tests {
+   use phoenix_hook::image::Format;
+
+   use super::expanded_test;
+   use crate::index::{
+      Index,
+      Isa,
+      op,
+      test_image::{
+         BASE,
+         arm64,
+         image,
+      },
+   };
+
+   #[test]
+   fn the_role_iterator_takes_every_role_as_expanded_on_arm64() {
+      let patched = |load: u32| {
+         let code = [
+            load,
+            0x3700_006C, // tbnz w12, #0, #12
+            0xD503_201F, // nop
+            0xD503_201F, // nop
+            0xD65F_03C0, // ret
+         ];
+         arm64(&code, |ix| {
+            let steps = ix.func(BASE).unwrap().steps();
+            expanded_test(ix, &steps[0], &steps[1..]).map(|patch| (patch.site, patch.patched))
+         })
+      };
+      // ldrb w12, [x22] becomes mov w12, #1
+      let mov = 0x5280_002C_u32.to_le_bytes();
+      assert_eq!(patched(0x3940_02CC), Some((BASE, mov)));
+      // ldrb w12, [x22, #8], no borrowed byte
+      assert_eq!(patched(0x3940_22CC), None);
+   }
+
+   #[test]
+   fn the_role_iterator_takes_every_role_as_expanded_on_x86() {
+      let patched = |code: &[u8]| {
+         let image = image(Format::Pe, code.to_vec());
+         let isa = Isa::X86_64 { win64: true };
+         let ix = Index::new(&image, isa);
+         let steps = op::decode(&image, isa, BASE, BASE + code.len());
+         expanded_test(&ix, &steps[0], &steps[1..]).map(|patch| (patch.site, patch.patched[0]))
+      };
+      // cmp byte ptr [rbx], 0; movaps xmm1, xmm0; jne +0; ret
+      let test = [0x80, 0x3B, 0, 0x0F, 0x28, 0xC8, 0x75, 0, 0xC3];
+      assert_eq!(patched(&test), Some((BASE + 2, 2)));
+      // je in place of jne, which takes the byte the other way around
+      let other = [0x80, 0x3B, 0, 0x0F, 0x28, 0xC8, 0x74, 0, 0xC3];
+      assert_eq!(patched(&other), None);
+   }
+}
