@@ -29,8 +29,19 @@ use sunbird::plugin::{
       write,
    },
    storage,
+   ui::{
+      Decorator,
+      Glyph,
+      GlyphArt,
+      Piece,
+      Rendered,
+      decorate,
+   },
 };
-use sunbird_sdk::Api;
+use sunbird_sdk::{
+   Api,
+   Decoration,
+};
 
 #[derive(sunbird_sdk::Settings)]
 struct Options {
@@ -48,7 +59,20 @@ struct Options {
       default = false
    )]
    badge_vault: bool,
+   #[setting(
+      key = "chat",
+      title = "Show in chat",
+      description = "Also show the badges after names in messages",
+      default = true
+   )]
+   chat:        bool,
 }
+
+/// How many badges fit after a name in chat.
+const CHAT_BADGES: usize = 6;
+/// Drawn where a badge's image cannot be.
+const STAR: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m12 2 3 7h7l-5.500 4.500L18.500 21 12 16.500 5.500 21l2-7.500L2 9h7z"/></svg>"#;
+const BLURPLE: u32 = 0xFF58_65F2;
 
 const API: &str = "https://badges.equicord.org/users";
 const TTL: u64 = 6 * 60 * 60 * 1000;
@@ -314,6 +338,7 @@ struct State {
 type Interceptor = sunbird::plugin::discord::Interceptor;
 
 thread_local! {
+   static CHAT: RefCell<Option<Decorator>> = const { RefCell::new(None) };
    static STATE: RefCell<State> = const { RefCell::new(State {
       users:      BTreeMap::new(),
       refresh_at: 0,
@@ -424,18 +449,31 @@ impl UserRoute {
    }
 }
 
+fn redraw_chat() {
+   CHAT.with_borrow(|chat| {
+      if let Some(chat) = chat {
+         chat.invalidate(None);
+      }
+   });
+}
+
 fn show_custom() -> bool {
    Options::load().show_custom
 }
 
 struct GlobalBadges;
 
-#[sunbird_sdk::plugin(settings: Options, grants: [discord_write, http], description: "Shows user badges from other Discord client mods on profiles", version: "0.5.8", author: "iFlex0x, wolfieeeeeeee", warning: "Fetches badges from Equibadges (badges.equicord.org)")]
+#[sunbird_sdk::plugin(settings: Options, grants: [discord_write, http], description: "Shows user badges from other Discord client mods on profiles and in chat", version: "0.6.0", author: "iFlex0x, wolfieeeeeeee", warning: "Fetches badges from Equibadges (badges.equicord.org)")]
 impl Plugin for GlobalBadges {
    async fn init() -> Result<(), String> {
       read_cache();
+      match decorate(0, Decoration::AuthorName.name(), 0) {
+         Ok(chat) => CHAT.set(Some(chat)),
+         Err(err) => write(Level::Info, &format!("no badges in chat: {}", err.name())),
+      }
       if now() >= STATE.with_borrow(|state| state.refresh_at) {
          refresh_users().await;
+         redraw_chat();
       }
       let profile = intercept_responses(0, &Route {
          method:   Some(Method::Get),
@@ -447,6 +485,42 @@ impl Plugin for GlobalBadges {
       });
       STATE.with_borrow_mut(|state| state.hooks = Some((profile, badges)));
       Ok(())
+   }
+
+   fn render(_tag: u32, id: u64) -> Option<Rendered> {
+      if !Options::load().chat {
+         return None;
+      }
+      let icons = badges_for(&id.to_string())
+         .into_iter()
+         // Discord's image loader takes no SVG.
+         .filter(|badge| {
+            let path = badge.uri.split(['?', '#']).next().unwrap_or_default();
+            !path.to_ascii_lowercase().ends_with(".svg")
+         })
+         .take(CHAT_BADGES)
+         .map(|badge| {
+            Glyph {
+               art:   GlyphArt::Svg(STAR.to_owned()),
+               color: Some(BLURPLE),
+               uri:   Some(badge.uri),
+            }
+         })
+         .collect::<Vec<_>>();
+      (!icons.is_empty()).then(|| {
+         Rendered {
+            pieces: vec![Piece {
+               text: String::new(),
+               color: None,
+               icons,
+            }],
+            tint:   None,
+         }
+      })
+   }
+
+   async fn setting_changed(_key: OptionsKey, _options: Options) {
+      redraw_chat();
    }
 
    async fn discord_rewrite_response(
