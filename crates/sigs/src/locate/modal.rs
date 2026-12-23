@@ -61,9 +61,10 @@ pub struct Modal {
    /// Set when the hooked render is the overlay list itself, which other
    /// windows call too, and only calls with this scope are the main window's.
    pub overlay_scope:       Option<Scope>,
-   /// The call pop-out's way into the hooked list, which passes the main
-   /// window's scope.
-   pub overlay_popout:      Option<usize>,
+   /// Which argument of the hooked list, counting `sret` first, points at the
+   /// `Option` of the pop-out window it draws for. The main window passes
+   /// `None`, a zero first `u32`, and a window's handle never starts with one.
+   pub overlay_window:      Option<usize>,
    pub vec_push_any:        VecPush,
    pub modal_new:           usize,
    pub modal_into_any:      usize,
@@ -167,7 +168,7 @@ pub fn modal(ix: &Index<'_>, div_into_any: usize, div: &DivLayout) -> Found<Moda
       render: overlay,
       args: overlay_args,
       scope: overlay_scope,
-      popout: overlay_popout,
+      window: overlay_window,
    } = overlay_render(ix)?;
    if !OVERLAY_ARGS.contains(&overlay_args) {
       return Err(format!(
@@ -184,7 +185,7 @@ pub fn modal(ix: &Index<'_>, div_into_any: usize, div: &DivLayout) -> Found<Moda
       overlay_render: overlay.start,
       overlay_args,
       overlay_scope,
-      overlay_popout,
+      overlay_window,
       vec_push_any,
       modal_new,
       modal_into_any,
@@ -319,7 +320,7 @@ struct Overlays<'ix> {
    render: Func<'ix>,
    args:   usize,
    scope:  Option<Scope>,
-   popout: Option<usize>,
+   window: Option<usize>,
 }
 
 /// The overlay render that runs every frame, how many arguments it takes, and
@@ -331,7 +332,9 @@ struct Overlays<'ix> {
 /// the arm64 thunk is a 16-byte tail call too short for sunhook's jump, so the
 /// list is hooked and told the main window's calls by the scope the thunk sets.
 /// Where the main window's root calls the list itself (seen from 101652), only
-/// the call pop-out is left on the thunk, so the list is hooked there too.
+/// the call pop-out is left on the thunk, so the list is hooked there too. The
+/// pop-outs pass the main window's scope, and the argument before it tells them
+/// apart.
 fn overlay_render<'ix>(ix: &'ix Index<'ix>) -> Found<Overlays<'ix>> {
    const THUNK: usize = 0x40;
    let draw = overlay_draw(ix)?;
@@ -345,7 +348,7 @@ fn overlay_render<'ix>(ix: &'ix Index<'ix>) -> Found<Overlays<'ix>> {
          render: draw,
          args:   arity(&draw),
          scope:  None,
-         popout: None,
+         window: None,
       });
    }
    let list = lists.one("overlay list render")?;
@@ -364,13 +367,12 @@ fn overlay_render<'ix>(ix: &'ix Index<'ix>) -> Found<Overlays<'ix>> {
             && caller.loads().iter().any(|target| layer.contains(target))
       })
       .is_empty();
-   let hookable = entry_hookable(ix, thunk.start).is_ok();
-   if hookable && !root_calls_list {
+   if !root_calls_list && entry_hookable(ix, thunk.start).is_ok() {
       return Ok(Overlays {
          render: thunk,
          args,
          scope: None,
-         popout: None,
+         window: None,
       });
    }
    let scope = thunk_scope(ix, &thunk).ok_or("the overlay list's thunk sets no scope")?;
@@ -379,7 +381,7 @@ fn overlay_render<'ix>(ix: &'ix Index<'ix>) -> Found<Overlays<'ix>> {
       render: list,
       args:   args + 1,
       scope:  Some(scope),
-      popout: (hookable && root_calls_list).then_some(thunk.start),
+      window: root_calls_list.then(|| scope.arg.checked_sub(1)).flatten(),
    })
 }
 

@@ -1287,12 +1287,12 @@ impl Tools<'_> {
 
 fn modal_line(found: &locate::modal::Modal) -> String {
    format!(
-      "overlay {:#x} ({} args, scope {:x?}, pop-out {:x?}), push {:x?}, new {:#x}, into_any \
+      "overlay {:#x} ({} args, scope {:x?}, window {:x?}), push {:x?}, new {:#x}, into_any \
        {:#x}, child {:#x}, footer {:#x}, div_id {:#x}, {:x?}, {:x?}",
       found.overlay_render,
       found.overlay_args,
       found.overlay_scope,
-      found.overlay_popout,
+      found.overlay_window,
       found.vec_push_any,
       found.modal_new,
       found.modal_into_any,
