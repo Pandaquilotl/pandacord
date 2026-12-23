@@ -97,7 +97,7 @@ fn rename_settings(choices: &mut Map<String, Value>, plugin: &str) {
          .values
          .iter()
          .find(|(old, _)| value == *old)
-         .map_or(value.clone(), |&(_, new)| new.into());
+         .map_or_else(|| value.clone(), |&(_, new)| new.into());
       settings.entry(rename.to).or_insert(value);
    }
 }
@@ -146,7 +146,7 @@ fn default_off(path: &Path) -> Result<bool, Error> {
 ///
 /// The switches are written first and the sources last, so one cut short
 /// starts over at the next launch and ends the same.
-pub(crate) fn take_over(home: &Path, bundled: &BTreeSet<&str>) -> Result<(), Error> {
+pub fn take_over(home: &Path, bundled: &BTreeSet<&str>) -> Result<(), Error> {
    let sources_path = home.join(repos::SOURCES_FILE);
    let mut sources = object(&sources_path)?;
    let moving = sources
@@ -176,7 +176,7 @@ pub(crate) fn take_over(home: &Path, bundled: &BTreeSet<&str>) -> Result<(), Err
    let disabled = names(&choices, "disabled");
    let mut enabled = names(&choices, "enabled");
    for (&name, files) in &files {
-      if files.iter().all(|file| file.ends_with(".js")) {
+      if files.iter().all(|file| Path::new(file).extension().is_some_and(|kind| kind == "js")) {
          rename_settings(&mut choices, name);
       }
       // The wasm copy is the one that ran where both exist.
