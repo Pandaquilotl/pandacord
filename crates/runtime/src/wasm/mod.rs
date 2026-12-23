@@ -523,6 +523,15 @@ impl Host {
       }
    }
 
+   /// Whether `source` is what [`Self::store_bundled`] made, so there is no
+   /// installed file to delete.
+   fn is_bundled(&self, source: &Source) -> bool {
+      match source {
+         Source::File { path, .. } => path.starts_with(self.cache.join("bundled")),
+         Source::Bytes(_) => true,
+      }
+   }
+
    /// Deletes the copies [`Self::store_bundled`] made of plugins this release
    /// no longer carries, so updates don't pile them up.
    fn prune_bundled(&self, carried: &BTreeMap<String, crate::Start>) {
@@ -1041,7 +1050,7 @@ impl Host {
    pub fn plugins(&self) -> Vec<PluginInfo> {
       lock(&self.plugins)
          .values()
-         .map(|plugin| plugin.info())
+         .map(|plugin| plugin.info(!self.is_bundled(&plugin.source)))
          .collect()
    }
 
@@ -1370,7 +1379,7 @@ impl Plugin {
       );
    }
 
-   fn info(&self) -> PluginInfo {
+   fn info(&self, installed: bool) -> PluginInfo {
       let specs = lock(&self.shared.specs).clone();
       // Phones have no keyboard shortcuts to change.
       let shortcuts = if cfg!(any(target_os = "android", target_os = "ios")) {
@@ -1389,7 +1398,7 @@ impl Plugin {
       PluginInfo {
          name: self.shared.name.clone(),
          state,
-         installed: true,
+         installed,
          header: self.header.clone(),
          settings: specs
             .iter()
@@ -1624,10 +1633,37 @@ mod platform_tests {
       assert!(matches!(host.set_enabled(name, true), Err(crate::ToggleError::Unsupported)));
       host.reload(name);
       let plugin = host.plugin(name).unwrap();
-      assert!(!plugin.info().state.is_on());
-      assert!(!plugin.info().state.supported());
+      assert!(!plugin.info(false).state.is_on());
+      assert!(!plugin.info(false).state.supported());
       assert!(plugin.session().is_none());
       assert!(host.toggled().0.iter().any(|enabled| enabled == name));
+      host.unload(name);
+   }
+
+   #[test]
+   fn only_a_plugin_from_a_file_of_its_own_counts_as_installed() {
+      let bytes = foreign_component("b");
+      let dir = std::env::temp_dir().join("pandacord-installed-test");
+      let host = start(&dir).unwrap();
+      let name = "bundled-fixture";
+      let installed = |source: Source| {
+         let checked = host.check(name, &bytes).unwrap();
+         let storage = dir.join("storage.json");
+         host.load_checked(name, source, &bytes, Choices::default(), checked, storage);
+         let plugins = host.plugins();
+         plugins
+            .iter()
+            .find(|plugin| plugin.name == name)
+            .unwrap()
+            .installed
+      };
+
+      assert!(!installed(host.store_bundled(&bytes)));
+      assert!(!installed(Source::Bytes(bytes.clone().into())));
+      assert!(installed(Source::file(
+         dir.join("bundled-fixture.wasm"),
+         &bytes
+      )));
       host.unload(name);
    }
 
