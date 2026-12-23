@@ -113,6 +113,11 @@ struct State {
    hidden:   Vec<(u64, String)>,
    /// What sites other than Discord answer, by the start of the URL.
    web:      Vec<(String, u16, Vec<u8>)>,
+   /// What Discord's API answers, by method and the start of the path.
+   answers:  Vec<(String, String, u16, Vec<u8>)>,
+   /// The profile tabs the plugins added.
+   tabs:     Vec<u64>,
+   themes:   Vec<ThemeInfo>,
    /// The panel drawn above the account's own, when one is.
    panel:    Option<PanelSpec>,
    /// The page the plugins last opened, as last drawn.
@@ -217,6 +222,9 @@ impl Recorder {
             tweaks:   Vec::new(),
             hidden:   Vec::new(),
             web:      Vec::new(),
+            answers:  Vec::new(),
+            tabs:     Vec::new(),
+            themes:   Vec::new(),
             panel:    None,
             page:     None,
             picks:    VecDeque::new(),
@@ -296,6 +304,26 @@ impl Recorder {
 
    pub fn web(&self, url: &str, status: u16, body: Vec<u8>) {
       self.with(|state| state.web.push((url.to_owned(), status, body)));
+   }
+
+   pub fn answer(&self, method: &str, path: &str, status: u16, body: Vec<u8>) {
+      let answer = (method.to_owned(), path.to_owned(), status, body);
+      self.with(|state| state.answers.push(answer));
+   }
+
+   pub fn theme(&self, name: &str) {
+      let theme = ThemeInfo {
+         file:        format!("{name}.css"),
+         name:        name.to_owned(),
+         description: None,
+         author:      None,
+      };
+      self.with(|state| state.themes.push(theme));
+   }
+
+   /// The profile tab the plugins last added.
+   pub fn tab(&self) -> Option<u64> {
+      self.with(|state| state.tabs.last().copied())
    }
 
    pub fn tweaks(&self) -> Vec<Tweak> {
@@ -436,6 +464,23 @@ impl Platform for Recorder {
       if let Some(body) = read {
          return Ok(Response {
             status: 200,
+            headers: Vec::new(),
+            body,
+         });
+      }
+
+      let scripted = self.with(|state| {
+         state
+            .answers
+            .iter()
+            .rev()
+            .find(|(known, start, ..)| known == method && path.starts_with(start))
+            .map(|(.., status, body)| (*status, body.clone()))
+      });
+      if let Some((status, body)) = scripted {
+         self.with(|state| state.requests.push(request));
+         return Ok(Response {
+            status: i32::from(status),
             headers: Vec::new(),
             body,
          });
@@ -809,7 +854,7 @@ impl Platform for Recorder {
       if !self.asked("themes", "themes".to_owned()) {
          return Err(LookError::NotOnThisPlatform);
       }
-      Ok(Vec::new())
+      Ok(self.with(|state| state.themes.clone()))
    }
 
    fn set_look(&self, id: u64, look: &Look) -> Result<(), LookError> {
@@ -902,6 +947,7 @@ impl Platform for Recorder {
          return Err(UiRefusal::NotOnThisPlatform);
       }
       self.keep(format!("tab {}", tab.id));
+      self.with(|state| state.tabs.push(tab.id));
       Ok(())
    }
 
@@ -912,6 +958,7 @@ impl Platform for Recorder {
       ) {
          return Err(UiRefusal::NotOnThisPlatform);
       }
+      self.with(|state| state.page = Some((id, page.clone())));
       Ok(())
    }
 

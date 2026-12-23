@@ -239,12 +239,19 @@ impl Row {
    }
 }
 
-/// Replaces the cache at `database` with `rows`.
-pub fn write(database: &Path, rows: &[Row]) -> rusqlite::Result<()> {
+/// A row a scenario wrote itself: its table, key and value.
+pub type Written = (&'static str, String, Vec<u8>);
+
+/// Replaces the cache at `database` with `rows`, and with `written` over them.
+pub fn write(database: &Path, rows: &[Row], written: &[Written]) -> rusqlite::Result<()> {
    let mut cache = Connection::open(database)?;
    let all = cache.transaction()?;
-   for table in Table::ALL {
-      let name = table.name();
+   let tables = Table::ALL
+      .into_iter()
+      .map(Table::name)
+      .chain(written.iter().map(|(table, ..)| *table))
+      .collect::<BTreeSet<&str>>();
+   for name in tables {
       all.execute_batch(&format!(
          "DROP TABLE IF EXISTS {name}; CREATE TABLE {name} (k TEXT PRIMARY KEY NOT NULL, v BLOB \
           NOT NULL) WITHOUT ROWID;"
@@ -253,6 +260,12 @@ pub fn write(database: &Path, rows: &[Row]) -> rusqlite::Result<()> {
    for Row(table, key, value) in rows {
       all.execute(
          &format!("INSERT INTO {} (k, v) VALUES (?1, ?2)", table.name()),
+         (key, value),
+      )?;
+   }
+   for (table, key, value) in written {
+      all.execute(
+         &format!("INSERT OR REPLACE INTO {table} (k, v) VALUES (?1, ?2)"),
          (key, value),
       )?;
    }

@@ -92,6 +92,8 @@ pub struct Discord {
    last_said: u64,
    /// The users the account blocks.
    blocked:   Vec<u64>,
+   /// Cache rows a scenario wrote itself.
+   written:   Vec<cache::Written>,
 }
 
 struct Said {
@@ -442,13 +444,18 @@ impl Discord {
       .concat()
    }
 
+   pub fn cache(&mut self, table: &'static str, ids: &[u64], row: Vec<u8>) {
+      let key = ids.iter().map(|&id| cache::key(id)).collect::<Vec<_>>();
+      self.written.push((table, key.join(":"), row));
+   }
+
    /// Writes what the account sees into the cache at `database`, for the
    /// plugins' SQL to read.
    pub fn save(&self, database: &Path) -> Result<(), StoreError> {
       let rows = self
          .rows()
          .map_err(|err| StoreError::Backend(Box::new(err)))?;
-      cache::write(database, &rows).map_err(|err| StoreError::Backend(Box::new(err)))
+      cache::write(database, &rows, &self.written).map_err(|err| StoreError::Backend(Box::new(err)))
    }
 
    /// A channel of `server`, or a DM without one.
