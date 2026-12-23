@@ -27,10 +27,11 @@
 //! channels. `--install-discord` offers the same and replaces the Discord
 //! there, keeping its data, then exits without starting it.
 //!
-//! `--manage` opens the installer window: what is installed, and links to
-//! start Discord, install or replace Phoenix, load Pandacord inside Discord,
-//! repair shortcuts, switch to the standard Discord, open the plugins folder and
-//! uninstall.
+//! `--manage` opens the installer window, as Pandacord's entry in Windows'
+//! installed apps does (`apps.rs`): what is installed, and links to start
+//! Discord with or without plugins, install or replace Phoenix, load Pandacord
+//! inside Discord, repair shortcuts, switch to the standard Discord, open the
+//! plugins folder and uninstall.
 //!
 //! `--edit-discord <pid>`, which a running Pandacord starts when Discord's
 //! updater brings a build, waits for that process to close and has the newest
@@ -43,6 +44,7 @@
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+#[cfg(windows)] mod apps;
 #[cfg(windows)] mod channel;
 #[cfg(windows)] mod discord;
 #[cfg(windows)] mod distro;
@@ -538,9 +540,8 @@ mod windows {
    }
 
    /// `--manage`: the installer window, shown again after each action until
-   /// the user starts Discord, leaves, or uninstalls. True when they asked to
-   /// start Discord.
-   fn manage(local: &Path, home: &Path) -> misstep::Result<bool> {
+   /// the user starts Discord, leaves, or uninstalls.
+   fn manage(local: &Path, home: &Path) -> misstep::Result<Next> {
       use crate::manage::{
          Action,
          State,
@@ -586,14 +587,15 @@ mod windows {
          };
          let action = match crate::window::show(&page) {
             Choice::Picked(index) => actions[index].0,
-            Choice::Closed => return Ok(false),
+            Choice::Closed => return Ok(Next::Exit),
             Choice::NoWindow => {
                alert(&state.status());
-               return Ok(false);
+               return Ok(Next::Exit);
             },
          };
          match action {
-            Action::Start => return Ok(true),
+            Action::Start => return Ok(Next::Start { no_runtime: false }),
+            Action::StartWithoutPlugins => return Ok(Next::Start { no_runtime: true }),
             Action::InstallDiscord => {
                if let Err(err) = reinstall_discord(local, home) {
                   alert(&describe(&err));
@@ -607,7 +609,7 @@ mod windows {
             Action::Repair => repair(home, &app),
             Action::SwitchToStock => {
                switch_to_stock(local)?;
-               return Ok(false);
+               return Ok(Next::Exit);
             },
             Action::OpenData => {
                let data = crate::discord::data_dir(local, &app).join("pandacord");
@@ -624,7 +626,7 @@ mod windows {
                   "Uninstall",
                ) {
                   uninstall_from_outside(local, home)?;
-                  return Ok(false);
+                  return Ok(Next::Exit);
                }
             },
          }
@@ -828,13 +830,19 @@ mod windows {
       Ok(())
    }
 
-   /// `--edit-discord`, `--manage` and `--switch`, which come after `--discord`. False when the
-   /// launcher is done, true when it goes on to start Discord Phoenix.
+   /// What the launcher does after `modes`.
+   enum Next {
+      Exit,
+      /// Start Discord Phoenix, past the access gate only with `no_runtime`.
+      Start { no_runtime: bool },
+   }
+
+   /// `--edit-discord`, `--manage` and `--switch`, which come after `--discord`.
    fn modes(
       local: &Path,
       home: &Path,
       args: &mut std::iter::Peekable<impl Iterator<Item = OsString>>,
-   ) -> misstep::Result<bool> {
+   ) -> misstep::Result<Next> {
       if args.next_if(|arg| arg == "--edit-discord").is_some() {
          let pid = args
             .next()
@@ -843,15 +851,18 @@ mod windows {
          // Nobody is there to read an error, and the launcher's next start tries
          // again.
          let _ = edit_after(local, home, pid);
-         return Ok(false);
+         return Ok(Next::Exit);
       }
-      if args.next_if(|arg| arg == "--manage").is_some() && !manage(local, home)? {
-         return Ok(false);
+      if args.next_if(|arg| arg == "--manage").is_some() {
+         return manage(local, home);
       }
       match switch_arg(args)? {
-         Some(Switch::Stock) => switch_to_stock(local).map(|()| false),
-         Some(Switch::Phoenix) => Ok(close_stock(local)),
-         None => Ok(true),
+         Some(Switch::Stock) => {
+            switch_to_stock(local)?;
+            Ok(Next::Exit)
+         },
+         Some(Switch::Phoenix) if !close_stock(local) => Ok(Next::Exit),
+         Some(Switch::Phoenix) | None => Ok(Next::Start { no_runtime: false }),
       }
    }
 
@@ -1156,9 +1167,9 @@ mod windows {
          wait_for_exit(pid, Some(Duration::from_secs(15)));
       }
       let asked_app = discord_arg(&mut args)?;
-      if !modes(&local, &home, &mut args)? {
+      let Next::Start { mut no_runtime } = modes(&local, &home, &mut args)? else {
          return Ok(());
-      }
+      };
       if args.peek().is_some_and(|arg| arg == "--uninstall") {
          return uninstall(&local, &home, asked_app.as_deref());
       }
@@ -1174,7 +1185,6 @@ mod windows {
          return Ok(());
       };
       migrate_data(&local, &app);
-      let mut no_runtime = false;
       while args
          .next_if(|arg| arg == "--no-runtime" || arg == "--gate-only")
          .is_some()
@@ -1574,6 +1584,10 @@ mod windows {
       if saved_app(home).as_deref() == Some(app) {
          let _ = crate::shortcuts::route(app, &launcher);
       }
+      // The old shortcuts stay while nothing else opens the installer window.
+      if crate::apps::list(home, &launcher).is_ok() {
+         let _ = crate::shortcuts::remove_extras();
+      }
       let dll = home.join("phoenix.dll");
       let auto = auto_update(local, app);
       let installed = fs::read_to_string(home.join("version.txt")).unwrap_or_default();
@@ -1847,6 +1861,7 @@ mod windows {
          }
       }
       let _ = crate::shortcuts::sync(&app, &home.join("pandacord.exe"), true);
+      crate::apps::unlist();
       // SAFETY: both strings are NUL-terminated and outlive the call. A
       // value that isn't there is not an error worth reporting.
       unsafe {

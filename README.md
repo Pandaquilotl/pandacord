@@ -5,8 +5,8 @@ A launcher, plugin runtime and theme browser for Discord Phoenix, the native des
 - Its own plugins built in, all off until you turn them on, and more in JavaScript or WebAssembly from any repository
   you add.
 - Themes, with a browser on the Themes tab that checks each download's SHA-256.
-- `Pandacord.exe --manage` opens the installer window. `--switch phoenix|stock` switches between Discord Phoenix and
-  standard Discord without removing either.
+- Modify or Uninstall on Pandacord in Windows' installed apps opens the installer window, as `Pandacord.exe --manage`
+  does. `--switch phoenix|stock` switches between Discord Phoenix and standard Discord without removing either.
 - The installer window can also load Pandacord inside Discord, off until you turn it on. It changes one byte of your
   `Discord.exe` and puts a `version.dll` beside it, so Pandacord loads whichever way Discord is opened. It only does so
   on Discord Stable versions Pandacord supports, and turning it off or uninstalling undoes both.
