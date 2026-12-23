@@ -281,6 +281,20 @@ unsafe extern "C" fn wrap_detour(slot: usize, stack: *mut u8, rc: usize, ret: us
          stack.cast::<RawDiv>().write_unaligned(div);
       }
    }
+   #[cfg(all(windows, x86_desktop))]
+   if ANCHOR.get() == Some(&Anchor::Host) && !stack.is_null() {
+      let extra = crate::folder_sidebar::extra();
+      if extra > 0.0 {
+         // The host starts beside the server list, so the open folders' column
+         // would push it over and its right end under the chat.
+         // SAFETY: as below, `stack` is the render's finished stack `Div`.
+         unsafe {
+            let mut div = stack.cast::<RawDiv>().read_unaligned();
+            style_div(&mut div, |s| s.length(s.at.margin[3], crate::gpui::zoomed(-extra)));
+            stack.cast::<RawDiv>().write_unaligned(div);
+         }
+      }
+   }
    let cards = if ours { CARDS.take() } else { Vec::new() };
    if !cards.is_empty() && !stack.is_null() {
       // SAFETY: `stack` is the render's finished stack `Div`, which the locator
