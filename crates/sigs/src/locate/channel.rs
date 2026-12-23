@@ -224,9 +224,8 @@ pub fn rail_widths(ix: &Index<'_>) -> Found<RailWidths> {
    for read in [column, published] {
       wide.extend(ix.func(read)?.callers().iter().map(|func| func.start));
    }
-   // From 2.0.101321 the user panel sits in a host that starts beside the list,
-   // so it moves over with a second column already. Widened as well, it ran
-   // past the channel column and lost its right end, the settings button.
+   // From 2.0.101321 the user panel sits in a host that takes its width from the
+   // published one, so it grows with a second column already.
    let panel = crate::locate::user_panel::user_panels(ix)
       .ok()
       .filter(|panel| matches!(panel.anchor, crate::locate::user_panel::Anchor::Host))
