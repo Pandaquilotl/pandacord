@@ -31,7 +31,7 @@ jobs:
         shell: bash
       - run: cargo test --locked --workspace --exclude phoenix-runtime-mobile --lib --bins --no-fail-fast
   # Every locator on the Discord builds in use, so a change that fixes one build
-  # can't break another. The daily check workflow looks at builds newer than
+  # can't break another. The check workflow looks at builds newer than
   # these.
   locators:
     runs-on: ubuntu-latest
