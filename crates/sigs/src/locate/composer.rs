@@ -37,7 +37,15 @@ pub fn composer_buttons(ix: &Index<'_>) -> Found<usize> {
 /// 101321, with the bar's signature. `None` while `bar` names the emoji
 /// button's wrapper itself.
 pub fn composer_emoji(ix: &Index<'_>, bar: usize) -> Found<Option<usize>> {
-   let wrappers = ix.literal(b"emoji-tooltip");
+   // The forward dialog's and message editor's ids end in this one, and from
+   // 2.0.102155 the dialog loads the same tooltip key, so only a load of the
+   // id's own start counts.
+   let wrappers = ix.funcs(
+      ix.text(b"emoji-tooltip")
+         .into_iter()
+         .flat_map(|at| ix.loads_of(at..at + 1))
+         .map(|(site, _)| site),
+   );
    if wrappers.iter().any(|func| func.start == bar) {
       return Ok(None);
    }
@@ -202,4 +210,63 @@ fn none_store(ix: &Index<'_>, steps: &[Step], regs: &[Regs], after: usize) -> Fo
       })
       .map(|index| steps[index].at)
       .ok_or_else(|| format!("gift button jumps to {after:#x}, after no None store"))
+}
+
+#[cfg(test)]
+mod tests {
+   use std::borrow::Cow;
+
+   use phoenix_hook::image::{
+      Format,
+      FunctionStarts,
+      Segment,
+   };
+
+   use super::composer_emoji;
+   use crate::index::{
+      Index,
+      Isa,
+      test_image::{
+         BASE,
+         image,
+      },
+   };
+
+   #[test]
+   fn the_forward_dialogs_emoji_button_is_not_the_chat_bars() {
+      const RET: u32 = 0xD65F_03C0;
+      const KEY: usize = 0x2000;
+      const DIALOG_ID: usize = KEY + 30;
+      const BAR_ID: usize = DIALOG_ID + 21;
+      const BUTTON: usize = BASE + 12;
+      let text = b"CHAT_INPUT_BUTTON_INSERT_EMOJIforward-emoji-tooltipemoji-tooltip";
+      // adr x0, to
+      let adr = |at: usize, to: usize| {
+         let delta = u32::try_from(to - at).unwrap();
+         0x1000_0000 | (delta & 3) << 29 | (delta >> 2) << 5
+      };
+      let mut code = [
+         adr(BASE, DIALOG_ID),
+         adr(BASE + 4, KEY),
+         RET,
+         adr(BUTTON, BAR_ID),
+         adr(BUTTON + 4, KEY),
+         RET,
+      ]
+      .into_iter()
+      .flat_map(u32::to_le_bytes)
+      .collect::<Vec<_>>();
+      let starts = BASE + code.len();
+      code.extend([1, 12]);
+      let mut image = image(Format::MachO, code);
+      image.function_starts = Some(FunctionStarts::new(starts, 2, BASE - 1));
+      image.segments.push(Segment {
+         addr:       KEY,
+         bytes:      Cow::Borrowed(text),
+         executable: false,
+         writable:   false,
+      });
+      let ix = Index::new(&image, Isa::Aarch64);
+      assert_eq!(composer_emoji(&ix, 0), Ok(Some(BUTTON)));
+   }
 }

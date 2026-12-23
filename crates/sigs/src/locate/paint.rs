@@ -95,24 +95,14 @@ const ATLAS: &[u8] = b"the atlas built no tile";
 
 /// Locates [`Paints`].
 ///
-/// `paint_image` is the function in `window.rs` that names [`ATLAS`], or on
-/// macOS 2.0.102128, which finds the tile in a function of its own, that one's
-/// one caller. `paint_quad` is the caller of a scene insert that reads a whole
-/// quad ([`quad_shape`]) through its one pointer argument. [`sprites`] tells
-/// the other two. What a hook replaces is decoded in each: the color or corners
-/// where the function reads 16 bytes ([`subject`]), and the quad.
+/// [`paint_image`] finds the first. `paint_quad` is the caller of a scene
+/// insert that reads a whole quad ([`quad_shape`]) through its one pointer
+/// argument. [`sprites`] tells the other two. What a hook replaces is decoded
+/// in each: the color or corners where the function reads 16 bytes
+/// ([`subject`]), and the quad.
 pub fn paints(ix: &Index<'_>) -> Found<Paints> {
    let window = ix.source("src/window.rs");
-   let mut image = ix.literal(ATLAS).and(&window).one("paint_image")?;
-   let mut insert = insert_of(ix, &image);
-   if insert.is_none()
-      && let Ok(caller) = image.callers().and(&window).one("paint_image")
-   {
-      insert = insert_of(ix, &caller);
-      if insert.is_some() {
-         image = caller;
-      }
-   }
+   let (image, insert) = paint_image(ix.literal(ATLAS), &window, |image| insert_of(ix, image))?;
    let (painters, glyph, svg) = match insert {
       Some(insert) => {
          let painters = insert.callers();
@@ -155,6 +145,31 @@ pub fn paints(ix: &Index<'_>) -> Found<Paints> {
       subject,
       shape,
    })
+}
+
+/// `paint_image`, and the scene insert it calls where `insert` finds one.
+///
+/// It is the function in `window.rs` that names [`ATLAS`]. macOS 2.0.102128
+/// finds the tile in a function of its own, which names [`ATLAS`] but no place
+/// in `window.rs` itself, so there it is that one's caller. The tile's function
+/// calls no insert, which tells the two apart.
+fn paint_image<'ix>(
+   atlas: Funcs<'ix>,
+   window: &Funcs<'ix>,
+   insert: impl Fn(&Func<'ix>) -> Option<Func<'ix>>,
+) -> Found<(Func<'ix>, Option<Func<'ix>>)> {
+   let callers = atlas.callers().and(window);
+   let named = atlas.and(window);
+   for funcs in [&named, &callers] {
+      let inserting = funcs
+         .iter()
+         .filter_map(|func| Some((*func, insert(func)?)))
+         .collect::<Vec<_>>();
+      if !inserting.is_empty() {
+         return crate::one("paint_image", &inserting).map(|(image, insert)| (image, Some(insert)));
+      }
+   }
+   named.one("paint_image").map(|image| (image, None))
 }
 
 /// The scene's one insert from 2.0.101989, which takes an enum of every kind
@@ -991,11 +1006,49 @@ const fn writes_float(word: u32) -> bool {
 
 #[cfg(test)]
 mod tests {
-   use super::subject;
+   use super::{
+      paint_image,
+      subject,
+   };
    use crate::index::test_image::{
       BASE,
       arm64,
+      arm64_functions,
    };
+
+   #[test]
+   fn the_image_painter_may_leave_its_tile_to_a_function_outside_the_window() {
+      const NOP: u32 = 0xD503_201F;
+      const RET: u32 = 0xD65F_03C0;
+      let (image, tile, insert) = (BASE, BASE + 12, BASE + 64);
+      // Longer than an outlined stub, which a call would be followed through.
+      let body = [
+         NOP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, RET,
+      ];
+      let code: [&[u32]; 3] = [
+         &[0x9400_0003, 0x9400_000F, RET], // bl tile; bl insert; ret
+         &body,
+         &body,
+      ];
+      arm64_functions(&code, |ix| {
+         let window = ix.funcs([image]);
+         let inserts = |func: &crate::index::Func<'_>| {
+            func
+               .calls()
+               .contains(&insert)
+               .then(|| ix.func(insert).unwrap())
+         };
+         let found = |atlas: usize| {
+            let (image, insert) = paint_image(ix.funcs([atlas]), &window, inserts)?;
+            Ok::<_, String>((image.start, insert.map(|insert| insert.start)))
+         };
+         assert_eq!(found(tile), Ok((image, Some(insert))));
+         assert_eq!(found(image), Ok((image, Some(insert))));
+         // Before 2.0.101989 there is no one insert, and only the name counts.
+         let (named, none) = paint_image(ix.funcs([image]), &window, |_| None).unwrap();
+         assert_eq!((named.start, none.is_none()), (image, true));
+      });
+   }
 
    #[test]
    fn the_subject_is_the_one_color_or_corners() {
