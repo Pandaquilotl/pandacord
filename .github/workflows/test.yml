@@ -118,6 +118,11 @@ jobs:
         run: |
           names=$(sed -n 's/^mod \(.*\);/\1/p' crates/plugin-harness/tests/plugins/main.rs | tr _ -)
           target/release/plugin-pack --dev $(printf "plugins/%s " $names) --out "$RUNNER_TEMP/plugins/"
+      # Starts each one, stops it and starts it again, as Discord for Windows.
+      - name: Start every plugin Pandacord carries
+        run: |
+          python3 scripts/carry-plugins.py --packer target/release/plugin-pack --out "$RUNNER_TEMP/carried"
+          cargo run --locked --release -p plugin-harness -- target/release/libstand_in.so "$RUNNER_TEMP/events/windows.events" "$RUNNER_TEMP/carried" windows
       - run: cargo test --locked -p plugin-harness --test plugins --no-fail-fast
         env:
           PANDACORD_STAND_IN: ${{ github.workspace }}/target/release/libstand_in.so
