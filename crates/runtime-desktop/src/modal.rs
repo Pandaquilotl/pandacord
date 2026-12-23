@@ -8,6 +8,7 @@
 //! overlays.
 
 use std::{
+   cell::Cell,
    collections::{
       BTreeSet,
       HashMap,
@@ -496,6 +497,15 @@ static OVERLAY_ARGS: AtomicUsize = AtomicUsize::new(5);
 
 /// The main window's scope when the hooked render serves other windows too.
 static OVERLAY_SCOPE: OnceLock<phoenix_sigs::locate::modal::Scope> = OnceLock::new();
+
+/// The call pop-out's overlay render, which goes on to the hooked list with the
+/// main window's scope.
+static ORIG_POPOUT_RENDER: OnceLock<OverlayRenderFn> = OnceLock::new();
+
+thread_local! {
+   /// Set while the call pop-out renders its overlays.
+   static IN_POPOUT: Cell<bool> = const { Cell::new(false) };
+}
 
 type ModalNewFn = unsafe extern "C" fn(*mut RawModal, *const SharedString) -> *mut RawModal;
 type ModalIntoAnyFn = unsafe extern "C" fn(*mut RawAnyElement, *mut RawModal) -> *mut RawAnyElement;
@@ -2391,6 +2401,21 @@ pub fn install(image: &Image<'static>, ix: &LazyIndex<'_>) {
       return;
    };
    let _ = ORIG_OVERLAY_RENDER.set(orig);
+   if let Some(popout) = found.overlay_popout {
+      // SAFETY: as above, for the thunk that calls the hooked list with one
+      // argument more. `popout_render_detour` forwards every argument it takes.
+      let hooked = unsafe {
+         crate::hook_sret::<OverlayRenderFn>(
+            image,
+            popout,
+            popout_render_detour as *const () as usize,
+            "desktop modal: call pop-out hook failed, it draws modals too",
+         )
+      };
+      if let Some(orig) = hooked {
+         let _ = ORIG_POPOUT_RENDER.set(orig);
+      }
+   }
    install_settings_layer(image, ix);
    install_transitions(ix);
    crate::notices::enable(ANIMATION_FRAME.get().is_some());
@@ -2782,6 +2807,32 @@ fn read_field(app: *mut c_void, which: FieldSlot) -> Option<String> {
 // Workspace::render_overlays Detour & Native Modal Builder
 // ---------------------------------------------------------------------------
 
+/// Marks the call pop-out's overlays, so [`overlay_render_detour`] leaves them
+/// to Discord.
+unsafe extern "C" fn popout_render_detour(
+   sret: *mut RawVecAny,
+   a1: usize,
+   a2: usize,
+   a3: usize,
+   a4: usize,
+   a5: usize,
+   a6: usize,
+   a7: usize,
+   a8: usize,
+   a9: usize,
+   a10: usize,
+   a11: usize,
+) -> *mut RawVecAny {
+   let Some(orig) = ORIG_POPOUT_RENDER.get().copied() else {
+      return sret;
+   };
+   let outer = IN_POPOUT.replace(true);
+   // SAFETY: Discord's own render with its own arguments.
+   let out = unsafe { orig(sret, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11) };
+   IN_POPOUT.set(outer);
+   out
+}
+
 unsafe extern "C" fn overlay_render_detour(
    sret: *mut RawVecAny,
    a1: usize,
@@ -2798,7 +2849,8 @@ unsafe extern "C" fn overlay_render_detour(
 ) -> *mut RawVecAny {
    let all = [sret as usize, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11];
    if let Some(scope) = OVERLAY_SCOPE.get()
-      && all.get(scope.arg).is_some_and(|arg| arg.to_le_bytes()[0] != scope.value)
+      && (IN_POPOUT.get()
+         || all.get(scope.arg).is_some_and(|arg| arg.to_le_bytes()[0] != scope.value))
       && let Some(orig) = ORIG_OVERLAY_RENDER.get().copied()
    {
       // SAFETY: another window's overlays, forwarded to Discord unchanged.

@@ -61,6 +61,9 @@ pub struct Modal {
    /// Set when the hooked render is the overlay list itself, which other
    /// windows call too, and only calls with this scope are the main window's.
    pub overlay_scope:       Option<Scope>,
+   /// The call pop-out's way into the hooked list, which passes the main
+   /// window's scope.
+   pub overlay_popout:      Option<usize>,
    pub vec_push_any:        VecPush,
    pub modal_new:           usize,
    pub modal_into_any:      usize,
@@ -86,7 +89,7 @@ pub struct ModalLayout {
    pub scale:    usize,
 }
 
-/// The scope argument the main window's overlay thunk passes the overlay list.
+/// The scope argument the main window passes the overlay list.
 #[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct Scope {
    /// Position among the render's arguments, counting `sret` first.
@@ -160,7 +163,12 @@ pub fn modal(ix: &Index<'_>, div_into_any: usize, div: &DivLayout) -> Found<Moda
       .filter_map(|setter| ix.func(setter).ok())
       .filter(|func| func.size() <= 0x180 && copies(ix.isa, &func.flat_steps(), size))
       .collect::<Vec<_>>();
-   let (overlay, overlay_args, overlay_scope) = overlay_render(ix)?;
+   let Overlays {
+      render: overlay,
+      args: overlay_args,
+      scope: overlay_scope,
+      popout: overlay_popout,
+   } = overlay_render(ix)?;
    if !OVERLAY_ARGS.contains(&overlay_args) {
       return Err(format!(
          "Workspace::render_overlays takes {overlay_args} arguments"
@@ -176,6 +184,7 @@ pub fn modal(ix: &Index<'_>, div_into_any: usize, div: &DivLayout) -> Found<Moda
       overlay_render: overlay.start,
       overlay_args,
       overlay_scope,
+      overlay_popout,
       vec_push_any,
       modal_new,
       modal_into_any,
@@ -302,6 +311,17 @@ fn interactivity_dismiss(ix: &Index<'_>, div: &DivLayout) -> Found<Option<Dismis
 /// detour forwards.
 const OVERLAY_ARGS: std::ops::RangeInclusive<usize> = 4..=12;
 
+/// The view the main window draws its overlays in, whose name its root loads.
+const OVERLAY_LAYER: &[u8] = b"discord_desktop_workspace::nav::overlay_draw::OverlayLayer";
+
+/// What [`overlay_render`] finds.
+struct Overlays<'ix> {
+   render: Func<'ix>,
+   args:   usize,
+   scope:  Option<Scope>,
+   popout: Option<usize>,
+}
+
 /// The overlay render that runs every frame, how many arguments it takes, and
 /// the scope that picks out the main window's calls when that render is shared.
 /// Before 2383 that is [`overlay_draw`], which drew every overlay. From 2383 a
@@ -310,7 +330,9 @@ const OVERLAY_ARGS: std::ops::RangeInclusive<usize> = 4..=12;
 /// sets the scope argument, so the thunk takes one argument fewer. From 101321
 /// the arm64 thunk is a 16-byte tail call too short for sunhook's jump, so the
 /// list is hooked and told the main window's calls by the scope the thunk sets.
-fn overlay_render<'ix>(ix: &'ix Index<'ix>) -> Found<(Func<'ix>, usize, Option<Scope>)> {
+/// Where the main window's root calls the list itself (seen from 101652), only
+/// the call pop-out is left on the thunk, so the list is hooked there too.
+fn overlay_render<'ix>(ix: &'ix Index<'ix>) -> Found<Overlays<'ix>> {
    const THUNK: usize = 0x40;
    let draw = overlay_draw(ix)?;
    let arity = |func: &Func<'_>| stack_arity(ix, func).unwrap_or(5);
@@ -319,7 +341,12 @@ fn overlay_render<'ix>(ix: &'ix Index<'ix>) -> Found<(Func<'ix>, usize, Option<S
       .callers()
       .filter(|caller| caller.loads().iter().any(|target| dialogs.contains(target)));
    if lists.is_empty() {
-      return Ok((draw, arity(&draw), None));
+      return Ok(Overlays {
+         render: draw,
+         args:   arity(&draw),
+         scope:  None,
+         popout: None,
+      });
    }
    let list = lists.one("overlay list render")?;
    let thunk = list
@@ -329,12 +356,31 @@ fn overlay_render<'ix>(ix: &'ix Index<'ix>) -> Found<(Func<'ix>, usize, Option<S
    let args = stack_arity(ix, &list)
       .map_or_else(|| shifted_args(ix, &thunk), |arity| arity.checked_sub(1))
       .ok_or("overlay list render's arguments did not decode")?;
-   if entry_hookable(ix, thunk.start).is_ok() {
-      return Ok((thunk, args, None));
+   let layer = ix.text(OVERLAY_LAYER);
+   let root_calls_list = !list
+      .callers()
+      .filter(|caller| {
+         caller.start != thunk.start
+            && caller.loads().iter().any(|target| layer.contains(target))
+      })
+      .is_empty();
+   let hookable = entry_hookable(ix, thunk.start).is_ok();
+   if hookable && !root_calls_list {
+      return Ok(Overlays {
+         render: thunk,
+         args,
+         scope: None,
+         popout: None,
+      });
    }
-   let scope = thunk_scope(ix, &thunk).ok_or("the main window overlay thunk sets no scope")?;
+   let scope = thunk_scope(ix, &thunk).ok_or("the overlay list's thunk sets no scope")?;
    entry_hookable(ix, list.start)?;
-   Ok((list, args + 1, Some(scope)))
+   Ok(Overlays {
+      render: list,
+      args:   args + 1,
+      scope:  Some(scope),
+      popout: (hookable && root_calls_list).then_some(thunk.start),
+   })
 }
 
 /// The constant a thunk passes in an argument register before it tails into
