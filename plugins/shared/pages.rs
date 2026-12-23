@@ -100,7 +100,8 @@ pub fn section(title: impl Into<String>, text: impl Into<String>) -> Block {
    }
 }
 
-/// A text box that hands `submit` its text on Enter and empties.
+/// A text box with a button under it that hands `submit` its text and empties
+/// it.
 pub fn input<F: Future<Output = ()> + 'static>(
    placeholder: impl Into<String>,
    submit: impl Fn(String) -> F + 'static,
@@ -111,12 +112,21 @@ pub fn input<F: Future<Output = ()> + 'static>(
    }
 }
 
+/// A text box as the page shows it.
+struct Field {
+   tag:    u32,
+   node:   Node,
+   /// The tag of the button that hands its text over.
+   button: u32,
+   typed:  String,
+}
+
 #[derive(Default)]
 struct Page {
    tab:      Option<ProfileTab>,
    shown:    Option<Mounted>,
    handlers: Vec<Handler>,
-   inputs:   Vec<(u32, Node)>,
+   inputs:   Vec<Field>,
 }
 
 thread_local! {
@@ -164,7 +174,7 @@ fn picture(url: &str, size: u32) -> Option<Node> {
 #[derive(Default)]
 struct Build {
    handlers: Vec<Handler>,
-   inputs:   Vec<(u32, Node)>,
+   inputs:   Vec<Field>,
 }
 
 impl Build {
@@ -241,6 +251,7 @@ impl Build {
                placeholder,
                submit,
             } => {
+               let button = self.tag(submit.clone());
                let tag = self.tag(submit);
                let node = Node::create(
                   tag,
@@ -252,7 +263,25 @@ impl Build {
                   }),
                )?;
                root.insert(&node, None);
-               self.inputs.push((tag, node));
+               root.insert(
+                  &Node::create(
+                     button,
+                     &Component::Button(Button {
+                        label:    "Save".to_owned(),
+                        icon:     None,
+                        style:    ButtonStyle::Primary,
+                        active:   false,
+                        disabled: false,
+                     }),
+                  )?,
+                  None,
+               );
+               self.inputs.push(Field {
+                  tag,
+                  node,
+                  button,
+                  typed: String::new(),
+               });
             },
             Block::Buttons(acts) => root.insert(&self.buttons(acts)?, None),
          }
@@ -280,19 +309,32 @@ pub fn show(user: u64, blocks: Vec<Block>) {
 
 /// Runs the handler of a press or a submitted text on the page.
 pub async fn event(tag: u32, event: &Event) {
-   let typed = match event {
-      Event::Press => String::new(),
-      Event::Submit(text) => text.clone(),
-      _ => return,
-   };
-   let handler = PAGE.with_borrow(|page| {
-      let handler = page.handlers.get(tag.checked_sub(FIRST)? as usize)?.clone();
-      if let Some((_, node)) = page.inputs.iter().find(|(input, _)| *input == tag) {
-         node.set_input("");
-      }
-      Some(handler)
+   let ready = PAGE.with_borrow_mut(|page| {
+      let field = page
+         .inputs
+         .iter_mut()
+         .find(|field| [field.tag, field.button].contains(&tag));
+      let typed = match (event, field) {
+         (Event::Input(text), Some(field)) => {
+            text.clone_into(&mut field.typed);
+            return None;
+         },
+         (Event::Submit(text), Some(field)) => {
+            field.typed.clear();
+            field.node.set_input("");
+            text.clone()
+         },
+         (Event::Press, Some(field)) => {
+            field.node.set_input("");
+            std::mem::take(&mut field.typed)
+         },
+         (Event::Press, None) => String::new(),
+         _ => return None,
+      };
+      let handler = page.handlers.get(tag.checked_sub(FIRST)? as usize)?;
+      Some((handler.clone(), typed))
    });
-   if let Some(handler) = handler {
+   if let Some((handler, typed)) = ready {
       handler(typed).await;
    }
 }
