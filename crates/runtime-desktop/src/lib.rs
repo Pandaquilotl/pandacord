@@ -1096,6 +1096,7 @@ impl Platform for Desktop {
          Tweak::SaveAvatars => Hold::AvatarViewer,
          Tweak::FavoriteMedia => Hold::FavoriteMedia,
          Tweak::CollapseChannels => Hold::CollapsedChannels,
+         Tweak::FolderSidebar => Hold::FolderSidebar,
          Tweak::ExpandProfileRoles => Hold::ExpandRoles,
          Tweak::StayAfterForward => Hold::StayAfterForward,
          Tweak::OpenUnloadedUsers => Hold::OpenUnloadedUsers,
@@ -1208,6 +1209,22 @@ impl Platform for Desktop {
       Ok(())
    }
 
+   fn server_folders(&self, on: bool) -> Result<(), UiRefusal> {
+      if on && !server_folders::ready() {
+         return Err(UiRefusal::NotFoundInThisBuild);
+      }
+      server_folders::watch(server_folders::Listener::Wasm, on);
+      Ok(())
+   }
+
+   fn set_server_folder(&self, folder: u64, open: bool) -> Result<(), UiRefusal> {
+      if !server_folders::ready() {
+         return Err(UiRefusal::NotFoundInThisBuild);
+      }
+      server_folders::set(folder, open);
+      Ok(())
+   }
+
    fn voice_joins(&self, on: bool) -> Result<(), UiRefusal> {
       #[cfg(any(x86_desktop, arm64_desktop))]
       {
@@ -1281,6 +1298,14 @@ impl Platform for Desktop {
             Ok(())
          },
       }
+   }
+
+   fn current_theme(&self) -> Option<String> {
+      looks::active_file()
+   }
+
+   fn clear_theme(&self) {
+      looks::clear_theme();
    }
 
    fn drop_look(&self, id: u64) {
@@ -1475,6 +1500,7 @@ impl Platform for Desktop {
       body: Option<&str>,
       sticky: bool,
       picture: Option<phoenix_runtime::BannerPicture<'_>>,
+      link: Option<&str>,
    ) {
       let shown = notices::show(notices::Notice {
          source:    plugin.to_owned(),
@@ -1489,7 +1515,19 @@ impl Platform for Desktop {
                round: picture.round,
             }
          }),
-         actions:   Vec::new(),
+         actions:   link
+            .map(str::to_owned)
+            .map(|link| {
+               notices::NoticeAction::new("Open", true, move || {
+                  if let Some(platform) = phoenix_runtime::platform()
+                     && let Err(refused) = platform.open_url(&link)
+                  {
+                     log::warn!("banner link: {refused:?}");
+                  }
+               })
+            })
+            .into_iter()
+            .collect(),
       });
       if shown.is_none() {
          phoenix_ui_desktop::notify(title, body);

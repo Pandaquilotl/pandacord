@@ -866,7 +866,9 @@ impl entities::HostMessage for Guest {
          message.edit(|object| {
             let mentions = object
                .entry("allowed_mentions")
-               .or_insert_with(|| Json::Object(Map::new()));
+               // What a missing list stands for. An empty one would silence every
+               // mention in the text too.
+               .or_insert_with(|| serde_json::json!({ "parse": ["users", "roles", "everyone"] }));
             if !mentions.is_object() {
                *mentions = Json::Object(Map::new());
             }

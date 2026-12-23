@@ -28,6 +28,7 @@ use crate::{
    TapModifiers,
    WasmAction,
    WasmGifAction,
+   permissions::Links,
    wasm::{
       Guest,
       bindings::{
@@ -387,6 +388,51 @@ pub fn voice_join(channel: u64) -> bool {
    true
 }
 
+/// Plugins following the server folders, as `(mount id, session, tag)`.
+static FOLDERS: Mutex<Vec<(u64, Weak<Session>, u32)>> = Mutex::new(Vec::new());
+
+/// Has the platform tell the folders again for each new plugin, since it tells
+/// only changes otherwise.
+pub(crate) fn add_folders(id: u64, session: Weak<Session>, tag: u32) -> Result<(), ui::UiError> {
+   let platform = crate::platform().ok_or(ui::UiError::NotOnThisPlatform)?;
+   let mut folders = lock(&FOLDERS);
+   platform.server_folders(true).map_err(refusal)?;
+   folders.push((id, session, tag));
+   drop(folders);
+   Ok(())
+}
+
+pub(crate) fn remove_folders(id: u64) {
+   let mut folders = lock(&FOLDERS);
+   folders.retain(|(known, ..)| *known != id);
+   if folders.is_empty()
+      && let Some(platform) = crate::platform()
+   {
+      let _ = platform.server_folders(false);
+   }
+}
+
+pub fn folders_changed(open: &[u64], guild: Option<u64>) {
+   let folders = lock(&FOLDERS).clone();
+   for (_, session, tag) in folders {
+      let Some(session) = session.upgrade() else {
+         continue;
+      };
+      let shown = ui::ServerFolders {
+         open: open.to_vec(),
+         guild,
+      };
+      session.run(Box::new(move |accessor, exports| {
+         Box::pin(async move {
+            match exports.folders.as_ref() {
+               Some(handler) => handler.call_on_server_folders(accessor, tag, shown).await,
+               None => Ok(()),
+            }
+         })
+      }));
+   }
+}
+
 /// Plugins asking about single clicks, as `(mount id, session, tag)`.
 static CLICKS: Mutex<Vec<(u64, Weak<Session>, u32)>> = Mutex::new(Vec::new());
 
@@ -543,6 +589,7 @@ pub fn press(id: u64, child: Option<u32>, message: &str) {
    let Some((session, tag)) = registered(id) else {
       return;
    };
+   lock(&session.shared.vouched).merge(Links::scan(message));
    let lease = lease_of(message);
    session.run(Box::new(move |accessor, instance| {
       Box::pin(async move {

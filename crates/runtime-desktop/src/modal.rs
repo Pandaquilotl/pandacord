@@ -497,6 +497,10 @@ static OVERLAY_ARGS: AtomicUsize = AtomicUsize::new(5);
 /// The main window's scope when the hooked render serves other windows too.
 static OVERLAY_SCOPE: OnceLock<phoenix_sigs::locate::modal::Scope> = OnceLock::new();
 
+/// Which argument of the hooked render points at the pop-out window it draws
+/// for, `None` (a zero first `u32`) for the main window.
+static OVERLAY_WINDOW: OnceLock<usize> = OnceLock::new();
+
 type ModalNewFn = unsafe extern "C" fn(*mut RawModal, *const SharedString) -> *mut RawModal;
 type ModalIntoAnyFn = unsafe extern "C" fn(*mut RawAnyElement, *mut RawModal) -> *mut RawAnyElement;
 type ModalChildDivFn =
@@ -2376,6 +2380,9 @@ pub fn install(image: &Image<'static>, ix: &LazyIndex<'_>) {
    if let Some(scope) = found.overlay_scope {
       let _ = OVERLAY_SCOPE.set(scope);
    }
+   if let Some(window) = found.overlay_window {
+      let _ = OVERLAY_WINDOW.set(window);
+   }
    // SAFETY: runs from `prepare` before Discord threads execute;
    // `overlay_render_detour` forwards every argument of
    // `Workspace::render_overlays`'s sret ABI returning `Vec<AnyElement>` (via
@@ -2782,6 +2789,18 @@ fn read_field(app: *mut c_void, which: FieldSlot) -> Option<String> {
 // Workspace::render_overlays Detour & Native Modal Builder
 // ---------------------------------------------------------------------------
 
+/// Whether the overlay list is drawing for a pop-out window, which argument
+/// `at` of `args` points at.
+fn for_popout(at: Option<usize>, args: &[usize]) -> bool {
+   let Some(&window) = at.and_then(|at| args.get(at)) else {
+      return false;
+   };
+   let window = ptr::with_exposed_provenance::<u32>(window);
+   // SAFETY: the list takes this argument by reference, null checked here, and
+   // it is live for the call.
+   !window.is_null() && unsafe { window.read() } != 0
+}
+
 unsafe extern "C" fn overlay_render_detour(
    sret: *mut RawVecAny,
    a1: usize,
@@ -2798,7 +2817,8 @@ unsafe extern "C" fn overlay_render_detour(
 ) -> *mut RawVecAny {
    let all = [sret as usize, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11];
    if let Some(scope) = OVERLAY_SCOPE.get()
-      && all.get(scope.arg).is_some_and(|arg| arg.to_le_bytes()[0] != scope.value)
+      && (all.get(scope.arg).is_some_and(|arg| arg.to_le_bytes()[0] != scope.value)
+         || for_popout(OVERLAY_WINDOW.get().copied(), &all))
       && let Some(orig) = ORIG_OVERLAY_RENDER.get().copied()
    {
       // SAFETY: another window's overlays, forwarded to Discord unchanged.
@@ -4749,6 +4769,18 @@ fn build_overlay(window: *mut c_void, app: *mut c_void) -> Option<RawDiv> {
 
 #[cfg(test)]
 mod tests {
+   #[test]
+   fn a_window_handle_marks_a_pop_out() {
+      let none = [0_u32, 7];
+      let handle = [1_u32, 0];
+      let args = |window: &[u32; 2]| [0, 0, window.as_ptr().expose_provenance(), 0xFF];
+      assert!(!super::for_popout(Some(2), &args(&none)));
+      assert!(super::for_popout(Some(2), &args(&handle)));
+      // Builds whose render serves the main window alone name no argument.
+      assert!(!super::for_popout(None, &args(&handle)));
+      assert!(!super::for_popout(Some(0), &args(&handle)));
+   }
+
    #[test]
    fn coalesce_folds_whitespace_and_same_colors() {
       let tokens = [

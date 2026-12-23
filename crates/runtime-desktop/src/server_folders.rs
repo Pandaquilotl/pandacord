@@ -18,6 +18,7 @@ use std::{
       PoisonError,
       atomic::{
          AtomicBool,
+         AtomicU8,
          Ordering,
       },
       mpsc,
@@ -61,8 +62,8 @@ static FOUND: OnceLock<Found> = OnceLock::new();
 static CHANGES: Mutex<Vec<(u64, bool)>> = Mutex::new(Vec::new());
 /// Read before every render.
 static PENDING: AtomicBool = AtomicBool::new(false);
-/// Whether a plugin listens.
-static WATCHED: AtomicBool = AtomicBool::new(false);
+/// The [`Listener`]s that listen, a bit each.
+static WATCHED: AtomicU8 = AtomicU8::new(0);
 static LAST: Mutex<Option<State>> = Mutex::new(None);
 
 pub fn install(ix: &crate::located::LazyIndex<'_>) {
@@ -103,10 +104,21 @@ pub fn set(folder: u64, open: bool) {
    server_list::invalidate();
 }
 
-/// Starts or stops reading the list. Starting forgets the last state, so a new
-/// listener hears the current one.
-pub fn watch(on: bool) {
-   WATCHED.store(on, Ordering::Release);
+/// The plugins of one engine.
+#[derive(Clone, Copy)]
+pub enum Listener {
+   Js   = 1,
+   Wasm = 2,
+}
+
+/// Starts or stops reading the list for `listener`. Starting forgets the last
+/// state, so a new listener hears the current one.
+pub fn watch(listener: Listener, on: bool) {
+   if on {
+      WATCHED.fetch_or(listener as u8, Ordering::AcqRel);
+   } else {
+      WATCHED.fetch_and(!(listener as u8), Ordering::AcqRel);
+   }
    if on {
       *LAST.lock().unwrap_or_else(PoisonError::into_inner) = None;
       server_list::invalidate();
@@ -136,7 +148,7 @@ pub unsafe fn before_render(rail: *mut u8, cx: *mut c_void) {
          (found.sync)(rail, cx);
       }
    }
-   if WATCHED.load(Ordering::Acquire) {
+   if WATCHED.load(Ordering::Acquire) != 0 {
       let _ = panic::catch_unwind(AssertUnwindSafe(|| {
          // SAFETY: forwarded from the caller.
          if let Some(state) = unsafe { read(&found.folders, rail) } {
@@ -249,6 +261,7 @@ fn worker() -> Option<&'static mpsc::Sender<State>> {
             if let Some(engine) = phoenix_runtime::engine() {
                js::ui::server_folders_changed(&engine, &state);
             }
+            phoenix_runtime::wasm_server_folders(&state.open, state.guild);
          }
       });
    match spawned {

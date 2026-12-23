@@ -26,6 +26,7 @@ pub use app::{
    Channel,
    Draft,
    Event,
+   MenuRow,
    Message,
    Method,
    Panel,
@@ -40,7 +41,10 @@ pub use app::{
 };
 pub use discord::Device;
 pub use live::Live;
-pub use phoenix_runtime::HeldKeys;
+pub use phoenix_runtime::{
+   HeldKeys,
+   MenuTarget,
+};
 pub use probe::{
    Report,
    buttons,

@@ -145,12 +145,15 @@ pub enum Tweak {
    SaveAvatars,
    FavoriteMedia,
    CollapseChannels,
+   /// Shows the servers of open folders in a second column.
+   FolderSidebar,
    /// Keeps the profile popout's role list drawn whole.
    ExpandProfileRoles,
    StayAfterForward,
    /// Stops F1 from opening Discord's help page.
    NoF1,
-   /// Pressing a mention of a user Discord has not loaded fetches their profile.
+   /// Pressing a mention of a user Discord has not loaded fetches their
+   /// profile.
    OpenUnloadedUsers,
    /// Every reaction added goes out as a super reaction.
    SuperReactions,
@@ -222,6 +225,7 @@ impl FromStr for Tweak {
          "save-avatars" => Self::SaveAvatars,
          "favorite-media" => Self::FavoriteMedia,
          "collapse-channels" => Self::CollapseChannels,
+         "folder-sidebar" => Self::FolderSidebar,
          "expand-profile-roles" => Self::ExpandProfileRoles,
          "stay-after-forward" => Self::StayAfterForward,
          "no-f1" => Self::NoF1,
@@ -938,7 +942,8 @@ pub trait Platform: Sync {
    fn notify(&self, notice: Notice<'_>);
 
    /// Shows plugin `plugin`'s banner, closing it after a few seconds unless
-   /// `sticky`, with `picture` on its left where the platform draws one.
+   /// `sticky`, with `picture` on its left where the platform draws one, and a
+   /// button that opens `link` where it has buttons.
    fn banner(
       &self,
       _plugin: &str,
@@ -946,6 +951,7 @@ pub trait Platform: Sync {
       _body: Option<&str>,
       _sticky: bool,
       _picture: Option<BannerPicture<'_>>,
+      _link: Option<&str>,
    ) {
    }
 
@@ -1087,6 +1093,16 @@ pub trait Platform: Sync {
       Err(UiRefusal::NotOnThisPlatform)
    }
 
+   /// Starts or stops telling [`crate::wasm_server_folders`] about the server
+   /// list's folders. Turning it on again tells what they are now.
+   fn server_folders(&self, _on: bool) -> Result<(), UiRefusal> {
+      Err(UiRefusal::NotOnThisPlatform)
+   }
+
+   fn set_server_folder(&self, _folder: u64, _open: bool) -> Result<(), UiRefusal> {
+      Err(UiRefusal::NotOnThisPlatform)
+   }
+
    /// Turns single clicks on messages on or off. On, each reaches
    /// [`crate::wasm_message_click`].
    fn message_clicks(&self, _on: bool) -> Result<(), UiRefusal> {
@@ -1106,6 +1122,14 @@ pub trait Platform: Sync {
    fn themes(&self) -> Result<Vec<ThemeInfo>, LookError> {
       Err(LookError::NotOnThisPlatform)
    }
+
+   /// The file of the theme showing, whoever applied it.
+   fn current_theme(&self) -> Option<String> {
+      None
+   }
+
+   /// Takes the theme showing down, whoever applied it.
+   fn clear_theme(&self) {}
 
    /// Shows `look` until [`Self::drop_look`] with the same `id`, or a newer look of its kind.
    fn set_look(&self, _id: u64, _look: &Look) -> Result<(), LookError> {

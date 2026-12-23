@@ -8,6 +8,8 @@
 !AGENTS.md
 !Cargo.lock
 !Cargo.toml
+!CREDITS.md
+!LICENSE-GPL
 !README.md
 !flake.lock
 !flake.nix
@@ -84,6 +86,7 @@
 !plugins/*/src/**/*.png
 !plugins/*/src/**/*.rs
 !plugins/*/src/**/*.ts
+!plugins/shared/*.rs
 !plugins/tsconfig.json
 
 !scripts/

@@ -34,12 +34,20 @@ use phoenix_runtime::{
       self,
       RequestAction,
    },
+   gateway::{
+      SendAction,
+      observe_send,
+   },
    wasm::commands,
 };
 use serde::{
    Deserialize,
    Serialize,
    de::DeserializeOwned,
+};
+use serde_json::{
+   Value,
+   json,
 };
 
 use crate::{
@@ -644,6 +652,9 @@ struct Reference {
 #[derive(Default, Serialize, Deserialize)]
 struct Mentions {
    replied_user: bool,
+   /// The kinds of mention in the text that ping.
+   #[serde(default, skip_serializing_if = "Vec::is_empty")]
+   parse:        Vec<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -714,7 +725,18 @@ impl Draft {
       self.message_reference = Some(Reference {
          message_id: message.to_string(),
       });
-      self.allowed_mentions = Some(Mentions { replied_user: true });
+      self.allowed_mentions = Some(Mentions {
+         replied_user: true,
+         parse:        Vec::new(),
+      });
+      self
+   }
+
+   /// Without the list of who it pings, which Discord takes as everyone it
+   /// mentions and the author it replies to.
+   #[must_use]
+   pub fn pinging_by_default(mut self) -> Self {
+      self.allowed_mentions = None;
       self
    }
 
@@ -841,6 +863,12 @@ impl Posted {
       self.allowed_mentions.replied_user
    }
 
+   /// Someone its text mentions gets a ping.
+   #[must_use]
+   pub fn pings_mentioned(&self) -> bool {
+      self.allowed_mentions.parse.iter().any(|kind| kind == "users")
+   }
+
    /// The names its files go out under.
    #[must_use]
    pub fn attachments(&self) -> Vec<&str> {
@@ -899,6 +927,8 @@ pub struct Message {
    embeds:     Vec<Embed>,
    #[serde(rename = "attachments")]
    files:      Vec<File>,
+   #[serde(skip)]
+   more:       Vec<(&'static str, Value)>,
 }
 
 impl Message {
@@ -920,6 +950,7 @@ impl Message {
          flags:      0,
          embeds:     Vec::new(),
          files:      Vec::new(),
+         more:       Vec::new(),
       }
    }
 
@@ -1015,8 +1046,19 @@ impl Message {
       self
    }
 
+   /// With `value` as its field `key`, for one there is no method for.
+   #[must_use]
+   pub fn with(mut self, key: &'static str, value: Value) -> Self {
+      self.more.push((key, value));
+      self
+   }
+
    fn json(&self) -> String {
-      serde_json::to_string(self).expect("a message's fields are strings and a bool")
+      let mut json = serde_json::to_value(self).expect("a message's fields are strings and a bool");
+      for (key, value) in &self.more {
+         json[*key] = value.clone();
+      }
+      json.to_string()
    }
 }
 
@@ -1066,6 +1108,56 @@ impl App {
       }
    }
 
+   /// The row labeled `label` that the plugin added to the message menu.
+   ///
+   /// # Panics
+   ///
+   /// When the plugin added none.
+   #[must_use]
+   pub fn row(&self, label: &str) -> Action<'_> {
+      Action {
+         app:   self,
+         id:    self.labeled(MenuTarget::Message, label),
+         label: label.to_owned(),
+      }
+   }
+
+   /// The row labeled `label` that the plugin added to the menu on a `target`.
+   ///
+   /// # Panics
+   ///
+   /// When the plugin added none.
+   #[must_use]
+   pub fn menu(&self, target: MenuTarget, label: &str) -> MenuRow<'_> {
+      MenuRow {
+         app: self,
+         id: self.labeled(target, label),
+         target,
+      }
+   }
+
+   fn labeled(&self, target: MenuTarget, label: &str) -> u64 {
+      let rows = RECORDER.actions(target);
+      // A restart adds the rows again, and only the last ones still answer.
+      match rows.iter().rfind(|(_, known)| known == label) {
+         Some((id, _)) => *id,
+         None => panic!("no row {label:?} as {}, only {rows:?}", self.host),
+      }
+   }
+
+   /// Opens the plugin's profile tab on `user`, and returns its page.
+   ///
+   /// # Panics
+   ///
+   /// When the plugin added no tab, or draws nothing on it.
+   #[must_use]
+   pub fn tab(&self, user: u64) -> Page<'_> {
+      let tab = RECORDER.tab().expect("the plugin adds a profile tab");
+      phoenix_runtime::wasm_tab_opened(tab, user);
+      self.settle();
+      self.page()
+   }
+
    /// Turns the plugin off and on again, which starts it anew.
    ///
    /// # Panics
@@ -1074,6 +1166,46 @@ impl App {
    pub fn restart(&self) {
       self.session.turn(false).expect("the plugin stops");
       self.session.turn(true).expect("the plugin starts");
+   }
+
+   /// Has Discord's API answer the plugin's `method` requests to paths that
+   /// start with `path` with `status` and `body` from here on.
+   ///
+   /// # Panics
+   ///
+   /// When `body` is not JSON.
+   pub fn answer(&self, method: &str, path: &str, status: u16, body: &impl Serialize) {
+      let body = serde_json::to_vec(body).expect("the answer is JSON");
+      RECORDER.answer(method, path, status, body);
+   }
+
+   /// Writes `row` to `table` of Discord's cache, over what the harness has
+   /// there, under a key of `ids`, like a server's and then a channel's.
+   ///
+   /// # Panics
+   ///
+   /// When `row` is not JSON.
+   pub fn cache(&self, table: &'static str, ids: &[u64], row: &impl Serialize) {
+      let row = serde_json::to_vec(row).expect("the row is JSON");
+      RECORDER.discord(|discord| discord.cache(table, ids, row));
+   }
+
+   /// What the client's gateway frame of opcode `op` with data `data` goes out
+   /// with, `None` when the plugin keeps it from Discord.
+   ///
+   /// # Panics
+   ///
+   /// When `data` is not JSON or the plugin leaves a frame that is not.
+   #[must_use]
+   pub fn frame(&self, op: u32, data: &Value) -> Option<Value> {
+      let frame = json!({ "op": op, "d": data }).to_string();
+      let frame = match observe_send(&frame) {
+         SendAction::Drop => return None,
+         SendAction::Pass => frame,
+         SendAction::Replace(frame) => frame,
+      };
+      let mut frame = serde_json::from_str::<Value>(&frame).expect("the plugin leaves JSON");
+      Some(frame["d"].take())
    }
 
    /// The row the plugin added to the menu on a user.
@@ -1206,7 +1338,11 @@ impl App {
    }
 
    fn observed(&self, url: &str, body: Vec<u8>) -> Option<Vec<u8>> {
-      let action = discord::observe_request("POST", url, &[], &body).now_or_pass();
+      self.asked("POST", url, body)
+   }
+
+   fn asked(&self, method: &str, url: &str, body: Vec<u8>) -> Option<Vec<u8>> {
+      let action = discord::observe_request(method, url, &[], &body).now_or_pass();
       self.session.wait().expect("the plugin settles");
       match action {
          RequestAction::Pass => Some(body),
@@ -1261,6 +1397,19 @@ impl App {
          Routine::Metrics => self.observed("https://discord.com/api/v9/metrics/v2", b"{}".to_vec()),
       };
       sent.is_some()
+   }
+
+   /// The client's own `method` request to `path` with `body`, as it reaches
+   /// Discord, `None` when the plugin keeps it.
+   ///
+   /// # Panics
+   ///
+   /// When the plugin leaves a body that is not JSON.
+   #[must_use]
+   pub fn request(&self, method: &str, path: &str, body: &Value) -> Option<Value> {
+      let url = format!("https://discord.com/api/v9{path}");
+      let sent = self.asked(method, &url, body.to_string().into_bytes())?;
+      Some(serde_json::from_slice(&sent).expect("the plugin leaves JSON"))
    }
 
    /// Whether usage event `kind` with `properties`, which the client reports
@@ -1491,6 +1640,41 @@ impl App {
       );
    }
 
+   /// Delivers gateway event `event` with `data`, for one [`Change`] does not
+   /// have.
+   ///
+   /// # Panics
+   ///
+   /// When the Discord build has no such event.
+   pub fn dispatch(&self, event: &str, data: &Value) {
+      let frame = json!({ "t": event, "d": data }).to_string();
+      assert!(
+         self.session.receive(&frame).expect("the plugin settles"),
+         "the Discord build has no {event}"
+      );
+   }
+
+   /// The events the plugin made up since the last one from the gateway, as
+   /// Discord takes them.
+   ///
+   /// # Panics
+   ///
+   /// When one is not JSON.
+   #[must_use]
+   pub fn made_up(&self) -> Vec<Value> {
+      while self.session.taken().is_some() {}
+      self.change(Change::Typing {
+         user:    ACCOUNT + 1,
+         channel: 1,
+      });
+      let mut taken = std::iter::from_fn(|| self.session.taken())
+         .map(|event| serde_json::from_str(&event).expect("an event is JSON"))
+         .collect::<Vec<_>>();
+      // The one that had Discord take them.
+      taken.pop();
+      taken
+   }
+
    /// Delivers `change` from the gateway.
    ///
    /// # Panics
@@ -1565,6 +1749,15 @@ impl App {
       phoenix_runtime::wasm_voice_join(channel.0)
    }
 
+   /// Shows `open` as the open server folders and `server` on screen, or a DM
+   /// without one, and returns every folder the plugin has opened or closed.
+   #[must_use]
+   pub fn folders(&self, open: &[u64], server: Option<Server>) -> Vec<(u64, bool)> {
+      phoenix_runtime::wasm_server_folders(open, server.map(|server| server.0));
+      self.session.wait().expect("the plugin settles");
+      RECORDER.folders()
+   }
+
    /// The panel the plugin draws above the account's own, when it draws one.
    #[must_use]
    pub fn panel(&self) -> Option<Panel> {
@@ -1621,6 +1814,26 @@ impl App {
       drop(phoenix_runtime::wasm_decorate(spot, id));
       self.session.wait().expect("the plugin settles");
       phoenix_runtime::wasm_decorate(spot, id)
+   }
+
+   /// The texts the plugin draws at `spot` for the thing with `id`, by
+   /// priority.
+   ///
+   /// # Panics
+   ///
+   /// When the plugin is still running ten seconds later.
+   #[must_use]
+   pub fn drawn(&self, spot: Decoration, id: u64) -> Vec<String> {
+      self
+         .decorations(spot, id)
+         .into_iter()
+         .map(|drawn| drawn.pieces.into_iter().map(|piece| piece.text).collect())
+         .collect()
+   }
+
+   /// Installs a theme named `name`, in a file of the same name.
+   pub fn theme(&self, name: &str) {
+      RECORDER.theme(name);
    }
 
    /// The requests the plugin sent to Discord's API, in order.
@@ -1933,6 +2146,16 @@ impl Setting<'_> {
       self.choose(Chosen::Text(value.to_owned()));
    }
 
+   /// Leaves `values` as the picks of its list of any number.
+   ///
+   /// # Panics
+   ///
+   /// When the plugin is still running ten seconds later.
+   pub fn check(&self, values: &[&str]) {
+      let values = values.iter().map(|&value| value.to_owned()).collect();
+      self.choose(Chosen::List(values));
+   }
+
    /// Sets its number to `value`.
    ///
    /// # Panics
@@ -1940,6 +2163,16 @@ impl Setting<'_> {
    /// When the plugin is still running ten seconds later.
    pub fn number(&self, value: f64) {
       self.choose(Chosen::Number(value));
+   }
+
+   /// Presses its button.
+   ///
+   /// # Panics
+   ///
+   /// When the plugin is still running ten seconds later.
+   pub fn press(&self) {
+      phoenix_runtime::press(self.app.session.name(), self.key);
+      self.app.settle();
    }
 
    /// Flips its switch.
@@ -2059,6 +2292,47 @@ impl UserAction<'_> {
    /// When the plugin is still running ten seconds later.
    pub fn press(&self, user: User) {
       phoenix_runtime::wasm_menu_press(self.id, None, MenuTarget::User, user.0);
+      self.app.settle();
+   }
+}
+
+/// A row a plugin added to a menu on something other than a message.
+pub struct MenuRow<'app> {
+   app:    &'app App,
+   id:     u64,
+   target: MenuTarget,
+}
+
+impl MenuRow<'_> {
+   /// Whether the row shows in the menu on `id`.
+   ///
+   /// # Panics
+   ///
+   /// When the plugin could not be asked.
+   #[must_use]
+   pub fn shown_on(&self, id: u64) -> bool {
+      phoenix_runtime::wasm_menu_asked(self.id, self.target, id)
+         .expect("the plugin answers whether its row shows")
+   }
+
+   /// Presses the row in the menu on `id` and waits for the plugin to finish
+   /// with it.
+   ///
+   /// # Panics
+   ///
+   /// When the plugin is still running ten seconds later.
+   pub fn press(&self, id: u64) {
+      phoenix_runtime::wasm_menu_press(self.id, None, self.target, id);
+      self.app.settle();
+   }
+
+   /// Presses row `row` of the row's submenu, counted from 0.
+   ///
+   /// # Panics
+   ///
+   /// When the plugin is still running ten seconds later.
+   pub fn press_row(&self, row: u32, id: u64) {
+      phoenix_runtime::wasm_menu_press(self.id, Some(row), self.target, id);
       self.app.settle();
    }
 }

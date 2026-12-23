@@ -304,6 +304,9 @@ fn url_encode(value: &str) -> String {
    out
 }
 
+/// Starts the line of one that can be tried again.
+const FAILED: &str = "Translation failed: ";
+
 fn show_under(id: u64, text: String) {
    NOTES.with_borrow_mut(|notes| {
       notes.retain(|(key, _)| *key != id);
@@ -319,6 +322,23 @@ fn show_under(id: u64, text: String) {
    });
 }
 
+/// Takes a translation off message `id`, false when it had none.
+fn hide(id: u64) -> bool {
+   let hidden = NOTES.with_borrow_mut(|notes| {
+      let before = notes.len();
+      notes.retain(|(key, text)| *key != id || text.starts_with(FAILED));
+      notes.len() != before
+   });
+   if hidden {
+      DECORATOR.with_borrow(|slot| {
+         if let Some(decorator) = slot.as_ref() {
+            decorator.invalidate(Some(id));
+         }
+      });
+   }
+   hidden
+}
+
 async fn translate_message(id: u64, content: &str, quiet: bool) {
    if content.trim().is_empty() {
       return;
@@ -331,7 +351,7 @@ async fn translate_message(id: u64, content: &str, quiet: bool) {
          Ok(translation) => translation,
          Err(err) => {
             if !quiet {
-               show_under(id, format!("Translation failed: {err}"));
+               show_under(id, format!("{FAILED}{err}"));
             } else {
                write(Level::Warn, &format!("translating {id}: {err}"));
             }
@@ -356,7 +376,7 @@ struct Translate;
    settings: Options,
    grants: [gateway, http],
    description: "Translates messages from the message menu, or every message in selected channels, using Kagi or Google",
-   version: "0.3.1",
+   version: "0.4.0",
    author: "amaanq",
 )]
 impl Plugin for Translate {
@@ -420,6 +440,9 @@ impl Plugin for Translate {
       let Some(id) = message.id() else {
          return;
       };
+      if hide(id) {
+         return;
+      }
       let content = message.content().unwrap_or_default();
       translate_message(id, &content, false).await;
    }

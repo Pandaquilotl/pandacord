@@ -422,6 +422,19 @@ interface ui {
    /// id from the user's `guild_folders` settings. The latest picture set for a folder shows, and
    /// until it loads the folder keeps what it drew last. Desktop only.
    set-folder-icon: func(folder: u64, url: string) -> result<mounted, ui-error>;
+   /// Which server folders are open in the server list, and which server is on screen.
+   record server-folders {
+      /// The open folders' ids, as `guild_folders` in the user's settings names them.
+      open: list<u64>,
+      /// `none` while a DM is on screen.
+      guild: option<snowflake>,
+   }
+
+   /// Tells `folders-handler.on-server-folders` what the server list shows now and each time it
+   /// changes. Desktop only.
+   watch-server-folders: func(tag: u32) -> result<mounted, ui-error>;
+   /// Opens or closes a server folder, saved the way Discord saves a press on it. Desktop only.
+   set-server-folder: func(folder: u64, open: bool) -> result<_, ui-error>;
    /// Asks `click-handler.message-clicked` on each single left click on a message. Desktop only.
    add-message-click: func(tag: u32) -> result<mounted, ui-error>;
    /// The keys held down in Discord's window right now, read from the OS so a click handler sees
@@ -436,6 +449,10 @@ interface ui {
    /// `notify` with the `https` picture at `url` on the banner's left, like an avatar or a server
    /// icon, when the plugin may load images from its host. Phones show the banner without it.
    notify-picture: func(title: string, body: option<string>, sticky: bool, url: string, shape: picture-shape);
+   /// `notify` with a button that opens `url`, which can be any link `open-url` takes, like
+   /// `discord://-/channels/@me/1` for a channel. Without a grant for `url`, and on phones, the
+   /// banner shows without the button.
+   notify-link: func(title: string, body: option<string>, sticky: bool, url: string);
    copy: func(text: string);
    open-url: func(url: string) -> result<_, ui-error>;
 }
@@ -500,6 +517,13 @@ interface menu-handler {
    /// A press on a menu row added with `add-menu-action`, on the thing the menu is on. `child` is
    /// the index of the submenu row pressed, if one was.
    on-menu-action: async func(tag: u32, child: option<u32>, target: menu-target, id: snowflake);
+}
+
+/// Apart from `ui-handler` so plugins built before it still load.
+interface folders-handler {
+   use ui.{server-folders};
+
+   on-server-folders: async func(tag: u32, folders: server-folders);
 }
 
 /// Apart from `ui-handler` so plugins built before it still load.

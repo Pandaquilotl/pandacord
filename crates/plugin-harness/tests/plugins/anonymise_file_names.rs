@@ -76,3 +76,12 @@ scenario!(names_files_by_a_time_that_never_repeats, |app| {
       .collect::<Vec<u64>>();
    assert!(times[0] < times[1], "{names:?}");
 });
+
+scenario!(keeps_a_spoiler_and_a_voice_message, |app| {
+   app.setting("method").pick("consistent");
+
+   assert_eq!(app.upload(&["SPOILER_ending.png", "voice-message.ogg"]), [
+      "SPOILER_image.png",
+      "voice-message.ogg"
+   ]);
+});

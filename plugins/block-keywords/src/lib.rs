@@ -83,6 +83,12 @@ struct Options {
       default = true
    )]
    notify_invalid_regex: bool,
+   #[setting(
+      key = "own",
+      title = "Hide my own messages too",
+      default = false
+   )]
+   own:                  bool,
 }
 
 struct Matcher {
@@ -233,11 +239,13 @@ impl State {
             if let Some(id) = msg_id {
                self.remember_own_message(id);
             }
-            return false;
+            if !self.options.own {
+               return false;
+            }
          },
          None => {
             // Embed-only MESSAGE_UPDATE frames omit `author`.
-            if msg_id.is_some_and(|id| self.own_messages.contains(&id)) {
+            if !self.options.own && msg_id.is_some_and(|id| self.own_messages.contains(&id)) {
                return false;
             }
          },
@@ -452,7 +460,7 @@ struct BlockKeywords;
    settings: Options,
    grants: [rewrite, discord_write],
    description: "Hides messages containing words or patterns you choose",
-   version: "1.0.4",
+   version: "1.1.0",
    author: "Toxin.Zero",
    restart: true,
 )]

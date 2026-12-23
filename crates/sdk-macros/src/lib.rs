@@ -528,6 +528,26 @@ fn expand(plugin: Plugin, implemented: &[String]) -> syn::Result<proc_macro2::To
          },
       },
       Handler {
+         export:  "folders-handler",
+         grant:   None,
+         methods: &["server_folders"],
+         items:   quote! {
+            /// What the server list shows, once at first and then on each
+            /// change, after `watch_server_folders`.
+            async fn server_folders(_tag: Tag, _folders: #imports::ui::ServerFolders) {}
+         },
+         forward: quote! {
+            impl #handlers::folders_handler::Guest for SunbirdExports {
+               async fn on_server_folders(tag: u32, folders: #imports::ui::ServerFolders) {
+                  let Ok(tag) = Tag::try_from(tag) else {
+                     return;
+                  };
+                  <#ty as Plugin>::server_folders(tag, folders).await;
+               }
+            }
+         },
+      },
+      Handler {
          export:  "account-handler",
          grant:   None,
          methods: &["account_switched"],
@@ -1179,9 +1199,11 @@ pub fn tag(input: TokenStream) -> TokenStream {
 /// A plugin's settings page as a struct.
 ///
 /// `bool` fields are switches, `String` fields text (`multiline` or
-/// `secret`), `f64` numbers, and `#[derive(Choice)]` enums selects. Each field
-/// takes `#[setting(key = "..", title = "..", description = "..", default =
-/// ..)]`, and the key is where the value is saved.
+/// `secret`), `f64` numbers, `#[derive(Choice)]` enums selects, and `Vec`s of
+/// them lists to pick any number from, whose default is an array. A `()` is a
+/// button, without a default, that `setting_pressed` hears. Each field takes
+/// `#[setting(key = "..", title = "..", description = "..", default = ..)]`,
+/// and the key is where the value is saved.
 #[proc_macro_derive(Settings, attributes(setting))]
 pub fn derive_settings(input: TokenStream) -> TokenStream {
    let input = parse_macro_input!(input as syn::DeriveInput);

@@ -71,6 +71,17 @@ interface settings {
       none,
    }
 
+   /// Any number of options from a fixed list, shown as rows with checks.
+   record multiselect {
+      /// Where the picks are saved. Shares its names with the plugin's settings.
+      key: string,
+      title: string,
+      description: option<string>,
+      options: list<choice>,
+      /// The values picked until the user changes them.
+      default: list<string>,
+   }
+
    /// Calling it again replaces the page.
    define: func(specs: list<spec>);
    get: func(key: string) -> value;
@@ -78,6 +89,12 @@ interface settings {
    /// default, and lists it on the plugin's settings page to change. Calling it again replaces
    /// them. Desktop only: phones neither list nor press them.
    define-shortcuts: func(shortcuts: list<shortcut>);
+   /// Lists each multiselect on the plugin's settings page, after its other settings. Calling it
+   /// again replaces them. A change reaches `settings-handler.on-change` with the value `none`,
+   /// and `get-list` reads it.
+   define-multiselects: func(multiselects: list<multiselect>);
+   /// The values picked in the multiselect `key`, in the order of its options.
+   get-list: func(key: string) -> list<string>;
    /// Offers to restart Discord once the user leaves Sunbird's settings, for a change that
    /// applies only after a restart. A plugin whose every change does declares `restart` instead.
    request-restart: func();

@@ -151,12 +151,16 @@ fn run() {
       #[cfg(target_os = "android")]
       let plugins = unix::read_bundle(&home).map_err(|err| Error::PluginSetup(err.to_string()))?;
       #[cfg(all(unix, not(target_os = "android")))]
-      let plugins = unix::read_bundle(&home).unwrap_or_else(|err| {
+      let picked = unix::read_bundle(&home).unwrap_or_else(|err| {
          log::error!("plugin bundle: {err}");
          Vec::new()
       });
-      #[cfg(not(unix))]
-      let plugins = Vec::new();
+      #[cfg(windows)]
+      let picked = Vec::new();
+      #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+      let plugins = with_carried(picked);
+      #[cfg(target_os = "ios")]
+      let plugins = picked;
       start(home, plugins)
    })) {
       Ok(Ok(started)) => {
@@ -172,6 +176,25 @@ fn run() {
       Ok(Err(err)) => log::error!("phoenix did not start: {err}"),
       Err(_) => log::error!("phoenix panicked while starting"),
    }
+}
+
+/// Every plugin built into this library, by name.
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+static CARRIED: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/plugins.rs"));
+
+/// `picked`, and the [`CARRIED`] plugins it does not name.
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+fn with_carried(mut picked: Vec<Plugin>) -> Vec<Plugin> {
+   for &(name, code) in CARRIED {
+      if picked.iter().all(|plugin| plugin.name != name) {
+         picked.push(Plugin {
+            name:  name.to_owned(),
+            code:  phoenix_runtime::Code::Wasm(code.to_vec()),
+            start: phoenix_runtime::Start::Off,
+         });
+      }
+   }
+   picked
 }
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
@@ -302,6 +325,7 @@ mod unix {
    use phoenix_runtime::{
       Code,
       Plugin,
+      Start,
    };
    use phoenix_sigs::{
       PLUGIN_BUNDLE,
@@ -376,12 +400,14 @@ mod unix {
                   Plugin {
                      name: name.to_owned(),
                      code: Code::Wasm(BASE64_STANDARD.decode(text).context(key)?),
+                     start: Start::Declared,
                   }
                },
                None => {
                   Plugin {
                      name: key,
                      code: Code::Js(text),
+                     start: Start::Declared,
                   }
                },
             })

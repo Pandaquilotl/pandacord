@@ -359,7 +359,6 @@ fn item_card(b: &Builder, item: &Listed, installed: bool, update: bool) -> RawDi
    let unofficial = item
       .repo
       .as_deref()
-      .filter(|repo| !repos::is_builtin(repo))
       .map(|repo| {
          let label = format!("Unofficial repository: {}", repos::label(repo));
          let chip = b.chip(&label, b.theme.danger, 0.16);

@@ -141,6 +141,9 @@ names! {
       /// Android.
       FavoriteMedia = "favorite-media",
       CollapseChannels = "collapse-channels",
+      /// Shows the servers of open folders in a second column beside the server list, where those
+      /// folders then look closed. Windows only.
+      FolderSidebar = "folder-sidebar",
       /// Profile popouts draw every role in their list, not just the ones that fit.
       ExpandProfileRoles = "expand-profile-roles",
       /// Forwarding to one destination keeps the current channel open.

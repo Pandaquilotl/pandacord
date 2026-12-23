@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use phoenix_runtime::Decoration;
 use plugin_harness::{
    App,
    Read,
@@ -206,4 +207,20 @@ scenario!(animates_a_badge_whose_art_is_a_gif, |app| {
       )),
       None,
    ]);
+});
+
+scenario!(draws_the_badges_after_a_name_in_chat, |app| {
+   let user = wearing(app, &[CONTRIBUTOR]);
+   let drawn = || {
+      app.decorations(Decoration::AuthorName, user.id())
+         .into_iter()
+         .flat_map(|line| line.pieces)
+         .flat_map(|piece| piece.icons)
+         .count()
+   };
+   assert_eq!(drawn(), 1);
+
+   app.setting("chat").switch(false);
+
+   assert_eq!(drawn(), 0);
 });
