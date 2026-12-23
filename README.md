@@ -7,6 +7,9 @@ A launcher, plugin runtime and theme browser for Discord Phoenix, the native des
 - Themes, with a browser on the Themes tab that checks each download's SHA-256.
 - `Pandacord.exe --manage` opens the installer window. `--switch phoenix|stock` switches between Discord Phoenix and
   standard Discord without removing either.
+- The installer window can also load Pandacord inside Discord, off until you turn it on. It changes one byte of your
+  `Discord.exe` and puts a `version.dll` beside it, so Pandacord loads whichever way Discord is opened. It only does so
+  on Discord Stable versions Pandacord supports, and turning it off or uninstalling undoes both.
 
 The launcher and runtime update from `pandaquilotl.github.io/pandacord-runtime`. The site's `version.json` names the build
 as `<date>-<hash>`, and the hash is a commit in this repository.
@@ -21,11 +24,11 @@ folder:
 
 Build the loader and launcher with `PANDACORD_CARRY` set to that folder. Without it the loader carries no plugins:
 
-    cargo build --release -p phoenix-loader -p phoenix-inject
+    cargo build --release -p phoenix-loader -p phoenix-inject -p pandacord-version
 
 Then build the update site with:
 
-    python scripts/publish-runtime.py --dll phoenix.dll --launcher phoenix-inject.exe --plugins carried --out site
+    python scripts/publish-runtime.py --dll phoenix.dll --launcher phoenix-inject.exe --version-dll pandacord_version.dll --plugins carried --out site
 
 See `AGENTS.md` for how the code is laid out.
 

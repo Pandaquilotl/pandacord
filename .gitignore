@@ -40,6 +40,10 @@
 !crates/inject/pandacord.ico
 !crates/inject/testdata/
 !crates/inject/testdata/*.bin
+!crates/version-dll/examples/
+!crates/version-dll/examples/*.rs
+!crates/version-dll/tests/
+!crates/version-dll/tests/*.rs
 !crates/runtime/phoenix.d.ts
 !crates/ui-desktop/src/dashboard.html
 !crates/ui-desktop/src/io.github.xbandaku.Pandacord.png

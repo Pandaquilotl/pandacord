@@ -6,16 +6,28 @@ use std::path::PathBuf;
 
 /// What Pandacord found on this PC.
 pub struct State {
-   pub home:            PathBuf,
    /// The Discord Phoenix folder Pandacord starts.
    pub app:             PathBuf,
-   /// The runtime in `home`: its version and size, when `phoenix.dll` is there.
-   pub runtime:         Option<(Option<String>, u64)>,
+   /// The installed runtime's version, empty when it doesn't say.
+   pub runtime:         Option<String>,
    /// Phoenix's version, when it is installed.
    pub phoenix:         Option<String>,
    pub phoenix_running: bool,
-   /// Names of the standard Discord installs found.
+   pub inside:          Inside,
+   /// Names of the standard Discord installs found, which one can switch to.
    pub stock:           Vec<&'static str>,
+}
+
+/// Whether Discord loads Pandacord when something other than the launcher
+/// starts it (`inside.rs`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Inside {
+   /// This Discord isn't a Stable build.
+   Unavailable,
+   Off,
+   On,
+   /// Turned on, and this Discord doesn't load Pandacord yet.
+   Waiting,
 }
 
 /// One thing the window can do.
@@ -23,6 +35,8 @@ pub struct State {
 pub enum Action {
    Start,
    InstallDiscord,
+   /// Turns [`Inside`] on or off.
+   Inside(bool),
    Repair,
    SwitchToStock,
    OpenData,
@@ -33,40 +47,25 @@ impl State {
    /// The lines under the window's heading.
    #[must_use]
    pub fn status(&self) -> String {
-      let runtime = match &self.runtime {
-         Some((version, bytes)) => {
-            let size = bytes.div_ceil(1 << 20);
-            version.as_deref().map_or_else(
-               || format!("Plugin runtime: installed ({size} MB)"),
-               |version| format!("Plugin runtime: {version} ({size} MB)"),
-            )
-         },
-         None => "Plugin runtime: missing, so Discord starts without plugins".to_owned(),
-      };
       let phoenix = match (&self.phoenix, self.phoenix_running) {
-         (Some(version), true) => format!("Discord Phoenix: {version}, running"),
-         (Some(version), false) => format!("Discord Phoenix: {version}"),
-         (None, _) => "Discord Phoenix: not installed".to_owned(),
+         (Some(version), true) => format!("Discord {version}, open now"),
+         (Some(version), false) => format!("Discord {version}"),
+         (None, _) => "Discord Phoenix isn't installed yet".to_owned(),
       };
-      let stock = if self.stock.is_empty() {
-         "Standard Discord: none found".to_owned()
-      } else {
-         format!("Standard Discord: {}", self.stock.join(", "))
-      };
-      format!(
-         "{phoenix}\n{runtime}\n{stock}\n\nPandacord: {}\nDiscord Phoenix: {}",
-         self.home.display(),
-         self.app.display()
-      )
+      let runtime = self.runtime.as_ref().map_or_else(
+         || "Plugin runtime missing, downloaded on the next start".to_owned(),
+         |version| format!("Plugin runtime {version}").trim_end().to_owned(),
+      );
+      format!("{phoenix}\n{runtime}\n{}", self.app.display())
    }
 
-   /// The actions to offer, each with the command link's text: a title, then
-   /// a line saying what it does.
+   /// The actions to offer, each with its button's text: a title, then for the
+   /// ones in the list a line saying what it does.
    #[must_use]
    pub fn actions(&self) -> Vec<(Action, String)> {
       let mut actions = vec![(
          Action::Start,
-         "Start Discord with Pandacord\nOpens Discord Phoenix with your plugins and themes".to_owned(),
+         "Start Discord with Pandacord".to_owned(),
       )];
       actions.push((
          Action::InstallDiscord,
@@ -77,9 +76,23 @@ impl State {
          }
          .to_owned(),
       ));
+      let inside = match self.inside {
+         Inside::Unavailable => None,
+         Inside::Off => Some((true, "Edits Discord.exe so that Pandacord always loads")),
+         Inside::On => Some((false, "Pandacord loads whichever way Discord is opened")),
+         Inside::Waiting => {
+            Some((
+               false,
+               "Takes effect the next time you start a supported Discord Stable with Pandacord",
+            ))
+         },
+      };
+      if let Some((turn, note)) = inside {
+         actions.push((Action::Inside(turn), format!("Load Pandacord inside Discord\n{note}")));
+      }
       actions.push((
          Action::Repair,
-         "Repair Pandacord\nPuts back missing shortcuts and checks that the plugin runtime is there"
+         "Repair Pandacord\nChecks the shortcuts and the plugin runtime"
             .to_owned(),
       ));
       if !self.stock.is_empty() {
@@ -98,8 +111,7 @@ impl State {
       ));
       actions.push((
          Action::Uninstall,
-         "Uninstall Pandacord\nRemoves the launcher, the runtime and the shortcuts. Discord itself stays"
-            .to_owned(),
+         "Uninstall Pandacord".to_owned(),
       ));
       actions
    }
@@ -111,22 +123,21 @@ mod tests {
 
    fn state() -> State {
       State {
-         home:            PathBuf::from(r"C:\Pandacord"),
          app:             PathBuf::from(r"C:\Phoenix\app"),
-         runtime:         Some((Some("2026.12.15".to_owned()), 31_148_032)),
+         runtime:         Some("2026.12.15".to_owned()),
          phoenix:         Some("2.0.101".to_owned()),
          phoenix_running: false,
+         inside:          Inside::Off,
          stock:           Vec::new(),
       }
    }
 
    #[test]
    fn the_status_says_what_is_installed() {
-      let text = state().status();
-      assert!(text.contains("Discord Phoenix: 2.0.101\n"));
-      assert!(text.contains("Plugin runtime: 2026.12.15 (30 MB)"));
-      assert!(text.contains("Standard Discord: none found"));
-      assert!(text.contains(r"C:\Pandacord"));
+      assert_eq!(
+         state().status(),
+         "Discord 2.0.101\nPlugin runtime 2026.12.15\nC:\\Phoenix\\app"
+      );
    }
 
    #[test]
@@ -134,19 +145,13 @@ mod tests {
       let mut missing = state();
       missing.runtime = None;
       missing.phoenix = None;
-      missing.stock = vec!["Discord", "Discord Canary"];
       let text = missing.status();
-      assert!(text.contains("Discord Phoenix: not installed"));
-      assert!(text.contains("missing, so Discord starts without plugins"));
-      assert!(text.contains("Standard Discord: Discord, Discord Canary"));
+      assert!(text.contains("Discord Phoenix isn't installed yet"));
+      assert!(text.contains("Plugin runtime missing"));
 
       let mut running = state();
       running.phoenix_running = true;
-      assert!(running.status().contains("Discord Phoenix: 2.0.101, running"));
-
-      let mut unversioned = state();
-      unversioned.runtime = Some((None, 1));
-      assert!(unversioned.status().contains("Plugin runtime: installed (1 MB)"));
+      assert!(running.status().contains("Discord 2.0.101, open now"));
    }
 
    #[test]
@@ -173,7 +178,23 @@ mod tests {
       let mut fresh = state();
       fresh.phoenix = None;
       assert!(fresh.actions()[1].1.starts_with("Install Discord Phoenix"));
-      // Every link is a title and a note, which the dialog splits at the newline.
-      assert!(installed.iter().all(|(_, label)| label.contains('\n')));
+      // Every line of the list is a title and a note.
+      let list = &installed[1..installed.len() - 1];
+      assert!(list.iter().all(|(_, label)| label.contains('\n')));
+   }
+
+   #[test]
+   fn offers_to_load_inside_a_stable_discord() {
+      let offered = |inside| {
+         let state = State { inside, ..state() };
+         state.actions().into_iter().find_map(|(action, _)| match action {
+            Action::Inside(turn) => Some(turn),
+            _ => None,
+         })
+      };
+      assert_eq!(offered(Inside::Unavailable), None);
+      assert_eq!(offered(Inside::Off), Some(true));
+      assert_eq!(offered(Inside::On), Some(false));
+      assert_eq!(offered(Inside::Waiting), Some(false));
    }
 }

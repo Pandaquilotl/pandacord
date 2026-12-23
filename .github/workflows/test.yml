@@ -30,6 +30,8 @@ jobs:
       - run: rustup toolchain install stable --profile minimal && rustup default stable
         shell: bash
       - run: cargo test --locked --workspace --exclude phoenix-runtime-mobile --lib --bins --no-fail-fast
+      # Starts real processes against the built version.dll and its examples.
+      - run: cargo test --locked -p pandacord-version
   # Every locator on the Discord builds in use, so a change that fixes one build
   # can't break another. The check workflow looks at builds newer than
   # these.

@@ -1,0 +1,20 @@
+[package]
+name              = "pandacord-version"
+description       = "The version.dll that loads Pandacord when Discord.exe is started directly"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[lib]
+crate-type = [ "cdylib" ]
+
+[[example]]
+crate-type = [ "cdylib" ]
+name       = "stand_in_loader"
+
+[[example]]
+crate-type = [ "cdylib" ]
+name       = "version"
+
+[lints]
+workspace = true
