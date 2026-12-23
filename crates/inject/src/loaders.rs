@@ -58,6 +58,22 @@ pub fn pinned<'a>(pins: &'a str, platform: &str) -> Option<&'a str> {
    parts(version).map(|_| version)
 }
 
+/// Whether `discord.json` lists Stable build `version` as tested on
+/// `platform`: the pin, or the build it replaced.
+pub fn tested(pins: &str, platform: &str, version: &str) -> bool {
+   let Some(pin) = object_after(pins, "\"distros\"")
+      .and_then(|distros| object_after(distros, &format!("\"{platform}\"")))
+   else {
+      return false;
+   };
+   let lists = |entry: &str| {
+      own_string(entry, "\"version\"").is_some_and(|listed| parts(listed) == parts(version))
+         && own_string(entry, "\"url\"").is_some_and(|url| url.contains("/stable/"))
+   };
+   parts(version).is_some()
+      && (lists(pin) || object_after(pin, "\"previous\"").is_some_and(lists))
+}
+
 /// A Discord package from `discord.json` or one of Discord's manifests.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Package {
@@ -157,7 +173,8 @@ fn value_after<'a>(text: &'a str, key: &str) -> Option<&'a str> {
    Some(rest.trim_start().strip_prefix(':')?.trim_start())
 }
 
-fn string_after<'a>(text: &'a str, key: &str) -> Option<&'a str> {
+/// The string `key` holds, wherever it is in `text`.
+pub fn string_after<'a>(text: &'a str, key: &str) -> Option<&'a str> {
    let rest = value_after(text, key)?.strip_prefix('"')?;
    rest.get(..rest.find('"')?)
 }
@@ -343,5 +360,21 @@ mod tests {
          ),
          None
       );
+   }
+
+   #[test]
+   fn lists_tested_stable_builds() {
+      let pins = r#"{"distros": {"windows-x86_64": {
+         "previous": {"version": "2.0.100825", "url": "https://x/development/win/x64/"},
+         "version": "2.0.101989", "url": "https://x/phoenix/stable/win/x64/2.0.101989/full.distro"
+      }}}"#;
+      assert!(tested(pins, "windows-x86_64", "2.0.101989"));
+      // Tested, but not a Stable build.
+      assert!(!tested(pins, "windows-x86_64", "2.0.100825"));
+      assert!(!tested(pins, "windows-x86_64", "2.0.102155"));
+      assert!(!tested(pins, "windows-x86_64", "unknown"));
+      assert!(!tested(pins, "windows-aarch64", "2.0.101989"));
+      let both = pins.replace("/development/", "/stable/");
+      assert!(tested(&both, "windows-x86_64", "2.0.100825"));
    }
 }

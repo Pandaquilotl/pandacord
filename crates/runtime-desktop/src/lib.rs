@@ -112,6 +112,11 @@ mod user_settings;
 #[path = "../../inject/src/channel.rs"]
 mod channel;
 #[cfg(windows)]
+mod inside;
+#[cfg(windows)]
+#[path = "../../inject/src/load_flags.rs"]
+mod load_flags;
+#[cfg(windows)]
 #[path = "../../inject/src/version_info.rs"]
 mod version_info;
 mod views;
@@ -479,6 +484,8 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    );
    #[cfg(windows)]
    feature("restart", || restart::install(&image));
+   #[cfg(windows)]
+   feature("krisp", inside::install);
    feature("staff", || staff::prepare(&ix));
    #[cfg(windows)]
    modal::install_redraw(&ix);
@@ -631,13 +638,18 @@ pub fn open_gate_only(home: &Path) -> Result<(), Error> {
       ),
    }
    #[cfg(windows)]
-   restart::install(&image);
+   {
+      restart::install(&image);
+      inside::install();
+   }
    Ok(())
 }
 
 /// Starts phoenix inside Desktop Phoenix, on what [`prepare`] hooked.
 pub fn start(home: PathBuf, bundled: Vec<Plugin>) -> Result<Started, Error> {
    safe_mode::begin(&home);
+   #[cfg(windows)]
+   inside::watch();
    mana_theme::load_persisted(&home);
    // `recovery` stages plugins for the loader it installs on every OS.
    phoenix_runtime::update::adopt_staged(&home, &home.join("plugins"));

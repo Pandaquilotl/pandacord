@@ -116,7 +116,12 @@ extern "C" fn init() {
 fn desktop() {
    logging();
    #[cfg(windows)]
-   windows::name_timezone();
+   {
+      windows::name_timezone();
+      // SAFETY: as in `name_timezone`. It says the launcher started this
+      // Discord (`crates/version-dll`), not one that starts from here.
+      unsafe { env::remove_var("PANDACORD_LAUNCHED") };
+   }
    #[cfg(target_os = "linux")]
    linux::name_timezone();
    if env::var_os("PANDACORD_GATE_ONLY").is_some() {

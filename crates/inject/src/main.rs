@@ -2,7 +2,7 @@
 //! discord args]`.
 //!
 //! `Discord.exe` resolves its imports from System32 only (`DependentLoadFlags`
-//! 0x800), so a DLL planted beside it is never loaded. This starts it
+//! 0x800), so a DLL planted beside it isn't loaded. This starts it
 //! suspended and queues `LoadLibraryW(phoenix.dll)` as an APC on its main
 //! thread, which runs once the OS loader finishes and before Discord's own
 //! code. Quit Discord first: a second instance hands off to the running one
@@ -12,7 +12,8 @@
 //! Start Menu and Desktop shortcuts, and fetches the site's newest
 //! `phoenix.dll` there before each launch, replacing itself first when the
 //! site ships a newer launcher. Discord's own files stay untouched, so its
-//! updates never undo Pandacord. `--uninstall` removes both.
+//! updates never undo Pandacord, unless the user has Pandacord load inside
+//! Discord however it is started (`inside.rs`). `--uninstall` undoes all of it.
 //!
 //! `--discord <dir>`, or `PANDACORD_DISCORD`, starts the Discord Phoenix in
 //! `dir` (an install folder holding `app`, or the folder holding the
@@ -27,8 +28,13 @@
 //! there, keeping its data, then exits without starting it.
 //!
 //! `--manage` opens the installer window: what is installed, and links to
-//! start Discord, install or replace Phoenix, repair shortcuts, switch to the
-//! standard Discord, open the plugins folder and uninstall.
+//! start Discord, install or replace Phoenix, load Pandacord inside Discord,
+//! repair shortcuts, switch to the standard Discord, open the plugins folder and
+//! uninstall.
+//!
+//! `--edit-discord <pid>`, which a running Pandacord starts when Discord's
+//! updater brings a build, waits for that process to close and has the newest
+//! build load Pandacord, when the user has that on.
 //!
 //! `--switch phoenix` closes a running standard Discord, after asking, and
 //! starts Discord Phoenix with Pandacord. `--switch stock` closes Phoenix the
@@ -42,11 +48,14 @@
 #[cfg(windows)] mod distro;
 #[cfg(windows)] mod http;
 #[cfg(windows)] mod install;
+#[cfg(any(windows, test))] mod inside;
+#[cfg(any(windows, test))] mod load_flags;
 #[cfg(any(windows, test))] mod loaders;
 #[cfg(any(windows, test))] mod manage;
 #[cfg(windows)] mod shortcuts;
 #[cfg(any(windows, test))] mod stock;
 #[cfg(any(windows, test))] mod version_info;
+#[cfg(windows)] mod window;
 
 #[cfg(windows)]
 fn main() {
@@ -96,6 +105,13 @@ mod windows {
       ResultExt,
    };
 
+   use crate::window::{
+      Choice,
+      Item,
+      Look,
+      Page,
+   };
+
    type Handle = *mut c_void;
 
    #[repr(C)]
@@ -128,6 +144,13 @@ mod windows {
       "windows-aarch64"
    } else {
       "windows-x86_64"
+   };
+
+   /// `crates/version-dll`, which the site serves for `inside.rs`.
+   const LIBRARY_ASSET: &str = if cfg!(target_arch = "aarch64") {
+      "pandacord-version-aarch64.dll"
+   } else {
+      "pandacord-version-x86_64.dll"
    };
 
    const CREATE_SUSPENDED: u32 = 0x4;
@@ -164,7 +187,6 @@ mod windows {
       ) -> i32;
       fn GetModuleHandleW(name: *const u16) -> Handle;
       fn GetProcAddress(module: Handle, name: *const u8) -> *mut c_void;
-      fn LoadLibraryW(name: *const u16) -> Handle;
       fn QueueUserAPC(function: *mut c_void, thread: Handle, data: usize) -> u32;
       fn ResumeThread(thread: Handle) -> u32;
       fn TerminateProcess(process: Handle, code: u32) -> i32;
@@ -192,7 +214,6 @@ mod windows {
    #[link(name = "user32")]
    unsafe extern "system" {
       fn MessageBoxW(window: Handle, text: *const u16, caption: *const u16, kind: u32) -> i32;
-      fn SendMessageW(window: Handle, message: u32, wparam: usize, lparam: isize) -> isize;
    }
 
    /// Where the site serves `version.json` and the loaders. `PANDACORD_SITE`
@@ -217,17 +238,45 @@ mod windows {
             })
    }
 
-   /// Shows `text` in a message box, since the launcher has no console.
+   /// Tells the user what went wrong: `text`'s first paragraph, then the rest.
    pub fn alert(text: &str) {
+      // `MB_ICONERROR`.
+      notice(text, 0x10);
+   }
+
+   /// Tells the user good news.
+   fn inform(text: &str) {
+      // `MB_ICONINFORMATION`.
+      notice(text, 0x40);
+   }
+
+   fn notice(text: &str, icon: u32) {
+      if crate::window::show(&page(text, vec![Item::new(Look::Main, "OK")])) == Choice::NoWindow {
+         message_box(text, icon);
+      }
+   }
+
+   /// A page saying `text`, its first paragraph the title.
+   fn page(text: &str, items: Vec<Item>) -> Page {
+      let (title, text) = text.split_once("\n\n").unwrap_or((text, ""));
+      Page {
+         title: title.to_owned(),
+         text: text.to_owned(),
+         items,
+      }
+   }
+
+   /// Windows' own box, for when it gives no window to draw in.
+   fn message_box(text: &str, kind: u32) -> i32 {
       // SAFETY: both strings are NUL-terminated and outlive the call.
       unsafe {
          MessageBoxW(
             ptr::null_mut(),
             wide(text).as_ptr(),
             wide("Pandacord").as_ptr(),
-            0x10,
+            kind,
          )
-      };
+      }
    }
 
    /// `err` for a person: its outermost context, a sentence saying what
@@ -245,17 +294,14 @@ mod windows {
       format!("{headline}\n\nDetails: {details}")
    }
 
-   /// Asks a yes or no question, true for yes.
-   fn ask(text: &str) -> bool {
-      // `MB_YESNO | MB_ICONQUESTION`, and `IDYES`.
-      // SAFETY: both strings are NUL-terminated and outlive the call.
-      unsafe {
-         MessageBoxW(
-            ptr::null_mut(),
-            wide(text).as_ptr(),
-            wide("Pandacord").as_ptr(),
-            0x24,
-         ) == 6
+   /// Asks a yes or no question, true for yes, which `yes` names.
+   fn ask(text: &str, yes: &str) -> bool {
+      let items = vec![Item::new(Look::Main, yes), Item::new(Look::Plain, "Not now")];
+      match crate::window::show(&page(text, items)) {
+         Choice::Picked(index) => index == 0,
+         Choice::Closed => false,
+         // `MB_YESNO | MB_ICONQUESTION`, and `IDYES`.
+         Choice::NoWindow => message_box(text, 0x24) == 6,
       }
    }
 
@@ -409,16 +455,18 @@ mod windows {
       Ok(Some(pid))
    }
 
-   /// Waits up to `timeout` for process `pid` to exit. One already gone, or
+   /// Waits up to `timeout`, or without end, for process `pid` to exit. One already gone, or
    /// one this can't open, doesn't wait.
-   fn wait_for_exit(pid: u32, timeout: Duration) {
+   fn wait_for_exit(pid: u32, timeout: Option<Duration>) {
       const SYNCHRONIZE: u32 = 0x0010_0000;
       // SAFETY: opens by pid, checked for null below.
       let process = unsafe { OpenProcess(SYNCHRONIZE, 0, pid) };
       if process.is_null() {
          return;
       }
-      let millis = u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX);
+      let millis = timeout.map_or(u32::MAX, |timeout| {
+         u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX)
+      });
       // SAFETY: opened with SYNCHRONIZE above, and closed once.
       unsafe {
          WaitForSingleObject(process, millis);
@@ -426,6 +474,8 @@ mod windows {
       }
    }
 
+   /// Tells `crates/version-dll` that this start loads Pandacord itself.
+   const LAUNCHED: &str = "PANDACORD_LAUNCHED";
    /// Set for the launcher a self-update starts, so it doesn't update again.
    const SELF_UPDATED: &str = "PANDACORD_SELF_UPDATED";
    /// Picks the Discord install like `--discord`. Discord inherits it, so
@@ -487,20 +537,6 @@ mod windows {
       }
    }
 
-   /// A message box that reports good news, not an error.
-   fn inform(text: &str) {
-      // `MB_ICONINFORMATION`.
-      // SAFETY: both strings are NUL-terminated and outlive the call.
-      unsafe {
-         MessageBoxW(
-            ptr::null_mut(),
-            wide(text).as_ptr(),
-            wide("Pandacord").as_ptr(),
-            0x40,
-         )
-      };
-   }
-
    /// `--manage`: the installer window, shown again after each action until
    /// the user starts Discord, leaves, or uninstalls. True when they asked to
    /// start Discord.
@@ -510,41 +546,48 @@ mod windows {
          State,
       };
       loop {
-         let app = saved_app(home).unwrap_or_else(|| default_app(local));
+         let app = saved_app(home)
+            .or_else(|| crate::discord::installs(local).into_iter().next())
+            .unwrap_or_else(|| default_app(local));
          let client = crate::discord::phoenix(&app);
-         let phoenix_running = client.as_deref().is_some_and(|exe| {
-            let open = running(exe);
-            let any = !open.is_empty();
-            finish(open, false);
-            any
+         let phoenix_running = client.as_deref().is_some_and(is_running);
+         let runtime = home.join("phoenix.dll").is_file().then(|| {
+            fs::read_to_string(home.join("version.txt"))
+               .map_or_else(|_| String::new(), |text| text.trim().to_owned())
          });
-         let runtime = fs::metadata(home.join("phoenix.dll"))
-            .ok()
-            .filter(fs::Metadata::is_file)
-            .map(|meta| {
-               let version = fs::read_to_string(home.join("version.txt"))
-                  .ok()
-                  .map(|text| text.trim().to_owned())
-                  .filter(|text| !text.is_empty());
-               (version, meta.len())
-            });
          let state = State {
-            home: home.to_path_buf(),
             app: app.clone(),
             runtime,
             phoenix: client.as_deref().and_then(crate::discord::version),
             phoenix_running,
+            inside: inside_state(home, &app, client.as_deref()),
             stock: crate::stock::find(local)
                .iter()
                .map(|stock| stock.label)
                .collect(),
          };
          let actions = state.actions();
-         let labels: Vec<String> = actions.iter().map(|(_, label)| label.clone()).collect();
-         let action = match command_links("What would you like to do?", &state.status(), &labels) {
+         let items = actions
+            .iter()
+            .map(|(action, label)| {
+               let look = match action {
+                  Action::Start => Look::Hero,
+                  Action::Inside(turn) => Look::Switch(!turn),
+                  Action::Uninstall => Look::Danger,
+                  _ => Look::Row,
+               };
+               Item::new(look, label)
+            })
+            .collect();
+         let page = Page {
+            title: "Pandacord".to_owned(),
+            text: state.status(),
+            items,
+         };
+         let action = match crate::window::show(&page) {
             Choice::Picked(index) => actions[index].0,
-            Choice::Declined => return Ok(false),
-            Choice::NoDialog => {
+            Choice::Closed => return Ok(false),
+            Choice::NoWindow => {
                alert(&state.status());
                return Ok(false);
             },
@@ -553,6 +596,11 @@ mod windows {
             Action::Start => return Ok(true),
             Action::InstallDiscord => {
                if let Err(err) = reinstall_discord(local, home) {
+                  alert(&describe(&err));
+               }
+            },
+            Action::Inside(on) => {
+               if let Err(err) = turn_inside(local, home, &app, on) {
                   alert(&describe(&err));
                }
             },
@@ -567,17 +615,169 @@ mod windows {
                let _ = Command::new("explorer.exe").arg(&data).spawn();
             },
             Action::Uninstall => {
-               if ask(&format!(
-                  "Uninstall Pandacord?\n\nThis removes the launcher, the plugin runtime and the \
-                   shortcuts in {}. Discord itself, and your plugins and settings, stay.",
-                  home.display()
-               )) {
+               if ask(
+                  &format!(
+                     "Uninstall Pandacord?\n\nThis removes the launcher, the plugin runtime and the \
+                      shortcuts in {}. Discord itself, and your plugins and settings, stay.",
+                     home.display()
+                  ),
+                  "Uninstall",
+               ) {
                   uninstall_from_outside(local, home)?;
                   return Ok(false);
                }
             },
          }
       }
+   }
+
+   fn inside_state(home: &Path, app: &Path, exe: Option<&Path>) -> crate::manage::Inside {
+      use crate::manage::Inside;
+      if !crate::inside::is_on(home) {
+         return if crate::inside::is_stable(app) {
+            Inside::Off
+         } else {
+            Inside::Unavailable
+         };
+      }
+      if exe.is_some_and(crate::inside::is_edited) {
+         Inside::On
+      } else {
+         Inside::Waiting
+      }
+   }
+
+   /// Has Discord load Pandacord however it is started, or stops that. A
+   /// running Discord can't be edited, so then it waits for the next start.
+   fn turn_inside(local: &Path, home: &Path, app: &Path, on: bool) -> misstep::Result<()> {
+      const LATER: &str = "It takes effect the next time you start Discord with Pandacord.";
+      if on
+         && !ask(
+            "Load Pandacord inside Discord?\n\nPandacord then loads even when something other than \
+             its own shortcut opens Discord. It changes one byte of your Discord.exe and adds a \
+             version.dll beside it, which breaks the file's signature, so an antivirus may ask about \
+             it. It only does this on Discord Stable versions Pandacord supports, and turning it off \
+             or uninstalling puts the original back.",
+            "Turn on",
+         )
+      {
+         return Ok(());
+      }
+      crate::inside::turn(home, on).context("Pandacord couldn't save that setting.")?;
+      if !on {
+         let open = restore_all(local, app)?;
+         if open {
+            inform(&format!(
+               "Discord no longer loads Pandacord by itself.\n\nDiscord is open, so its file is put \
+                back later. {LATER}"
+            ));
+         }
+         return Ok(());
+      }
+      if crate::discord::phoenix(app).is_some_and(|exe| is_running(&exe)) {
+         inform(&format!(
+            "Pandacord will load inside Discord.\n\nDiscord is open right now. {LATER}"
+         ));
+         return Ok(());
+      }
+      if let Err(err) = sync_inside(home, app) {
+         crate::inside::turn(home, false)?;
+         return Err(err.context("Pandacord couldn't set up Discord, so this stays off."));
+      }
+      if !crate::discord::phoenix(app).is_some_and(|exe| crate::inside::is_edited(&exe)) {
+         inform(
+            "Pandacord doesn't support this Discord version yet.\n\nThe setting stays on, and \
+             Pandacord sets Discord up once it does. Until then, open Discord with Pandacord's \
+             shortcut.",
+         );
+      }
+      Ok(())
+   }
+
+   fn is_running(exe: &Path) -> bool {
+      let open = running(exe);
+      let any = !open.is_empty();
+      finish(open, false);
+      any
+   }
+
+   /// Brings the closed Discord in `app` in line with the setting: one that
+   /// loads Pandacord by itself, when it is a Stable build the site lists as
+   /// tested, or the one Discord shipped. Offline a build that isn't set up yet
+   /// stays as it is.
+   fn sync_inside(home: &Path, app: &Path) -> misstep::Result<()> {
+      let Some(exe) = crate::discord::phoenix(app) else {
+         return Ok(());
+      };
+      if !crate::inside::is_on(home) {
+         return Ok(crate::inside::restore(&exe)?);
+      }
+      if crate::inside::is_edited(&exe) || !crate::inside::is_stable(app) {
+         return Ok(());
+      }
+      let site = site()?;
+      let pins = crate::http::text(&format!("{site}/discord.json"), Duration::from_secs(10))?;
+      let supported = crate::discord::version(&exe)
+         .is_some_and(|version| crate::loaders::tested(&pins, PLATFORM, &version));
+      if !supported {
+         return Ok(());
+      }
+      Ok(crate::inside::edit(&exe, &library(&site, home)?)?)
+   }
+
+   /// `crates/version-dll` as the site lists it, kept in `home`.
+   fn library(site: &str, home: &Path) -> misstep::Result<Vec<u8>> {
+      let manifest = crate::http::text(&format!("{site}/version.json"), Duration::from_secs(10))?;
+      let expected = listed_crc(&manifest, LIBRARY_ASSET)
+         .context("Pandacord's site doesn't have the file this needs yet")?;
+      let kept = home.join(crate::inside::KEPT);
+      if let Ok(bytes) = fs::read(&kept)
+         && crc32fast::hash(&bytes) == expected
+      {
+         return Ok(bytes);
+      }
+      let fresh = home.join(format!("{}.{}.new", crate::inside::KEPT, std::process::id()));
+      let url = format!("{site}/plugins/{LIBRARY_ASSET}");
+      let read = crate::http::download(&url, &fresh, Duration::from_secs(60))
+         .and_then(|()| Ok(fs::read(&fresh)?));
+      let _ = fs::remove_file(&fresh);
+      let bytes = read?;
+      if crc32fast::hash(&bytes) != expected || !crate::inside::is_library(&bytes) {
+         misstep::bail!("the downloaded {LIBRARY_ASSET} is not the one version.json lists");
+      }
+      fs::write(kept, &bytes)?;
+      Ok(bytes)
+   }
+
+   /// Puts back every Discord that loads Pandacord by itself. True when one is
+   /// open and has to wait.
+   fn restore_all(local: &Path, app: &Path) -> misstep::Result<bool> {
+      let mut open = false;
+      for app in crate::discord::installs(local).into_iter().chain([app.to_owned()]) {
+         let Some(exe) = crate::discord::phoenix(&app) else {
+            continue;
+         };
+         if is_running(&exe) {
+            open |= crate::inside::is_edited(&exe);
+         } else {
+            crate::inside::restore(&exe)
+               .with_context(|| format!("Pandacord couldn't put {} back.", exe.display()))?;
+         }
+      }
+      Ok(open)
+   }
+
+   /// `--edit-discord <pid>`: once Discord, process `pid`, has closed, sets up the
+   /// build its updater brought. Its updater checks the signature of a build
+   /// it is about to switch to, so never sooner.
+   fn edit_after(local: &Path, home: &Path, pid: u32) -> misstep::Result<()> {
+      wait_for_exit(pid, None);
+      let app = env::var_os(DISCORD_VAR)
+         .filter(|dir| !dir.is_empty())
+         .and_then(|dir| crate::discord::app_in(Path::new(&dir)))
+         .or_else(|| saved_app(home))
+         .unwrap_or_else(|| default_app(local));
+      sync_inside(home, &app)
    }
 
    /// Puts back the shortcuts that are missing and says whether the plugin
@@ -623,18 +823,28 @@ mod windows {
             .spawn()
             .context("Pandacord couldn't start its uninstaller.")?;
       } else {
-         uninstall(local, home, None);
+         uninstall(local, home, None)?;
       }
       Ok(())
    }
 
-   /// `--manage` and `--switch`, which come after `--discord`. False when the
+   /// `--edit-discord`, `--manage` and `--switch`, which come after `--discord`. False when the
    /// launcher is done, true when it goes on to start Discord Phoenix.
    fn modes(
       local: &Path,
       home: &Path,
       args: &mut std::iter::Peekable<impl Iterator<Item = OsString>>,
    ) -> misstep::Result<bool> {
+      if args.next_if(|arg| arg == "--edit-discord").is_some() {
+         let pid = args
+            .next()
+            .and_then(|pid| pid.to_str()?.parse().ok())
+            .context("--edit-discord needs a process id")?;
+         // Nobody is there to read an error, and the launcher's next start tries
+         // again.
+         let _ = edit_after(local, home, pid);
+         return Ok(false);
+      }
       if args.next_if(|arg| arg == "--manage").is_some() && !manage(local, home)? {
          return Ok(false);
       }
@@ -653,11 +863,14 @@ mod windows {
          if open.is_empty() {
             continue;
          }
-         let agreed = ask(&format!(
-            "{} is running.\n\nClose it to start Discord Phoenix? A call you are in will end. \
-             Its login and settings stay.",
-            stock.label
-         ));
+         let agreed = ask(
+            &format!(
+               "{} is running.\n\nClose it to start Discord Phoenix? A call you are in will end. \
+                Its login and settings stay.",
+               stock.label
+            ),
+            "Close and switch",
+         );
          finish(open, agreed);
          if !agreed {
             return false;
@@ -679,11 +892,14 @@ mod windows {
       if let Some(exe) = crate::discord::client(&default_app(local)) {
          let open = running(&exe);
          if !open.is_empty() {
-            let agreed = ask(&format!(
-               "Discord Phoenix is running.\n\nClose it to start {}? A call you are in will end. \
-                Its login and settings stay.",
-               stock.label
-            ));
+            let agreed = ask(
+               &format!(
+                  "Discord Phoenix is running.\n\nClose it to start {}? A call you are in will end. \
+                   Its login and settings stay.",
+                  stock.label
+               ),
+               "Close and switch",
+            );
             finish(open, agreed);
             if !agreed {
                return Ok(());
@@ -793,93 +1009,8 @@ mod windows {
       Ok(Some(app))
    }
 
-   /// `TASKDIALOG_BUTTON`, which `commctrl.h` packs to 1 byte.
-   #[repr(C, packed)]
-   struct TaskButton {
-      id:   i32,
-      text: *const u16,
-   }
-
-   /// `TASKDIALOGCONFIG`, packed like its button.
-   #[repr(C, packed)]
-   struct TaskConfig {
-      size:              u32,
-      parent:            Handle,
-      instance:          Handle,
-      flags:             i32,
-      common_buttons:    i32,
-      title:             *const u16,
-      icon:              *const u16,
-      instruction:       *const u16,
-      content:           *const u16,
-      button_count:      u32,
-      buttons:           *const TaskButton,
-      default_button:    i32,
-      radio_count:       u32,
-      radios:            *const TaskButton,
-      default_radio:     i32,
-      verification:      *const u16,
-      expanded:          *const u16,
-      expanded_control:  *const u16,
-      collapsed_control: *const u16,
-      footer_icon:       *const u16,
-      footer:            *const u16,
-      callback:          Option<TaskCallback>,
-      callback_data:     isize,
-      width:             u32,
-   }
-
-   type TaskDialog =
-      unsafe extern "system" fn(*const TaskConfig, *mut i32, *mut i32, *mut i32) -> i32;
-   type TaskCallback = unsafe extern "system" fn(Handle, u32, usize, isize, isize) -> i32;
-
-   /// Common Controls 6's `TaskDialogIndirect`, which the launcher's manifest
-   /// asks for.
-   fn task_dialog() -> Option<TaskDialog> {
-      // SAFETY: a NUL-terminated name.
-      let comctl = unsafe { LoadLibraryW(wide("comctl32.dll").as_ptr()) };
-      if comctl.is_null() {
-         return None;
-      }
-      // SAFETY: a loaded module and a NUL-terminated name.
-      let show = unsafe { GetProcAddress(comctl, c"TaskDialogIndirect".as_ptr().cast()) };
-      // SAFETY: `TaskDialogIndirect`'s signature in `commctrl.h`.
-      (!show.is_null()).then(|| unsafe { std::mem::transmute::<*mut c_void, TaskDialog>(show) })
-   }
-
-   /// A task dialog showing `title`, `instruction` and `content`, which must
-   /// outlive it, and nothing else.
-   fn task_config(title: &[u16], instruction: &[u16], content: &[u16]) -> TaskConfig {
-      TaskConfig {
-         size:              size_of::<TaskConfig>().try_into().unwrap_or(u32::MAX),
-         parent:            ptr::null_mut(),
-         instance:          ptr::null_mut(),
-         flags:             0,
-         common_buttons:    0,
-         title:             title.as_ptr(),
-         icon:              ptr::null(),
-         instruction:       instruction.as_ptr(),
-         content:           content.as_ptr(),
-         button_count:      0,
-         buttons:           ptr::null(),
-         default_button:    0,
-         radio_count:       0,
-         radios:            ptr::null(),
-         default_radio:     0,
-         verification:      ptr::null(),
-         expanded:          ptr::null(),
-         expanded_control:  ptr::null(),
-         collapsed_control: ptr::null(),
-         footer_icon:       ptr::null(),
-         footer:            ptr::null(),
-         callback:          None,
-         callback_data:     0,
-         width:             0,
-      }
-   }
-
    /// Asks which of several Discord installs to start, by index. `None` when
-   /// the user cancels. Without the task dialog it takes `default`, the
+   /// the user cancels. Without the window it takes `default`, the
    /// official installer's, when found, else the first, and says so.
    fn pick(apps: &[PathBuf], default: &Path) -> Option<usize> {
       let labels: Vec<String> = apps
@@ -891,7 +1022,7 @@ mod windows {
             format!("Discord {version}\n{}", app.display())
          })
          .collect();
-      let picked = command_links(
+      let picked = pick_one(
          "Which Discord should Pandacord start?",
          "Pandacord found more than one Discord Phoenix install and starts the one you pick from \
           now on. Run the Pandacord installer again to switch.",
@@ -899,8 +1030,8 @@ mod windows {
       );
       match picked {
          Choice::Picked(index) => Some(index),
-         Choice::Declined => None,
-         Choice::NoDialog => {
+         Choice::Closed => None,
+         Choice::NoWindow => {
             let index = apps.iter().position(|app| app == default).unwrap_or(0);
             alert(&format!(
                "Pandacord found {} Discord Phoenix installs and starts the one in {}.\n\nRun the \
@@ -913,65 +1044,28 @@ mod windows {
       }
    }
 
-   /// What the user did with the picker.
-   enum Choice {
-      Picked(usize),
-      Declined,
-      NoDialog,
-   }
-
-   /// A task dialog with one command link per label, the first the default,
-   /// and Cancel.
-   fn command_links(instruction: &str, content: &str, labels: &[String]) -> Choice {
-      /// The first button's id; Cancel is 2.
-      const FIRST: i32 = 100;
-      let Some(show) = task_dialog() else {
-         return Choice::NoDialog;
-      };
-      let texts: Vec<Vec<u16>> = labels.iter().map(wide).collect();
-      let buttons: Vec<TaskButton> = texts
+   /// Asks which of `labels` to take, each a title and a note.
+   fn pick_one(title: &str, text: &str, labels: &[String]) -> Choice {
+      let mut items: Vec<Item> = labels
          .iter()
-         .zip(FIRST..)
-         .map(|(text, id)| TaskButton { id, text: text.as_ptr() })
+         .map(|label| Item::new(Look::Row, label))
          .collect();
-      let (title, instruction, content) = (wide("Pandacord"), wide(instruction), wide(content));
-      let config = TaskConfig {
-         // `TDF_ALLOW_DIALOG_CANCELLATION | TDF_USE_COMMAND_LINKS`.
-         flags: 0x18,
-         // `TDCBF_CANCEL_BUTTON`.
-         common_buttons: 0x8,
-         button_count: buttons.len().try_into().unwrap_or(0),
-         buttons: buttons.as_ptr(),
-         default_button: FIRST,
-         ..task_config(&title, &instruction, &content)
-      };
-      let mut chosen = 0;
-      // SAFETY: the config's strings and buttons outlive the call, and the
-      // outputs left null are optional.
-      let result =
-         unsafe { show(&raw const config, &raw mut chosen, ptr::null_mut(), ptr::null_mut()) };
-      if result < 0 {
-         return Choice::NoDialog;
+      items.push(Item::new(Look::Plain, "Cancel"));
+      match crate::window::show(&Page {
+         title: title.to_owned(),
+         text: text.to_owned(),
+         items,
+      }) {
+         Choice::Picked(index) if index == labels.len() => Choice::Closed,
+         choice => choice,
       }
-      usize::try_from(chosen - FIRST)
-         .ok()
-         .filter(|&index| index < labels.len())
-         .map_or(Choice::Declined, Choice::Picked)
    }
 
-   /// What the progress dialog's callback reads.
-   struct Watch<'a> {
-      progress: &'a crate::install::Progress,
-      finished: &'a AtomicBool,
-      /// Set when the callback closed the dialog because the work finished.
-      closed:   AtomicBool,
-   }
-
-   /// Runs `work` on another thread under a task dialog with a progress bar
-   /// and Cancel. `None` when the user canceled, which `work` sees in its
-   /// `Progress`. Without the task dialog it waits for `work` unseen.
+   /// Runs `work` on another thread while the window shows how it goes. `None`
+   /// when the user canceled, which `work` sees in its `Progress`. Without the
+   /// window it waits for `work` unseen.
    fn progress<T: Send>(
-      instruction: &str,
+      title: &str,
       work: impl FnOnce(&crate::install::Progress) -> misstep::Result<T> + Send,
    ) -> Option<misstep::Result<T>> {
       let state = crate::install::Progress::default();
@@ -982,12 +1076,7 @@ mod windows {
             finished.store(true, Ordering::Release);
             result
          });
-         let watch = Watch {
-            progress: &state,
-            finished: &finished,
-            closed:   AtomicBool::new(false),
-         };
-         let canceled = show_progress(instruction, &watch) && !watch.closed.load(Ordering::Acquire);
+         let canceled = crate::window::watch(title, &state, &finished);
          if canceled {
             state.cancel.store(true, Ordering::Relaxed);
          }
@@ -996,94 +1085,6 @@ mod windows {
             .unwrap_or_else(|_| Err(misstep::report!("the install stopped unexpectedly")));
          (!canceled).then_some(result)
       })
-   }
-
-   /// Shows the progress dialog until the user cancels or `watch` finishes,
-   /// false without the task dialog.
-   fn show_progress(instruction: &str, watch: &Watch<'_>) -> bool {
-      let Some(show) = task_dialog() else {
-         return false;
-      };
-      let (title, instruction) = (wide("Pandacord"), wide(instruction));
-      // As wide as the lines that replace it, which keep its size.
-      let content = wide("Asking Discord's servers for the package...");
-      let config = TaskConfig {
-         // `TDF_ALLOW_DIALOG_CANCELLATION | TDF_SHOW_PROGRESS_BAR |
-         // TDF_CALLBACK_TIMER`.
-         flags: 0xA08,
-         // `TDCBF_CANCEL_BUTTON`.
-         common_buttons: 0x8,
-         callback: Some(on_progress),
-         callback_data: ptr::from_ref(watch) as isize,
-         ..task_config(&title, &instruction, &content)
-      };
-      // SAFETY: the config's strings and `watch` outlive the call, which
-      // returns once the dialog is closed, and the outputs left null are
-      // optional.
-      unsafe {
-         show(
-            &raw const config,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-         ) >= 0
-      }
-   }
-
-   /// Keeps the progress dialog in step with its `Watch`, about five times a
-   /// second, and closes it once the work finished.
-   unsafe extern "system" fn on_progress(
-      window: Handle,
-      note: u32,
-      _: usize,
-      _: isize,
-      data: isize,
-   ) -> i32 {
-      const TDN_CREATED: u32 = 0;
-      const TDN_TIMER: u32 = 4;
-      const TDM_CLICK_BUTTON: u32 = 0x400 + 102;
-      const TDM_SET_PROGRESS_BAR_RANGE: u32 = 0x400 + 105;
-      const TDM_SET_PROGRESS_BAR_POS: u32 = 0x400 + 106;
-      const TDM_UPDATE_ELEMENT_TEXT: u32 = 0x400 + 114;
-      const IDCANCEL: usize = 2;
-      // SAFETY: `show_progress` passes a `Watch` that outlives the dialog.
-      let watch = unsafe { &*(data as *const Watch<'_>) };
-      match note {
-         // SAFETY: the dialog's window, on its own thread. The range is
-         // `MAKELPARAM(0, 1000)`.
-         TDN_CREATED => unsafe {
-            SendMessageW(window, TDM_SET_PROGRESS_BAR_RANGE, 0, 1000 << 16);
-         },
-         TDN_TIMER => {
-            let progress = watch.progress;
-            let text = progress
-               .text
-               .lock()
-               .unwrap_or_else(std::sync::PoisonError::into_inner)
-               .clone();
-            let permille = progress.permille.load(Ordering::Relaxed) as usize;
-            // SAFETY: the dialog's window, on its own thread, and a
-            // NUL-terminated text that outlives the call.
-            unsafe {
-               SendMessageW(window, TDM_SET_PROGRESS_BAR_POS, permille, 0);
-               if !text.is_empty() {
-                  SendMessageW(
-                     window,
-                     TDM_UPDATE_ELEMENT_TEXT,
-                     0,
-                     wide(&text).as_ptr() as isize,
-                  );
-               }
-            }
-            if watch.finished.load(Ordering::Acquire) {
-               watch.closed.store(true, Ordering::Release);
-               // SAFETY: as above.
-               unsafe { SendMessageW(window, TDM_CLICK_BUTTON, IDCANCEL, 0) };
-            }
-         },
-         _ => {},
-      }
-      0
    }
 
    /// Whether a self-update started this launcher. Removed, so Discord and the
@@ -1152,15 +1153,14 @@ mod windows {
       let self_updated = take_self_updated();
       let mut args = env::args_os().skip(1).peekable();
       if let Some(pid) = wait_pid(&mut args)? {
-         wait_for_exit(pid, Duration::from_secs(15));
+         wait_for_exit(pid, Some(Duration::from_secs(15)));
       }
       let asked_app = discord_arg(&mut args)?;
       if !modes(&local, &home, &mut args)? {
          return Ok(());
       }
       if args.peek().is_some_and(|arg| arg == "--uninstall") {
-         uninstall(&local, &home, asked_app.as_deref());
-         return Ok(());
+         return uninstall(&local, &home, asked_app.as_deref());
       }
       if args.peek().is_some_and(|arg| arg == "--install-discord") {
          return reinstall_discord(&local, &home);
@@ -1207,39 +1207,19 @@ mod windows {
       args.next_if(|arg| arg == "--");
       let args: Vec<OsString> = args.collect();
 
-      // A second Discord hands off to the running one and exits, so Pandacord
-      // would never run in the Discord the user sees.
-      let open = running(&exe);
-      if !open.is_empty() {
-         let dll_name = dll.file_name().unwrap_or_default();
-         let with_pandacord = open.iter().any(|&(_, pid)| has_module(pid, dll_name));
-         let restart = if no_runtime {
-            ask(
-               "Discord is already running.\n\nRestart it without the Pandacord plugin runtime? A \
-                call you are in will end.",
-            )
-         } else {
-            !with_pandacord
-               && ask(
-                  "Discord is already running without Pandacord.\n\nRestart it with Pandacord? A call \
-                   you are in will end.",
-               )
-         };
-         finish(open, restart);
-         if !restart {
-            // Brings the running Discord forward, or leaves it as the user chose.
-            if with_pandacord {
-               Command::new(&exe).args(&args).current_dir(&app).spawn()?;
-            }
-            return Ok(());
-         }
+      if !close_running(&exe, &app, &dll, &args, no_runtime)? {
+         return Ok(());
       }
-
       if let Err(err) = crate::discord::apply(&home, &app) {
          alert(&format!("{err:#}"));
       }
       // An update may have renamed the executable.
       let exe = crate::discord::client(&app).unwrap_or(exe);
+      // Discord starts with Pandacord either way.
+      if let Err(err) = sync_inside(&home, &app) {
+         println!("{} is left as it is: {err:#}", exe.display());
+      }
+      crate::window::close();
       set_restart_env(&launcher, explicit.as_ref().map(|_| dll.as_path()), no_runtime);
       launch(&exe, &app, &dll, &args).context(
          "Pandacord couldn't start Discord. If an antivirus blocked it, allow Pandacord and open it \
@@ -1247,13 +1227,57 @@ mod windows {
       )
    }
 
+   /// Closes a Discord that runs without what this start brings, after asking.
+   /// False when it stays open: a second Discord hands off to the running one
+   /// and exits, so Pandacord would never run in the Discord the user sees.
+   fn close_running(
+      exe: &Path,
+      app: &Path,
+      dll: &Path,
+      args: &[OsString],
+      no_runtime: bool,
+   ) -> misstep::Result<bool> {
+      let open = running(exe);
+      if !open.is_empty() {
+         let dll_name = dll.file_name().unwrap_or_default();
+         let with_pandacord = open.iter().any(|&(_, pid)| has_module(pid, dll_name));
+         let restart = if no_runtime {
+            ask(
+               "Discord is already running.\n\nRestart it without the Pandacord plugin runtime? A \
+                call you are in will end.",
+               "Restart Discord",
+            )
+         } else {
+            !with_pandacord
+               && ask(
+                  "Discord is already running without Pandacord.\n\nRestart it with Pandacord? A call \
+                   you are in will end.",
+                  "Restart Discord",
+               )
+         };
+         finish(open, restart);
+         if !restart {
+            // Brings the running Discord forward, or leaves it as the user chose.
+            if with_pandacord {
+               Command::new(exe)
+                  .args(args)
+                  .current_dir(app)
+                  .env(LAUNCHED, "1")
+                  .spawn()?;
+            }
+            return Ok(false);
+         }
+      }
+      Ok(true)
+   }
+
    /// `--install-discord`: installs the build the user picks in place of the
    /// official installer's Discord, without starting it.
    fn reinstall_discord(local: &Path, home: &Path) -> misstep::Result<()> {
       let app = default_app(local);
       if let Some(version) = install_discord(local, home)? {
-         alert(&format!(
-            "Discord {version} is installed in {}.",
+         inform(&format!(
+            "Discord {version} is installed.\n\nIt is in {}.",
             app.display()
          ));
       }
@@ -1268,7 +1292,12 @@ mod windows {
       let app = default_app(local);
       let installed = crate::discord::phoenix(&app).and_then(|exe| crate::discord::version(&exe));
       let pins = site().ok().map(|site| format!("{site}/discord.json"));
-      let builds = crate::install::builds(pins.as_deref(), PLATFORM);
+      let listed = progress("Looking up Discord's versions", |_| {
+         Ok(crate::install::builds(pins.as_deref(), PLATFORM))
+      });
+      let Some(builds) = listed.transpose()? else {
+         return Ok(None);
+      };
       let Some(first) = builds.first() else {
          misstep::bail!(
             "Pandacord couldn't list Discord's builds, so Discord wasn't installed.\n\nCheck your \
@@ -1294,15 +1323,15 @@ mod windows {
             )
          },
       );
-      let picked = match command_links("Which Discord should Pandacord install?", &content, &labels) {
+      let picked = match pick_one("Which Discord should Pandacord install?", &content, &labels) {
          Choice::Picked(index) => index,
-         Choice::Declined => return Ok(None),
-         Choice::NoDialog => {
+         Choice::Closed => return Ok(None),
+         Choice::NoWindow => {
             let version = &first.package.version;
-            if !ask(&format!(
-               "Install Discord {version} into {}?",
-               app.display()
-            )) {
+            if !ask(
+               &format!("Install Discord {version} into {}?", app.display()),
+               "Install",
+            ) {
                return Ok(None);
             }
             0
@@ -1405,6 +1434,7 @@ mod windows {
       // SAFETY: the launcher is single-threaded. Discord and its restart helper
       // inherit these settings with the rest of the environment.
       unsafe {
+         env::set_var(LAUNCHED, "1");
          env::set_var("PANDACORD_RESTART_EXE", launcher);
          env::set_var("PANDACORD_RESTART_ARGS", OsString::from_wide(&restart_args));
          if no_runtime {
@@ -1793,13 +1823,29 @@ mod windows {
    /// still holds stay until they exit, and the user is told so. Discord's
    /// shortcuts go back to the install `asked` names, else the saved one,
    /// else the official installer's.
-   fn uninstall(local: &Path, home: &Path, asked: Option<&Path>) {
+   fn uninstall(local: &Path, home: &Path, asked: Option<&Path>) -> misstep::Result<()> {
       /// `HKEY_CURRENT_USER`, a sign-extended predefined handle.
       const HKEY_CURRENT_USER: isize = 0x8000_0001_u32.cast_signed() as isize;
       let app = asked
          .and_then(crate::discord::app_in)
          .or_else(|| saved_app(home))
          .unwrap_or_else(|| default_app(local));
+      // First, since nothing is left to do it once the launcher is gone.
+      while restore_all(local, &app)? {
+         let close = ask(
+            "Discord is running.\n\nPandacord changed this Discord to load inside it, and can only \
+             put it back while Discord is closed. Close it now? A call you are in will end.",
+            "Close Discord",
+         );
+         for app in crate::discord::installs(local).into_iter().chain([app.clone()]) {
+            if let Some(exe) = crate::discord::phoenix(&app).filter(|exe| crate::inside::is_edited(exe)) {
+               finish(running(&exe), close);
+            }
+         }
+         if !close {
+            return Ok(());
+         }
+      }
       let _ = crate::shortcuts::sync(&app, &home.join("pandacord.exe"), true);
       // SAFETY: both strings are NUL-terminated and outlive the call. A
       // value that isn't there is not an error worth reporting.
@@ -1818,8 +1864,9 @@ mod windows {
                home.display()
             ));
          },
-         _ => alert("Pandacord is uninstalled. Discord itself was not changed."),
+         _ => inform("Pandacord is uninstalled.\n\nDiscord is as Discord shipped it."),
       }
+      Ok(())
    }
 
    #[cfg(test)]
@@ -1982,13 +2029,13 @@ mod windows {
       #[test]
       fn waits_for_a_process_to_exit() {
          let started = std::time::Instant::now();
-         super::wait_for_exit(u32::MAX, std::time::Duration::from_secs(15));
+         super::wait_for_exit(u32::MAX, Some(std::time::Duration::from_secs(15)));
          assert!(started.elapsed() < std::time::Duration::from_secs(1));
          let mut child = std::process::Command::new("cmd")
             .args(["/c", "ping -n 2 127.0.0.1 >nul"])
             .spawn()
             .unwrap();
-         super::wait_for_exit(child.id(), std::time::Duration::from_secs(15));
+         super::wait_for_exit(child.id(), None);
          assert!(child.try_wait().unwrap().is_some());
       }
 

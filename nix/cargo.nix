@@ -137,6 +137,7 @@ in
   windowsApps = [
     "phoenix-loader"
     "phoenix-inject"
+    "pandacord-version"
   ];
   windows =
     arch: rustflags:

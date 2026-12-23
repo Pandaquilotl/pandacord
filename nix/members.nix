@@ -90,6 +90,10 @@ let
         ++ lib.optional (has "phoenix-hook") ../crates/platform.rs
         ++ lib.optional (has "phoenix-runtime") ../wit
         ++ lib.optional (has "phoenix-runtime-desktop") ../crates/inject
+        ++ lib.optionals (has "pandacord-version") [
+          ../crates/inject/src/load_flags.rs
+          ../crates/loader/winres.rs
+        ]
         ++ lib.optionals (has "phoenix-inject") [
           ../crates/loader/winres.rs
           ../crates/inject/pandacord.ico
