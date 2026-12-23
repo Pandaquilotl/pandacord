@@ -54,14 +54,8 @@ jobs:
       - name: Check the pinned desktop builds and the ones Discord shipped since
         if: matrix.platform != 'android'
         run: |
-          pins=web/discord.json
-          # The member row locators miss on macOS 2.0.100825.
-          if [ "$PLATFORM" = macos-aarch64 ]; then
-            pins="$RUNNER_TEMP/pins.json"
-            jq 'del(.distros[].previous)' web/discord.json > "$pins"
-          fi
           missed=0
-          for list in "$pins" scripts/shipped-discord.json; do
+          for list in web/discord.json scripts/shipped-discord.json; do
             DISCORD_PINS="$list" sh scripts/check-discord.sh "$PLATFORM" target/dev-fast/sigscan "$RUNNER_TEMP/distro" || missed=1
             rm -rf "$RUNNER_TEMP/distro"
           done
