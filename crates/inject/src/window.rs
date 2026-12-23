@@ -372,7 +372,9 @@ const TIMER: usize = 1;
 /// The first item's control ID, past the IDs dialogs reserve.
 const FIRST: i32 = 100;
 
-const DT_WRAP: u32 = 0x10 | 0x800;
+/// `DT_WORDBREAK | DT_NOPREFIX | DT_EDITCONTROL`, the last to break a path that
+/// is wider than its line.
+const DT_WRAP: u32 = 0x10 | 0x800 | 0x2000;
 const DT_LINE: u32 = 0x4 | 0x20 | 0x800;
 const DT_MEASURE: u32 = 0x400;
 const DT_CENTER: u32 = 0x1;
@@ -797,8 +799,8 @@ impl Ui {
    }
 
    fn text(&self, text: &str, font: Handle, color: u32, area: Rect) -> Control {
-      // `SS_NOPREFIX`.
-      let window = self.child("STATIC", text, 0x80, 0, font, area);
+      // `SS_NOPREFIX | SS_EDITCONTROL`, to wrap as `measure` does.
+      let window = self.child("STATIC", text, 0x2080, 0, font, area);
       Control {
          window,
          look: None,

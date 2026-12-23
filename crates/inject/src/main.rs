@@ -751,6 +751,40 @@ mod windows {
       Ok(bytes)
    }
 
+   /// The running Discords that have Pandacord's files open or load it by
+   /// themselves, with their helper processes.
+   fn using_pandacord(local: &Path, app: &Path) -> Vec<(Handle, u32)> {
+      let mut using = Vec::new();
+      for app in crate::discord::installs(local).into_iter().chain([app.to_owned()]) {
+         let Some(exe) = crate::discord::phoenix(&app) else {
+            continue;
+         };
+         let open = running(&exe);
+         if crate::inside::is_edited(&exe)
+            || open.iter().any(|&(_, pid)| has_module(pid, "phoenix.dll".as_ref()))
+         {
+            using.extend(open);
+         } else {
+            finish(open, false);
+         }
+      }
+      using
+   }
+
+   /// Deletes `home`, trying for a few seconds: a program that just closed, or
+   /// an antivirus reading a file, can hold it a moment longer.
+   fn remove_home(home: &Path) -> io::Result<()> {
+      for _ in 0..15 {
+         match fs::remove_dir_all(home) {
+            Err(err) if err.kind() != io::ErrorKind::NotFound => {
+               thread::sleep(Duration::from_millis(200));
+            },
+            done => return done,
+         }
+      }
+      fs::remove_dir_all(home)
+   }
+
    /// Puts back every Discord that loads Pandacord by itself. True when one is
    /// open and has to wait.
    fn restore_all(local: &Path, app: &Path) -> misstep::Result<bool> {
@@ -1844,22 +1878,26 @@ mod windows {
          .and_then(crate::discord::app_in)
          .or_else(|| saved_app(home))
          .unwrap_or_else(|| default_app(local));
-      // First, since nothing is left to do it once the launcher is gone.
-      while restore_all(local, &app)? {
+      // Windows won't delete a folder a program runs in. A shortcut starts the
+      // launcher in its own, and the copy that uninstalls inherits that.
+      env::set_current_dir(env::temp_dir())?;
+      loop {
+         let open = using_pandacord(local, &app);
+         if open.is_empty() {
+            break;
+         }
          let close = ask(
-            "Discord is running.\n\nPandacord changed this Discord to load inside it, and can only \
-             put it back while Discord is closed. Close it now? A call you are in will end.",
+            "Discord is running with Pandacord.\n\nPandacord can only be removed while Discord is \
+             closed. Close it now? A call you are in will end.",
             "Close Discord",
          );
-         for app in crate::discord::installs(local).into_iter().chain([app.clone()]) {
-            if let Some(exe) = crate::discord::phoenix(&app).filter(|exe| crate::inside::is_edited(exe)) {
-               finish(running(&exe), close);
-            }
-         }
+         finish(open, close);
          if !close {
             return Ok(());
          }
       }
+      // First, since nothing is left to do it once the launcher is gone.
+      restore_all(local, &app)?;
       let _ = crate::shortcuts::sync(&app, &home.join("pandacord.exe"), true);
       crate::apps::unlist();
       // SAFETY: both strings are NUL-terminated and outlive the call. A
@@ -1871,11 +1909,11 @@ mod windows {
             wide("Pandacord").as_ptr(),
          );
       }
-      match fs::remove_dir_all(home) {
+      match remove_home(home) {
          Err(err) if err.kind() != io::ErrorKind::NotFound => {
             alert(&format!(
-               "The shortcuts are removed, but {} could not be deleted ({err}). Quit Discord and \
-                delete it.",
+               "Pandacord is uninstalled, but one folder is left.\n\nAnother program is using \
+                {}. Restart your PC, then delete that folder.\n\nDetails: {err}",
                home.display()
             ));
          },
