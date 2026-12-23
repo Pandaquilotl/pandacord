@@ -285,8 +285,9 @@ unsafe extern "C" fn wrap_detour(slot: usize, stack: *mut u8, rc: usize, ret: us
    if ANCHOR.get() == Some(&Anchor::Host) && !stack.is_null() {
       let extra = crate::folder_sidebar::extra();
       if extra > 0.0 {
-         // The host starts beside the server list, so the open folders' column
-         // would push it over and its right end under the chat.
+         // The open folders' column pushes the host over by its width, which
+         // the host has grown by too. Pulled back, it spans both columns and
+         // the channels instead of ending under the chat.
          // SAFETY: as below, `stack` is the render's finished stack `Div`.
          unsafe {
             let mut div = stack.cast::<RawDiv>().read_unaligned();

@@ -176,7 +176,7 @@ pub struct RailWidths {
    pub column: usize,
    /// The calls of `rail` in `column`, in each function that adds the two up,
    /// and in each that inlines `column`: `Workspace::render`, the chat's layout
-   /// and the user panel's, there only the calls whose width is taken off.
+   /// and, before its host div, the user panel's.
    pub sites:  Vec<usize>,
 }
 
@@ -224,30 +224,18 @@ pub fn rail_widths(ix: &Index<'_>) -> Found<RailWidths> {
    for read in [column, published] {
       wide.extend(ix.func(read)?.callers().iter().map(|func| func.start));
    }
-   // From 2.0.101321 the user panel's host adds the rail to the published width
-   // less the rail. The published width counts the second column, so only the
-   // rail taken off it is widened, which leaves the panel its own width.
+   // From 2.0.101321 the user panel sits in a host that takes its width from the
+   // published one, so it grows with a second column already.
    let panel = crate::locate::user_panel::user_panels(ix)
       .ok()
       .filter(|panel| matches!(panel.anchor, crate::locate::user_panel::Anchor::Host))
       .map(|panel| panel.render);
-   let after_published = |func: &Func<'_>, site: usize| {
-      func
-         .calls_at()
-         .into_iter()
-         .take_while(|&(at, _)| at < site)
-         .map(|(_, callee)| callee)
-         .filter(|&callee| callee == published || callee == sidebar.rail)
-         .last()
-         == Some(published)
-   };
    let sites = ix
       .call_sites(sidebar.rail)
       .into_iter()
       .filter(|&site| {
          ix.function(site).is_some_and(|func| {
-            wide.contains(&func.start)
-               && (panel != Some(func.start) || after_published(&func, site))
+            wide.contains(&func.start) && panel != Some(func.start)
          })
       })
       .collect();
