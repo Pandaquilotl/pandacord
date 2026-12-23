@@ -996,8 +996,9 @@ fn media_builder<'a>(
 }
 
 /// The sites in `func` that call a helper with `("gif", 3)` as its third
-/// and fourth arguments, the extension a URL is tested for.
-fn extension_calls(ix: &Index<'_>, abi: Abi, func: usize) -> Vec<usize> {
+/// and fourth arguments, as `(site, helper)`: the extension a URL is tested
+/// for, or from 102169 also the text a content type is searched for.
+fn extension_calls(ix: &Index<'_>, abi: Abi, func: usize) -> Vec<(usize, usize)> {
    let Some(body) = Body::at(ix, abi, func) else {
       return Vec::new();
    };
@@ -1015,7 +1016,12 @@ fn extension_calls(ix: &Index<'_>, abi: Abi, func: usize) -> Vec<usize> {
          };
          gif && call.int(3) == Some(Val::Imm(3))
       })
-      .filter_map(|call| usize::try_from(body.code[call.index].ip()).ok())
+      .filter_map(|call| {
+         Some((
+            usize::try_from(body.code[call.index].ip()).ok()?,
+            call.target?,
+         ))
+      })
       .collect()
 }
 
@@ -1023,7 +1029,6 @@ fn extension_calls(ix: &Index<'_>, abi: Abi, func: usize) -> Vec<usize> {
 /// the embed media helper, which only the builder calls. The item push and
 /// attachment favorite helpers test too and have other callers.
 fn extension_checks(ix: &Index<'_>, abi: Abi, build: Func<'_>) -> Found<(usize, usize)> {
-   let site = only(extension_calls(ix, abi, build.start), "builder gif extension tests")?;
    let mut callees = build.calls();
    callees.sort_unstable();
    callees.dedup();
@@ -1038,7 +1043,21 @@ fn extension_checks(ix: &Index<'_>, abi: Abi, build: Func<'_>) -> Found<(usize, 
       })
       .flat_map(|callee| extension_calls(ix, abi, callee))
       .collect();
-   Ok((site, only(embed, "embed gif extension tests")?))
+   shared_test(extension_calls(ix, abi, build.start), embed)
+}
+
+/// The builder's and the embed helper's calls to one extension test, from
+/// their `(site, helper)` calls taking `gif`. From 102169 on Windows the
+/// builder also searches the attachment's content type for `gif`, through a
+/// helper taking the same arguments that the embed helper never calls.
+fn shared_test(
+   mut build: Vec<(usize, usize)>,
+   embed: Vec<(usize, usize)>,
+) -> Found<(usize, usize)> {
+   let (embed, test) = only(embed, "embed gif extension tests")?;
+   build.retain(|&(_, helper)| helper == test);
+   let (site, _) = only(build, "builder gif extension tests")?;
+   Ok((site, embed))
 }
 
 /// Whether `func` stores a cleared `video` flag beside a `GifFavorite`'s width
@@ -1940,6 +1959,7 @@ fn item_stride(ix: &Index<'_>, abi: Abi, build: Func<'_>) -> Found<usize> {
 mod tests {
    use super::{
       gif_size,
+      shared_test,
       validate_ranges,
    };
 
@@ -1956,5 +1976,20 @@ mod tests {
       let fields = |src| [(0, 24), (src, 24), (48, 4), (52, 4), (56, 1)];
       assert_eq!(gif_size(&mut fields(24)).unwrap(), 64);
       assert!(gif_size(&mut fields(16)).is_err());
+   }
+
+   /// The calls taking `gif` in Windows 2.0.102169's builder and embed helper.
+   #[test]
+   fn gif_content_type_search_is_not_the_extension_test() {
+      const TEST: usize = 0x100;
+      const SEARCH: usize = 0x200;
+      let build = vec![(0x10, TEST), (0x20, SEARCH)];
+      assert_eq!(
+         shared_test(build.clone(), vec![(0x30, TEST)]),
+         Ok((0x10, 0x30))
+      );
+      assert!(shared_test(build, vec![(0x30, TEST), (0x40, SEARCH)]).is_err());
+      assert!(shared_test(vec![(0x20, SEARCH)], vec![(0x30, TEST)]).is_err());
+      assert!(shared_test(vec![(0x10, TEST), (0x20, TEST)], vec![(0x30, TEST)]).is_err());
    }
 }
