@@ -51,7 +51,7 @@ fn decode(code: &str) -> Option<String> {
       bits += 6;
       if bits >= 8 {
          bits -= 8;
-         bytes.push(held.to_be_bytes()[3 - bits / 8] >> (bits % 8));
+         bytes.push((held >> bits).to_be_bytes()[3]);
          held &= (1 << bits) - 1;
       }
    }
