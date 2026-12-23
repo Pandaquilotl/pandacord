@@ -34,6 +34,9 @@ pub enum Inside {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
    Start,
+   /// Starts Discord past the access gate only, for when the plugin runtime
+   /// crashes on a Discord build it doesn't know yet.
+   StartWithoutPlugins,
    InstallDiscord,
    /// Turns [`Inside`] on or off.
    Inside(bool),
@@ -67,6 +70,10 @@ impl State {
          Action::Start,
          "Start Discord with Pandacord".to_owned(),
       )];
+      actions.push((
+         Action::StartWithoutPlugins,
+         "Start without plugins\nFor when Discord crashes with Pandacord".to_owned(),
+      ));
       actions.push((
          Action::InstallDiscord,
          if self.phoenix.is_some() {
@@ -174,10 +181,10 @@ mod tests {
    #[test]
    fn the_install_link_depends_on_whether_phoenix_is_there() {
       let installed = state().actions();
-      assert!(installed[1].1.starts_with("Replace Discord Phoenix"));
+      assert!(installed[2].1.starts_with("Replace Discord Phoenix"));
       let mut fresh = state();
       fresh.phoenix = None;
-      assert!(fresh.actions()[1].1.starts_with("Install Discord Phoenix"));
+      assert!(fresh.actions()[2].1.starts_with("Install Discord Phoenix"));
       // Every line of the list is a title and a note.
       let list = &installed[1..installed.len() - 1];
       assert!(list.iter().all(|(_, label)| label.contains('\n')));

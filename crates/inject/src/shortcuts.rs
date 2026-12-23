@@ -67,9 +67,7 @@ struct ShellLink {
       unsafe extern "system" fn(*mut c_void, *mut u16, i32, *mut c_void, u32) -> i32,
    _ids:            [usize; 3],
    set_description: SetText,
-   _working_dir:    [usize; 3],
-   set_arguments:   SetText,
-   _hotkey_show:    [usize; 4],
+   _dir_to_show:    [usize; 8],
    get_icon:        unsafe extern "system" fn(*mut c_void, *mut u16, i32, *mut i32) -> i32,
    set_icon:        unsafe extern "system" fn(*mut c_void, *const u16, i32) -> i32,
    _relative:       [usize; 2],
@@ -188,18 +186,15 @@ fn new_link() -> misstep::Result<(Com, Com)> {
 fn create(
    shortcut: &Path,
    target: &Path,
-   args: &str,
    description: &str,
    icon: &Path,
 ) -> misstep::Result<()> {
    let (link, file) = new_link()?;
    let shell = link.vtable::<ShellLink>();
-   let (target, args, description, icon) =
-      (wide(target), wide(args), wide(description), wide(icon));
+   let (target, description, icon) = (wide(target), wide(description), wide(icon));
    // SAFETY: a live `IShellLinkW` and NUL-terminated strings.
    unsafe {
       check((shell.set_path)(link.0, target.as_ptr()), "SetPath")?;
-      check((shell.set_arguments)(link.0, args.as_ptr()), "SetArguments")?;
       check(
          (shell.set_description)(link.0, description.as_ptr()),
          "SetDescription",
@@ -217,33 +212,18 @@ fn create(
    )
 }
 
-/// The Start Menu and Desktop shortcuts, and a Start Menu one for access gate
-/// only, for when the runtime crashes on a Discord build it doesn't know yet.
-/// Adds them when missing, or removes them.
+/// The Start Menu and Desktop shortcuts. Adds them when missing, or removes
+/// them.
 pub fn sync(app: &Path, launcher: &Path, remove: bool) -> misstep::Result<()> {
    let programs = known_folder(&FOLDER_PROGRAMS)?;
    let desktop = known_folder(&FOLDER_DESKTOP)?;
    let links = [
-      (programs.join("Pandacord.lnk"), "", "Discord with Pandacord"),
-      (desktop.join("Pandacord.lnk"), "", "Discord with Pandacord"),
-      (
-         programs.join("Pandacord (access gate only).lnk"),
-         "--no-runtime",
-         "Discord past the access gate, without plugins",
-      ),
-      (
-         programs.join("Pandacord Installer.lnk"),
-         "--manage",
-         "Install, repair, switch or uninstall Pandacord",
-      ),
-      (
-         programs.join("Pandacord (switch to standard Discord).lnk"),
-         "--switch stock",
-         "Close Discord Phoenix and start the standard Discord",
-      ),
+      programs.join("Pandacord.lnk"),
+      desktop.join("Pandacord.lnk"),
    ];
    if remove {
-      for (lnk, ..) in &links {
+      let _ = remove_extras();
+      for lnk in &links {
          let _ = fs::remove_file(lnk);
       }
       let icon = crate::discord::client(app).unwrap_or_else(|| app.join("Discord.exe"));
@@ -255,9 +235,9 @@ pub fn sync(app: &Path, launcher: &Path, remove: bool) -> misstep::Result<()> {
       return Ok(());
    }
    init_com()?;
-   for (lnk, args, description) in &links {
+   for lnk in &links {
       if !lnk.exists() {
-         create(lnk, launcher, args, description, launcher)?;
+         create(lnk, launcher, "Discord with Pandacord", launcher)?;
       }
    }
    Ok(())
@@ -273,6 +253,20 @@ pub fn remove_legacy() -> misstep::Result<()> {
       programs.join("Sunbird (access gate only).lnk"),
    ] {
       let _ = fs::remove_file(lnk);
+   }
+   Ok(())
+}
+
+/// Removes the Start Menu shortcuts older launchers made for what the installer
+/// window does.
+pub fn remove_extras() -> misstep::Result<()> {
+   let programs = known_folder(&FOLDER_PROGRAMS)?;
+   for name in [
+      "Pandacord (access gate only).lnk",
+      "Pandacord Installer.lnk",
+      "Pandacord (switch to standard Discord).lnk",
+   ] {
+      let _ = fs::remove_file(programs.join(name));
    }
    Ok(())
 }
@@ -491,7 +485,7 @@ mod tests {
       init_com().unwrap();
       let icon_after = |target: &Path, icon: &Path| {
          let lnk = dir.join("Pandacord.lnk");
-         create(&lnk, target, "", "", icon).unwrap();
+         create(&lnk, target, "", icon).unwrap();
          brand(&lnk, &app, &launcher).unwrap();
          Shortcut::load(&lnk).unwrap().icon
       };
