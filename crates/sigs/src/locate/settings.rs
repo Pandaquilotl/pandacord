@@ -1505,18 +1505,24 @@ pub fn optimistic_delete<'ix>(ix: &'ix Index<'ix>, handler: Func<'ix>) -> Found<
       let beside = |start| Some((start, delete_beside(ix.func(start).ok()?, any_remove)?));
       siblings.iter().filter_map(|&start| beside(start)).collect::<Vec<_>>()
    };
+   let takes_message = |&(sibling, _): &(usize, Vec<usize>)| {
+      ix.func(sibling)
+         .is_ok_and(|func| delete_ids(ix, &func).takes_message())
+   };
    let mut found = found_in(&siblings, false);
    if found.is_empty() {
       found = found_in(&wider_siblings(handler.start, &parents, &siblings, 3), false);
+      // macOS 2.0.102200 has another pair that shares the lock, whose sibling
+      // takes no message.
+      if found.len() > 1 {
+         found.retain(takes_message);
+      }
    }
    if found.is_empty() {
       // 100825 on macOS calls the removal straight from the handler, the
       // store's delete and the channel's, so each finds the other beside it.
       found = found_in(&paired_siblings(handler.start, &parents), false);
-      found.retain(|&(sibling, _)| {
-         ix.func(sibling)
-            .is_ok_and(|func| delete_ids(ix, &func).takes_message())
-      });
+      found.retain(takes_message);
    }
    if found.is_empty() {
       // macOS x86-64 2.0.101557's sibling calls only two of the shared

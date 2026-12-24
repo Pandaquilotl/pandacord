@@ -411,6 +411,33 @@ fn spilled_pane(value: &Expr, editor: isize) -> bool {
    matches!(value, Expr::Offset(base, offset) if *offset == editor && matches!(**base, Expr::Arg(_)))
 }
 
+/// The frame slots, as base and offset, that one of `homes` is stored to.
+fn spill_slots(ix: &Index<'_>, body: &[Step], homes: &[Reg]) -> Vec<(Reg, isize)> {
+   let frame = |base: Reg| {
+      base == ix.isa.sp()
+         || match ix.isa {
+            Isa::Aarch64 => base == 29,
+            Isa::Thumb2 => false,
+            #[cfg(desktop_locators)]
+            Isa::X86_64 { .. } => base == 5,
+         }
+   };
+   body
+      .iter()
+      .filter_map(|step| {
+         match step.op {
+            Op::Store {
+               base,
+               offset,
+               size: 8,
+               value: Value::Reg(reg),
+            } if homes.contains(&reg) && frame(base) => Some((base, offset)),
+            _ => None,
+         }
+      })
+      .collect()
+}
+
 /// The editable branch clones the editor from the saved pane argument, then
 /// reads that clone as a `RichTextState` entity. The mode switch above it can
 /// be an indirect jump table. x86 builds spill the saved pane to a frame slot
@@ -434,27 +461,18 @@ fn draws_editor(ix: &Index<'_>, render: &Func<'_>, editor: usize) -> bool {
          homes.push(dst);
       }
    });
-   let frame = |base: Reg| {
-      base == ix.isa.sp()
-         || match ix.isa {
-            Isa::Aarch64 => base == 29,
-            Isa::Thumb2 => false,
-            #[cfg(desktop_locators)]
-            Isa::X86_64 { .. } => base == 5,
-         }
-   };
-   let slots = body
+   let slots = spill_slots(ix, &body, &homes);
+   // macOS arm64 2.0.102200 reloads the spilled pane after it loads the
+   // editor's offset, so the reload is part of the traced window.
+   let from_slot = slots
       .iter()
-      .filter_map(|step| {
-         match step.op {
-            Op::Store {
-               base,
-               offset,
-               size: 8,
-               value: Value::Reg(reg),
-            } if homes.contains(&reg) && frame(base) => Some((base, offset)),
-            _ => None,
-         }
+      .map(|&(base, at)| {
+         let home = if base == ix.isa.sp() {
+            Expr::Stack(at)
+         } else {
+            Expr::Arg(base).offset(at)
+         };
+         home.field(0, 8).offset(offset)
       })
       .collect::<Vec<_>>();
    body.iter().enumerate().any(|(at, step)| {
@@ -497,6 +515,7 @@ fn draws_editor(ix: &Index<'_>, render: &Func<'_>, editor: usize) -> bool {
                read = Some(target);
             } else if saved.contains(&regs.get(pane))
                || reloaded.as_ref() == Some(&regs.get(pane))
+               || from_slot.contains(&regs.get(pane))
                || spilled_pane(&regs.get(pane), offset)
             {
                clone = Some(regs.get(slot));
@@ -689,4 +708,77 @@ pub fn locate(ix: &Index<'_>) -> Found<ComposerInput> {
       insert,
       field,
    })
+}
+
+#[cfg(test)]
+mod tests {
+   use std::borrow::Cow;
+
+   use phoenix_hook::image::{
+      Format,
+      FunctionStarts,
+      Segment,
+   };
+
+   use super::{
+      RICH,
+      draws_editor,
+   };
+   use crate::index::{
+      Index,
+      Isa,
+      test_image::{
+         BASE,
+         image,
+      },
+   };
+
+   #[test]
+   fn a_pane_reloaded_after_the_editors_offset_draws_it() {
+      const NOP: u32 = 0xD503_201F;
+      const RET: u32 = 0xD65F_03C0;
+      const NAME: usize = 0x2000;
+      const EDITOR: usize = 0x1B00;
+      let render = [
+         0xAA00_03F9, // mov x25, x0
+         0xF900_57F9, // str x25, [sp, #0xa8]
+         0x5283_600A, // mov w10, #0x1b00
+         0x9106_E3E8, // add x8, sp, #0x1b8
+         0xF940_57E9, // ldr x9, [sp, #0xa8]
+         0x8B0A_0120, // add x0, x9, x10
+         0x9400_0004, // bl clone
+         0x9106_E3E0, // add x0, sp, #0x1b8
+         0x9400_000F, // bl read
+         RET,
+      ];
+      // Longer than an outlined stub, which the calls would be followed through.
+      let clone = [
+         NOP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, RET,
+      ];
+      let read_at = BASE + 4 * (render.len() + clone.len());
+      let delta = u32::try_from(NAME - read_at).unwrap();
+      // adr x0, NAME
+      let mut read = clone;
+      read[0] = 0x1000_0000 | (delta & 3) << 29 | (delta >> 2) << 5;
+      let mut code = render
+         .into_iter()
+         .chain(clone)
+         .chain(read)
+         .flat_map(u32::to_le_bytes)
+         .collect::<Vec<_>>();
+      let starts = BASE + code.len();
+      code.extend([1, 40, 52]);
+      let mut image = image(Format::MachO, code);
+      image.function_starts = Some(FunctionStarts::new(starts, 3, BASE - 1));
+      image.segments.push(Segment {
+         addr:       NAME,
+         bytes:      Cow::Borrowed(RICH),
+         executable: false,
+         writable:   false,
+      });
+      let ix = Index::new(&image, Isa::Aarch64);
+      let render = ix.func(BASE).unwrap();
+      assert!(draws_editor(&ix, &render, EDITOR));
+      assert!(!draws_editor(&ix, &render, EDITOR + 8));
+   }
 }
