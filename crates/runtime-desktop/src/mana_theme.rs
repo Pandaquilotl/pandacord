@@ -376,6 +376,10 @@ const fn layout_within_bounds(size: usize, colors_size: usize, layout: ManaTheme
       && layout.pre_filter + 16 <= size
       && layout.base_theme < size
       && layout.gradient_tag < size
+      && match layout.shared {
+         Some(at) => at + 8 <= size,
+         None => true,
+      }
 }
 
 /// Locates, self-tests, and hooks `App::set_global::<ManaTheme>` during
@@ -1750,6 +1754,7 @@ fn snapshot_base_raw(hooks: &Hooks, incoming: &[u8]) -> AlignedBuf {
    let mut raw = AlignedBuf::from_bytes(incoming);
    bump_theme_ref_arc(hooks, raw.as_bytes());
    bump_pre_filter_arc(hooks, raw.as_bytes());
+   bump_shared_arc(hooks, raw.as_bytes());
 
    let dummy_ptr = hooks.dummy_colors_ptr();
    let bytes = raw.as_bytes_mut();
@@ -1760,9 +1765,11 @@ fn snapshot_base_raw(hooks: &Hooks, incoming: &[u8]) -> AlignedBuf {
 }
 
 /// Clones a `BaseSnapshot`'s raw `ManaTheme` bytes, incrementing its `ThemeRef`
-/// `Arc` strong count if tag 1 so the clone is independently droppable.
+/// `Arc` strong count if tag 1, and its shared `Arc`'s, so the clone is
+/// independently droppable.
 fn clone_base_raw(hooks: &Hooks, base: &AlignedBuf) -> AlignedBuf {
    bump_theme_ref_arc(hooks, base.as_bytes());
+   bump_shared_arc(hooks, base.as_bytes());
    base.clone()
 }
 
@@ -1789,6 +1796,19 @@ fn bump_pre_filter_arc(hooks: &Hooks, raw: &[u8]) {
          let strong = unsafe { &*(ptr as *const AtomicUsize) };
          strong.fetch_add(1, Ordering::Relaxed);
       }
+   }
+}
+
+fn bump_shared_arc(hooks: &Hooks, raw: &[u8]) {
+   let Some(field) = hooks.layout.shared else {
+      return;
+   };
+   let ptr = read_usize(raw, field);
+   if ptr != 0 {
+      // SAFETY: `ManaTheme` drops a non-null pointer here as an `ArcInner`,
+      // whose first word is the `AtomicUsize` strong count.
+      let strong = unsafe { &*(ptr as *const AtomicUsize) };
+      strong.fetch_add(1, Ordering::Relaxed);
    }
 }
 
@@ -1912,7 +1932,10 @@ pub(crate) mod tests {
       sync::{
          Mutex,
          PoisonError,
-         atomic::Ordering,
+         atomic::{
+            AtomicUsize,
+            Ordering,
+         },
       },
    };
 
@@ -1932,6 +1955,7 @@ pub(crate) mod tests {
       ThemeMode,
       WATCH_STATE,
       apply_file,
+      clone_base_raw,
       commit_generation,
       flush_pending_inner,
       handle_set_global,
@@ -1947,6 +1971,7 @@ pub(crate) mod tests {
       set_quick_css,
       set_theme_settings,
       show_saved,
+      snapshot_base_raw,
       sync_radius_scale,
    };
 
@@ -1974,10 +1999,8 @@ pub(crate) mod tests {
       state.active_spec.as_ref()?.dark.tokens.get(token).copied()
    }
 
-   /// The rules follow a mode Discord sets through `set_global` or for one
-   /// window, and the next flush repaints for it once.
-   #[test]
-   fn a_mode_switch_outside_the_flush_leaves_a_repaint_pending() {
+   /// Hooks for a theme of two color tokens, which nothing drops.
+   fn stand_in() -> Hooks {
       const COLORS: usize = 16;
       unsafe extern "C" fn set_global(_: *mut c_void, _: *mut u8) {}
       unsafe extern "C" fn sync_pool(_: *const c_void, _: *mut c_void) -> bool {
@@ -1993,9 +2016,7 @@ pub(crate) mod tests {
             _ => std::ptr::null_mut(),
          }
       }
-      let _guard = TEST_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-      reset_for_test();
-      let hooks = Hooks {
+      Hooks {
          orig_set_global: set_global,
          sync_pool,
          sync_theme,
@@ -2012,9 +2033,51 @@ pub(crate) mod tests {
             base_theme:       48,
             gradient_tag:     49,
             gradient_none:    0,
+            shared:           None,
          },
          dummy_colors: Box::new([0; COLORS / 8]),
+      }
+   }
+
+   #[test]
+   fn every_copy_of_a_theme_takes_its_shared_count() {
+      const SHARED: usize = 56;
+      unsafe extern "C" fn drop_in_place(theme: *mut u8) {
+         // SAFETY: the test's theme holds a pointer to its count at `SHARED`.
+         let count = unsafe { &*theme.add(SHARED).cast::<*const AtomicUsize>().read_unaligned() };
+         count.fetch_sub(1, Ordering::Relaxed);
+      }
+      let stand_in = stand_in();
+      let hooks = Hooks {
+         drop_in_place,
+         size: SHARED + 8,
+         layout: ManaThemeLayout {
+            shared: Some(SHARED),
+            ..stand_in.layout
+         },
+         ..stand_in
       };
+      let count = AtomicUsize::new(1);
+      let mut theme = AlignedBuf::filled(hooks.size, 0);
+      theme.words[4] = u64::MAX;
+      theme.words[SHARED / 8] = std::ptr::from_ref(&count) as u64;
+      let mut snapshot = snapshot_base_raw(&hooks, theme.as_bytes());
+      let mut copy = clone_base_raw(&hooks, &snapshot);
+      assert_eq!(count.load(Ordering::Relaxed), 3);
+      for theme in [&mut theme, &mut snapshot, &mut copy] {
+         // SAFETY: each holds the count it took.
+         unsafe { (hooks.drop_in_place)(theme.as_mut_ptr()) };
+      }
+      assert_eq!(count.load(Ordering::Relaxed), 0);
+   }
+
+   /// The rules follow a mode Discord sets through `set_global` or for one
+   /// window, and the next flush repaints for it once.
+   #[test]
+   fn a_mode_switch_outside_the_flush_leaves_a_repaint_pending() {
+      let _guard = TEST_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+      reset_for_test();
+      let hooks = stand_in();
       let tables = [[0xFF00_0000_u32, 0xFFFF_FFFF, 0, 0], [0xFFFF_FFFF, 0xFF00_0000, 0, 0]];
       let [mut dark, mut light] = tables.each_ref().map(|table| {
          let mut words = [0_u64; 7];

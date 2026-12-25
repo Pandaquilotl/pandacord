@@ -493,11 +493,13 @@ pub fn gpui(ix: &Index<'_>) -> Found<Gpui> {
 /// Settings rows that build a Mana `Switch` and then set its label,
 /// description and `on_change` and turn it into a `Div`, in that order.
 /// 2.0.101557 moved the Developer Mode row to a new component that builds no
-/// `Switch`, and 2.0.101989 builds the System rows through another one.
-const SWITCH_ROWS: [&[u8]; 3] = [
+/// `Switch`, 2.0.101989 builds the System rows through another one, and
+/// 2.0.102200 does the same to the saturation row.
+const SWITCH_ROWS: [&[u8]; 4] = [
    b"set-devmode",
    b"system-start-minimized",
    b"a11y-desaturate",
+   b"overlay-limited-interaction",
 ];
 
 /// The first of [`SWITCH_ROWS`] that builds a `Switch`.

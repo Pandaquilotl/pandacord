@@ -414,7 +414,8 @@ fn img_new(ix: &Index<'_>, interactivity: usize) -> Found<(usize, Vec<usize>)> {
 }
 
 /// How many calls below `func` an `Interactivity` is copied into the element
-/// it returns, at most `most`, each call handed `func`'s own return slot.
+/// it returns, at most `most`, each call handed `func`'s own return slot or
+/// building the element `func` moves there.
 fn builds_element(ix: &Index<'_>, func: usize, interactivity: usize, most: usize) -> Option<usize> {
    let isa = ix.isa;
    let (out, len) = (isa.slot()?, isa.arg(2)?);
@@ -426,13 +427,18 @@ fn builds_element(ix: &Index<'_>, func: usize, interactivity: usize, most: usize
    }
    let most = most.checked_sub(1)?;
    let mut handed = Vec::new();
+   let mut filled = Vec::new();
    flow::follow(isa, &steps, out, |step, holds| {
       if let Op::Call(callee) = step.op
          && holds(out)
       {
          handed.push(callee);
       }
+      if flow::calls(step) && isa.arg(0).is_some_and(&holds) {
+         filled.push(step.at);
+      }
    });
+   handed.extend(moved_in(isa, &steps, &filled, interactivity));
    handed
       .into_iter()
       .filter_map(|callee| builds_element(ix, callee, interactivity, most))
@@ -440,11 +446,37 @@ fn builds_element(ix: &Index<'_>, func: usize, interactivity: usize, most: usize
       .map(|wrappers| wrappers + 1)
 }
 
+/// The calls that build in the frame what one of the copies at `filled` moves
+/// into the return slot. 2.0.102200's `img(&str)` keeps the path beside the
+/// `Img` that `img` returns, so it can't hand on its own slot.
+fn moved_in(isa: Isa, steps: &[Step], filled: &[usize], interactivity: usize) -> Vec<usize> {
+   let (Some(out), Some(from), Some(len)) = (isa.slot(), isa.arg(1), isa.arg(2)) else {
+      return Vec::new();
+   };
+   let mut built = HashMap::<isize, usize>::new();
+   let mut moved = Vec::new();
+   flow::walk(isa, steps, |_, step, regs| {
+      if filled.contains(&step.at)
+         && let (Val::Stack(slot), Val::Imm(size)) =
+            (regs[usize::from(from)], regs[usize::from(len)])
+         && usize::try_from(size)
+            .is_ok_and(|size| (interactivity..interactivity + 0x400).contains(&size))
+      {
+         moved.extend(built.get(&slot).copied());
+      }
+      if let (Op::Call(callee), Val::Stack(slot)) = (step.op, regs[usize::from(out)]) {
+         built.insert(slot, callee);
+      }
+   });
+   moved
+}
+
 #[cfg(test)]
 mod tests {
    use phoenix_hook::arm64::Insn;
 
    use super::{
+      builds_element,
       reads_before_writing,
       x86_bytes_read_reg,
    };
@@ -454,6 +486,10 @@ mod tests {
       Op,
       Step,
       Value,
+      test_image::{
+         BASE,
+         arm64_functions,
+      },
    };
 
    const X2: u8 = 2;
@@ -662,5 +698,36 @@ mod tests {
       ));
       let addressed = step(Op::Addr { reg: X2, target: 0x2000 }, 1 << X2);
       assert!(!reads_before_writing(Isa::Aarch64, None, &[addressed], X2));
+   }
+
+   #[test]
+   fn an_element_built_in_the_frame_and_moved_out_is_found() {
+      const NOP: u32 = 0xD503_201F;
+      const RET: u32 = 0xD65F_03C0;
+      let img_of_path = [
+         0xD117_83FF, // sub sp, sp, #0x5e0
+         0xAA08_03F3, // mov x19, x8
+         0x9101_63E8, // add x8, sp, #0x58
+         0x9400_0007, // bl img
+         0x9101_63E1, // add x1, sp, #0x58
+         0xAA13_03E0, // mov x0, x19
+         0x5280_AD02, // mov w2, #0x568
+         0x9400_0011, // bl memcpy
+         0x9117_83FF, // add sp, sp, #0x5e0
+         RET,
+      ];
+      let img = [
+         0x5280_9F02, // mov w2, #0x4f8
+         0x9400_000D, // bl memcpy
+         NOP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, RET,
+      ];
+      // Longer than an outlined stub, which the calls would be followed through.
+      let memcpy = [
+         NOP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, RET,
+      ];
+      arm64_functions(&[&img_of_path, &img, &memcpy], |ix| {
+         assert_eq!(builds_element(ix, BASE, 0x4F8, 2), Some(1));
+         assert_eq!(builds_element(ix, BASE, 0x570, 2), None);
+      });
    }
 }

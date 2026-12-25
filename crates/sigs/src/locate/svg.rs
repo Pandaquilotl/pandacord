@@ -199,17 +199,32 @@ pub fn asset_load(ix: &Index<'_>) -> Found<usize> {
       })
       .collect::<Vec<_>>();
    slots.dedup();
-   let mut start = one("bundled SVG record", &slots)?;
+   let bundled = one("bundled SVG record", &slots)?;
+   let mut start = bundled;
    while let Some(previous) = start.checked_sub(24)
       && record(previous).is_some()
    {
       start = previous;
    }
-   let descriptors = image
-      .pointers_to(start)
-      .into_iter()
-      .filter(|&descriptor| !ix.loaders(descriptor..descriptor + 1).is_empty())
-      .collect::<Vec<_>>();
+   // Data ahead of the bundle can pass for a record, as a price does on macOS
+   // 2.0.102200, so the bundle starts at the first one a descriptor whose
+   // count reaches `BUNDLED_SVG` points at.
+   let descriptors = (start..=bundled)
+      .step_by(24)
+      .map(|start| {
+         image
+            .pointers_to(start)
+            .into_iter()
+            .filter(|&descriptor| {
+               image
+                  .read_usize(descriptor + 8)
+                  .is_some_and(|count| count > (bundled - start) / 24)
+                  && !ix.loaders(descriptor..descriptor + 1).is_empty()
+            })
+            .collect::<Vec<_>>()
+      })
+      .find(|descriptors| !descriptors.is_empty())
+      .unwrap_or_default();
    let descriptor = one("asset bundle", &descriptors)?;
    // The bundle's iterator loads the descriptor too, but never branches; the
    // loader searches the sorted records.
@@ -309,4 +324,69 @@ pub fn svg_layout(ix: &Index<'_>, svg: &SvgBuilders) -> Found<SvgLayout> {
       layout,
       style_box: svg.style_box,
    })
+}
+
+#[cfg(test)]
+mod tests {
+   use std::borrow::Cow;
+
+   use phoenix_hook::image::{
+      Format,
+      FunctionStarts,
+      Segment,
+   };
+
+   use super::{
+      BUNDLED_SVG,
+      asset_load,
+   };
+   use crate::index::{
+      Index,
+      Isa,
+      test_image::{
+         BASE,
+         image,
+      },
+   };
+
+   #[test]
+   fn data_that_passes_for_a_record_does_not_start_the_bundle() {
+      const TEXT: usize = 0x2000;
+      const DATA: usize = 0x3000;
+      const DESCRIPTOR: usize = DATA + 2 * 24;
+      let mut text = BUNDLED_SVG.to_vec();
+      text.extend(b"$9.99");
+      let words = [
+         [TEXT + BUNDLED_SVG.len(), 5, 0],
+         [TEXT, BUNDLED_SVG.len(), 0],
+         [DATA + 24, 1, 0],
+      ];
+      // adr x0, DESCRIPTOR
+      let delta = u32::try_from(DESCRIPTOR - BASE).unwrap();
+      let mut code = [
+         0x1000_0000 | (delta & 3) << 29 | (delta >> 2) << 5,
+         0xB400_0040, // cbz x0, ret
+         0xD503_201F, // nop
+         0xD65F_03C0, // ret
+      ]
+      .into_iter()
+      .flat_map(u32::to_le_bytes)
+      .collect::<Vec<_>>();
+      let starts = BASE + code.len();
+      code.push(1);
+      let mut image = image(Format::MachO, code);
+      image.function_starts = Some(FunctionStarts::new(starts, 1, BASE - 1));
+      for (addr, bytes) in [
+         (TEXT, text),
+         (DATA, words.as_flattened().iter().flat_map(|word| word.to_le_bytes()).collect()),
+      ] {
+         image.segments.push(Segment {
+            addr,
+            bytes: Cow::Owned(bytes),
+            executable: false,
+            writable: false,
+         });
+      }
+      assert_eq!(asset_load(&Index::new(&image, Isa::Aarch64)), Ok(BASE));
+   }
 }

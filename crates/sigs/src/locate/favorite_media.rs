@@ -781,6 +781,9 @@ fn attachment_renderer(ix: &Index<'_>, animation: usize) -> Found<(usize, bool)>
 /// byte and calls the wrapper's callee with a pointer to it first in the
 /// captures it passes.
 fn clickable_wrapper(ix: &Index<'_>, abi: Abi, render: usize) -> Found<(usize, ClickFlag)> {
+   // The closure is 928 bytes on Linux 2.0.102191 and 1222 on 2.0.102200.
+   const CLOSURE: usize = 2048;
+
    let flag = abi.reg(1);
    let writes = |insn: &Instruction, reg: Register| {
       insn.op0_kind() == OpKind::Register && insn.op0_register().full_register() == reg
@@ -796,7 +799,7 @@ fn clickable_wrapper(ix: &Index<'_>, abi: Abi, render: usize) -> Found<(usize, C
       .filter_map(|callee| {
          let code = ix
             .function(callee)
-            .filter(|func| func.size() <= 1024)
+            .filter(|func| func.size() <= CLOSURE)
             .and_then(|func| decode(ix, func))?;
          code.iter().enumerate().find_map(|(at, load)| {
             let reg = load.op0_register().full_register();
