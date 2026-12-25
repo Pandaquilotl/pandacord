@@ -741,26 +741,15 @@ pub fn locate(ix: &Index<'_>) -> Found<ComposerInput> {
 
 #[cfg(test)]
 mod tests {
-   use std::borrow::Cow;
-
-   use phoenix_hook::image::{
-      Format,
-      FunctionStarts,
-      Segment,
-   };
-
    use super::{
       RICH,
       draws_editor,
       typing,
    };
-   use crate::index::{
-      Index,
-      Isa,
-      test_image::{
-         BASE,
-         image,
-      },
+   use crate::index::test_image::{
+      BASE,
+      adr,
+      arm64_data,
    };
 
    const NOP: u32 = 0xD503_201F;
@@ -769,44 +758,6 @@ mod tests {
    const LEAF: [u32; 13] = [
       NOP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, RET,
    ];
-
-   /// Runs `test` on an arm64 image of `functions`, one after the other from
-   /// `BASE`, with `data` at its addresses.
-   fn arm64<T>(
-      functions: &[&[u32]],
-      data: &[(usize, &[u8])],
-      test: impl FnOnce(&Index<'_>) -> T,
-   ) -> T {
-      let mut code = functions
-         .concat()
-         .into_iter()
-         .flat_map(u32::to_le_bytes)
-         .collect::<Vec<_>>();
-      let starts = BASE + code.len();
-      code.push(1);
-      code.extend(
-         functions[..functions.len() - 1]
-            .iter()
-            .map(|function| u8::try_from(function.len() * 4).unwrap()),
-      );
-      let mut image = image(Format::MachO, code);
-      image.function_starts = Some(FunctionStarts::new(starts, functions.len(), BASE - 1));
-      image.segments.extend(data.iter().map(|&(addr, bytes)| {
-         Segment {
-            addr,
-            bytes: Cow::Borrowed(bytes),
-            executable: false,
-            writable: false,
-         }
-      }));
-      test(&Index::new(&image, Isa::Aarch64))
-   }
-
-   /// `adr`, into register `reg`, from the instruction at index `at`.
-   fn adr(reg: u32, at: usize, target: usize) -> u32 {
-      let delta = u32::try_from(target - (BASE + 4 * at)).unwrap();
-      0x1000_0000 | (delta & 3) << 29 | (delta >> 2) << 5 | reg
-   }
 
    #[test]
    fn a_pane_reloaded_after_the_editors_offset_draws_it() {
@@ -826,7 +777,7 @@ mod tests {
       ];
       let mut read = LEAF;
       read[0] = adr(0, render.len() + LEAF.len(), NAME);
-      arm64(&[&render, &LEAF, &read], &[(NAME, RICH)], |ix| {
+      arm64_data(&[&render, &LEAF, &read], &[(NAME, RICH)], |ix| {
          let render = ix.func(BASE).unwrap();
          assert!(draws_editor(ix, &render, EDITOR));
          assert!(!draws_editor(ix, &render, EDITOR + 8));
@@ -871,7 +822,7 @@ mod tests {
          .flat_map(|word: &usize| word.to_le_bytes())
          .collect::<Vec<_>>();
       let typed = |text: &[u8]| {
-         arm64(
+         arm64_data(
             &[&action, &callback, &LEAF, &LEAF],
             &[(NAME, RICH), (TEXT, text), (VTABLE, &vtable)],
             typing,

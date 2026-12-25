@@ -25,6 +25,8 @@ use crate::{
 pub const HOME: &[u8] = b"rail-home";
 /// A server folder's element id.
 pub const FOLDER: &[u8] = b"rail-folder";
+/// A server folder's context menu, whose name the folder's drawing loads.
+const FOLDER_MENU: &[u8] = b"folder-menu";
 /// The list's element id, which the server list's render names it with.
 pub const LIST: &[u8] = b"rail-list";
 /// The key Discord kept the open folders under before `guilds_bar`'s, which
@@ -88,7 +90,7 @@ pub struct Folders {
 /// with `ENTRY_CALLERS` callers.
 pub fn item(ix: &Index<'_>) -> Found<usize> {
    let home = loader(ix, HOME)?;
-   let folder = loader(ix, FOLDER)?;
+   let folder = folder_loader(ix)?;
    // Build 2383 draws folders in a callee of the entry's own.
    let outlined = || {
       ix.func(folder)
@@ -197,7 +199,7 @@ pub fn folders(ix: &Index<'_>) -> Found<Folders> {
 
    let filled = self_offsets(ix, sync, ix.isa.arg(0))?;
    let expanded = one("the open folders' field", &filled)?;
-   let folder = loader(ix, FOLDER)?;
+   let folder = folder_loader(ix)?;
    // `Rail` is reloaded past a branch there, so any base counts.
    let first = ix.isa.arg(0);
    let reads = ix.func(folder)?.flat_steps().iter().any(
@@ -385,7 +387,7 @@ pub struct FolderRow {
 /// points at a stack slot, which an earlier load of a whole word filled.
 pub fn folder_row(ix: &Index<'_>) -> Found<FolderRow> {
    let expanded = folders(ix)?.expanded;
-   let draw = loader(ix, FOLDER)?;
+   let draw = folder_loader(ix)?;
    if draw == item(ix)? {
       return Err(format!("{draw:#x} draws folders with the other entries"));
    }
@@ -825,6 +827,14 @@ fn until_written(steps: &[Step], reg: Reg) -> &[Step] {
    &steps[..end]
 }
 
+/// The one function drawing a folder. 2.0.102213 reads every entry's id from a
+/// table, so no code loads [`FOLDER`] and the folder's menu names it.
+pub(crate) fn folder_loader(ix: &Index<'_>) -> Found<usize> {
+   loader(ix, FOLDER).or_else(|err| {
+      loader(ix, FOLDER_MENU).map_err(|menu| format!("{err}, and {menu}"))
+   })
+}
+
 /// The one function loading `key`. Ids sit back to back without a NUL, so
 /// this counts loads of the id's first byte, as `counts` does.
 pub(crate) fn loader(ix: &Index<'_>, key: &[u8]) -> Found<usize> {
@@ -842,4 +852,26 @@ pub(crate) fn loader(ix: &Index<'_>, key: &[u8]) -> Found<usize> {
    funcs.sort_unstable();
    funcs.dedup();
    one(&format!("{name} loader"), &funcs)
+}
+
+#[cfg(test)]
+mod tests {
+   use super::folder_loader;
+   use crate::index::test_image::{
+      BASE,
+      adr,
+      arm64_data,
+   };
+
+   #[test]
+   fn a_folder_whose_id_sits_in_a_table_is_found_by_its_menu() {
+      const RET: u32 = 0xD65F_03C0;
+      const IDS: usize = 0x2000;
+      const MENU: usize = 0x3000;
+      let other = [adr(0, 0, IDS), RET];
+      let folder = [adr(0, 2, MENU), RET];
+      let data: [(usize, &[u8]); 2] = [(IDS, b"rail-dmrail-folder"), (MENU, b"folder-menu")];
+      let found = arm64_data(&[&other, &folder], &data, folder_loader);
+      assert_eq!(found, Ok(BASE + 4 * other.len()));
+   }
 }
