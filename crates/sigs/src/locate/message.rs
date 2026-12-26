@@ -516,7 +516,12 @@ fn entry(ix: &Index<'_>, serialize: &Func<'_>) -> Found<usize> {
       .callers()
       .filter(|func| {
          let steps = func.steps();
-         let Some((last, body)) = steps.split_last() else {
+         // macOS arm64 pads the function's end with zero words.
+         let end = steps
+            .iter()
+            .rposition(|step| ix.image.read(step.at, 4) != Some(&[0; 4]))
+            .map_or(0, |last| last + 1);
+         let Some((last, body)) = steps[..end].split_last() else {
             return false;
          };
          let writes = body.iter().fold(0_u32, |mask, step| mask | step.writes);
@@ -555,7 +560,7 @@ pub struct MessageWriter {
 /// The serializer is the one function loading `"mention_everyone"` whose
 /// first strings are `{` and the `id` key, with `channel_id` and `guild_id`
 /// keys and no `kind`. It passes `&message.id` in the fourth argument
-/// register beside the `id` key.
+/// register beside the `id` key, or from 2.0.102221 in the first after it.
 pub fn message_writer(ix: &Index<'_>) -> Found<MessageWriter> {
    let mut loaders = ix
       .text(b"mention_everyone")
@@ -595,7 +600,7 @@ fn serializer(ix: &Index<'_>, func: &Func<'_>) -> Option<(usize, usize)> {
       .iter()
       .filter_map(|&(at, target)| Some((at, ix.image.read(target, 16)?)))
       .collect::<Vec<_>>();
-   let [(_, open), (id_at, id), ..] = strings.as_slice() else {
+   let &[(_, open), (id_at, id), ..] = strings.as_slice() else {
       return None;
    };
    let has = |key: &[u8]| strings.iter().any(|(_, text)| text.starts_with(key));
@@ -607,7 +612,20 @@ fn serializer(ix: &Index<'_>, func: &Func<'_>) -> Option<(usize, usize)> {
    {
       return None;
    }
-   let (moved, base) = message_base(ix, &code)?;
+   let message_id = passed_beside_key(ix, &code, id_at).or_else(|| {
+      let next_key = strings
+         .iter()
+         .find(|&&(at, text)| at > id_at && text.starts_with(b"channel_id"))?
+         .0;
+      passed_after_key(ix, &code, id_at..next_key)
+   })?;
+   Some((func.start, message_id))
+}
+
+/// The offset of the id a `serialize_field` call takes with its key, loaded at
+/// `id_at`.
+fn passed_beside_key(ix: &Index<'_>, code: &[Step], id_at: usize) -> Option<usize> {
+   let (moved, base) = message_base(ix, code)?;
    let value = ix.isa.arg(3)?;
    // x86 forms `&message.id` just before the key, arm64 just after.
    let near = code.get(id_at.saturating_sub(6)..(id_at + 6).min(code.len()))?;
@@ -621,7 +639,25 @@ fn serializer(ix: &Index<'_>, func: &Func<'_>) -> Option<(usize, usize)> {
          _ => None,
       }
    })?;
-   Some((func.start, moved.checked_add(field)?))
+   moved.checked_add(field)
+}
+
+/// The offset of the id from 2.0.102221, which writes the first field in
+/// place: the key, a `:`, then `id.serialize(serializer)`. That call is the
+/// one between the id's key and the next that takes a part of the message.
+fn passed_after_key(ix: &Index<'_>, code: &[Step], between: Range<usize>) -> Option<usize> {
+   let message = ix.isa.arg(0)?;
+   let seeds = [(message, 0)];
+   let seeded = crate::locate::seeded_steps(ix, code[..between.end].to_vec(), &seeds);
+   let regs = crate::locate::regs_of(ix, &seeded);
+   let mut parts = seeded
+      .iter()
+      .zip(&regs)
+      .skip(seeds.len() + between.start)
+      .filter(|(step, _)| matches!(step.op, Op::Call(_)))
+      .filter_map(|(_, regs)| crate::locate::arg_offset(regs[usize::from(message)]));
+   let field = parts.next()?;
+   parts.next().is_none().then(|| usize::try_from(field).ok())?
 }
 
 /// The register the serializer keeps `&Message` in and how far it moved it
@@ -644,4 +680,60 @@ fn message_base(ix: &Index<'_>, code: &[Step]) -> Option<(usize, Reg)> {
          _ => None,
       }
    })
+}
+
+#[cfg(test)]
+mod tests {
+   use super::passed_after_key;
+   use crate::index::test_image::{
+      BASE,
+      arm64_functions,
+   };
+
+   /// A function too long to be followed through as an outlined stub.
+   const LONG: [u32; 13] = [
+      0xD503_201F,
+      0xD503_201F,
+      0xD503_201F,
+      0xD503_201F,
+      0xD503_201F,
+      0xD503_201F,
+      0xD503_201F,
+      0xD503_201F,
+      0xD503_201F,
+      0xD503_201F,
+      0xD503_201F,
+      0xD503_201F,
+      0xD65F_03C0,
+   ];
+
+   #[test]
+   fn an_id_serialized_in_place_is_the_part_passed_before_the_next_key() {
+      let id = |code: &[u32]| {
+         arm64_functions(&[code, &LONG], |ix| {
+            let steps = ix.func(BASE).unwrap().steps();
+            passed_after_key(ix, &steps, 1..steps.len() - 1)
+         })
+      };
+      let one = [
+         0xAA00_03F3, // mov x19, x0
+         0xAA15_03E0, // mov x0, x21
+         0x9400_0005, // bl write the key
+         0x9101_2260, // add x0, x19, #0x48
+         0x9400_0003, // bl id.serialize
+         0xD65F_03C0, // ret
+         0xD503_201F, // nop
+      ];
+      assert_eq!(id(&one), Some(0x48));
+      let two = [
+         0xAA00_03F3, // mov x19, x0
+         0x9101_4260, // add x0, x19, #0x50
+         0x9400_0005, // bl #0x14
+         0x9101_2260, // add x0, x19, #0x48
+         0x9400_0003, // bl #0xc
+         0xD65F_03C0, // ret
+         0xD503_201F, // nop
+      ];
+      assert_eq!(id(&two), None, "which of the two is the id is unknown");
+   }
 }

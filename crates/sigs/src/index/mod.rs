@@ -1433,6 +1433,11 @@ mod share_tests {
          let step = func.flat_steps()[1];
          assert_eq!((step.at, step.op), (base + 4, Op::Call(base + 16)));
          assert_eq!(func.calls_at(), [(base + 4, base + 16)]);
+         let callers = ix.func(base + 16).unwrap().flat_callers();
+         assert_eq!(
+            callers.iter().map(|func| func.start).collect::<Vec<_>>(),
+            [base]
+         );
       });
    }
 

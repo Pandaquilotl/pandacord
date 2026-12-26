@@ -254,6 +254,47 @@ fn calls_passing<'ix>(
    Ok(checks)
 }
 
+/// Whether the code at `from` does what the code at `target` does, being the
+/// same place or, from 2.0.102221, a copy of its opening that jumps past it.
+/// The opening may also load what the code before the copy already holds.
+fn rejoins(steps: &[Step], from: usize, target: usize) -> bool {
+   const COPIED: usize = 8;
+   if from == target {
+      return true;
+   }
+   let block = |start: usize| {
+      let at = steps.iter().position(|step| step.at == start)?;
+      Some(steps[at..].iter().take(COPIED))
+   };
+   let (Some(copy), Some(opening)) = (block(from), block(target)) else {
+      return false;
+   };
+   let mut copied = Vec::new();
+   let mut joined = None;
+   for step in copy {
+      match step.op {
+         Op::Jump(to) => {
+            joined = Some(to);
+            break;
+         },
+         op => copied.push(op),
+      }
+   }
+   let Some(joined) = joined else {
+      return false;
+   };
+   let mut copied = copied.iter().peekable();
+   for step in opening {
+      if step.at == joined {
+         return copied.next().is_none();
+      }
+      if copied.next_if_eq(&&step.op).is_none() && !matches!(step.op, Op::Load { .. }) {
+         return false;
+      }
+   }
+   false
+}
+
 /// The branch before the clip pipeline's `vapostproc` lookup that skips it,
 /// and the patch taking it always.
 ///
@@ -306,7 +347,9 @@ pub fn va_scaler(ix: &Index<'_>) -> Found<CodePatch> {
             .iter()
             .find(|step| lookup_failed(step))?;
          match (skip.op, fails.op) {
-            (Op::Branch(target), Op::Branch(failed)) if target == failed => Some((skip.at, target)),
+            (Op::Branch(target), Op::Branch(failed)) if rejoins(&steps, failed, target) => {
+               Some((skip.at, target))
+            },
             _ => None,
          }
       })
@@ -322,5 +365,38 @@ pub fn va_scaler(ix: &Index<'_>) -> Found<CodePatch> {
       Some([0x75, _]) => CodePatch::at(ix, site, &[0xEB]),
       Some([0x0F, 0x85]) => CodePatch::at(ix, site, &[0x90, 0xE9]),
       _ => Err(format!("VA scaler branch at {site:#x} is no jne")),
+   }
+}
+
+#[cfg(test)]
+mod tests {
+   use super::rejoins;
+   use crate::index::test_image::{
+      BASE,
+      arm64,
+   };
+
+   #[test]
+   fn a_copied_opening_that_jumps_past_the_original_rejoins_it() {
+      const COPY: usize = BASE;
+      const OTHER: usize = BASE + 0x8;
+      const TARGET: usize = BASE + 0x10;
+      let code = [
+         0xAA13_03E0, // mov x0, x19
+         0x1400_0005, // b joined
+         0xAA14_03E0, // mov x0, x20
+         0x1400_0003, // b joined
+         0xF940_0289, // ldr x9, [x20]
+         0xAA13_03E0, // mov x0, x19
+         0xAA15_03E1, // joined: mov x1, x21
+         0xD65F_03C0, // ret
+      ];
+      arm64(&code, |ix| {
+         let steps = ix.func(BASE).unwrap().steps();
+         assert!(rejoins(&steps, TARGET, TARGET));
+         assert!(rejoins(&steps, COPY, TARGET));
+         assert!(!rejoins(&steps, OTHER, TARGET), "it does something else first");
+         assert!(!rejoins(&steps, TARGET, COPY), "it never jumps on");
+      });
    }
 }

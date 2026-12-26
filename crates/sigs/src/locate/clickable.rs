@@ -442,7 +442,8 @@ fn placement(isa: Isa, func: &Func<'_>, simd: bool) -> Option<(Vec<usize>, usize
             });
             (source, 32)
          },
-         _ => (None, 8),
+         // Windows 102221 zeroes a register for the store after the copy.
+         _ => (None, 10),
       };
       let (store, stored) =
          steps
@@ -749,7 +750,10 @@ fn moved_pieces(isa: Isa, steps: &[Step]) -> Vec<(Reg, Reg, isize, isize, u8)> {
 
 #[cfg(test)]
 mod tests {
-   use super::moved_pieces;
+   use super::{
+      moved_pieces,
+      placement,
+   };
    use crate::index::{
       Isa,
       test_image::{
@@ -776,5 +780,27 @@ mod tests {
             (0, sp, -0x20, 0x40, 8),
          ]);
       });
+   }
+
+   #[test]
+   fn a_byte_stored_a_little_after_the_copy_is_its_placement() {
+      let field = |code: &[u32]| {
+         arm64(code, |ix| {
+            placement(ix.isa, &ix.func(BASE).unwrap(), false).map(|(_, field, _)| field)
+         })
+      };
+      let mut code = vec![
+         0x9100_43E0, // add x0, sp, #0x10
+         0xD280_4002, // mov x2, #0x200
+         0x9400_0040, // bl memcpy
+      ];
+      code.extend([0xD503_201F; 8]);
+      code.extend([
+         0x3908_43E8, // strb w8, [sp, #0x210]
+         0xD65F_03C0, // ret
+      ]);
+      assert_eq!(field(&code), Some(0x200));
+      code.insert(3, 0xD503_201F);
+      assert_eq!(field(&code), None, "too far to belong to the copy");
    }
 }

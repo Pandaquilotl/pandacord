@@ -73,17 +73,24 @@ pub fn serializers<'a>(ix: &'a Index<'a>, name: &[u8], fields: &[&[u8]]) -> Foun
 
 /// The one function that loads type `name` and serializes each of `fields`.
 ///
+/// It goes by the fields' names, since 2.0.102221 writes `CommandOption`'s
+/// `type` in place, with no call that takes its address. [`offset`] fails for
+/// such a field.
+///
 /// It reads through arm64's outlined stubs. Where serde's struct serializer
 /// is inlined (macOS), the name does not go where [`serializer`] looks for
 /// it, after the return slot.
 pub fn struct_serializer<'a>(ix: &'a Index<'a>, name: &[u8], fields: &[&[u8]]) -> Found<Func<'a>> {
+   let abi = abi(ix)?;
    let mut funcs = ix
       .text(name)
       .into_iter()
       .flat_map(|hit| ix.flat_loaders(hit..hit + 1))
       .filter(|func| {
          let steps = func.flat_steps();
-         fields.iter().all(|field| offset(ix, &steps, field).is_ok())
+         fields
+            .iter()
+            .all(|&field| names(&steps, abi, |at, len| ix.image.read(at, len) == Some(field)))
       })
       .collect::<Vec<_>>();
    funcs.sort_unstable_by_key(|f| f.start);
@@ -126,9 +133,8 @@ pub fn offset(ix: &Index<'_>, steps: &[Step], name: &[u8]) -> Found<usize> {
 /// The function serializing field `name`'s value.
 pub fn field_serializer(ix: &Index<'_>, steps: &[Step], name: &[u8]) -> Found<usize> {
    let abi = abi(ix)?;
-   keyed_calls(steps, abi, |at, len| ix.image.read(at, len) == Some(name))
-      .next()
-      .map(|(call, _)| call)
+   value_call(steps, abi, |at, len| ix.image.read(at, len) == Some(name))
+      .map(|call| call.callee)
       .ok_or_else(|| format!("no serializer call for {}", String::from_utf8_lossy(name)))
 }
 
@@ -279,6 +285,55 @@ fn keyed_calls<'s>(
    })
 }
 
+/// The call that serializes a field's value.
+struct ValueCall<'s> {
+   callee: usize,
+   /// The steps before it.
+   before: &'s [Step],
+   /// The argument that holds the value's address.
+   value:  Reg,
+}
+
+/// The call taking the value of the first field `is_name` accepts. That is the
+/// keyed call, or from 2.0.102221 the one after it: a last field's
+/// `serialize_field` is inlined there, into `serialize_key(serializer, key)`
+/// and `serialize_value(serializer, value)`.
+fn value_call<'s>(
+   steps: &'s [Step],
+   abi: Abi,
+   is_name: impl Fn(usize, usize) -> bool + 's,
+) -> Option<ValueCall<'s>> {
+   let (callee, before) = keyed_calls(steps, abi, is_name).next()?;
+   let from = before
+      .iter()
+      .rposition(|step| matches!(step.op, Op::Call(_)))
+      .map_or(0, |call| call + 1);
+   if before[from..].iter().any(|step| step.writes & 1 << abi.value != 0) {
+      return Some(ValueCall {
+         callee,
+         before,
+         value: abi.value,
+      });
+   }
+   let after = before.len() + 1;
+   let next = after
+      + steps[after..]
+         .iter()
+         .position(|step| matches!(step.op, Op::Call(_)))?;
+   // Another key there means nothing takes this field's value.
+   if named(&steps[after..next], abi, |_, _| true) {
+      return None;
+   }
+   let Op::Call(callee) = steps[next].op else {
+      return None;
+   };
+   Some(ValueCall {
+      callee,
+      before: &steps[..next],
+      value: abi.key,
+   })
+}
+
 /// Whether `window`, the steps since the last call, loads a key whose length
 /// it also passes and whose text `is_name` accepts.
 fn named(window: &[Step], abi: Abi, is_name: impl Fn(usize, usize) -> bool) -> bool {
@@ -308,17 +363,17 @@ fn names(steps: &[Step], abi: Abi, is_name: impl Fn(usize, usize) -> bool) -> bo
 }
 
 /// The offset of the named field: the value argument's distance from the
-/// serialized struct's pointer at the named `serialize_field` call.
+/// serialized struct's pointer at the [`value_call`].
 fn offset_in(
    ix: &Index<'_>,
    steps: &[Step],
    abi: Abi,
    is_name: impl Fn(usize, usize) -> bool,
 ) -> Option<usize> {
-   let (_, before) = keyed_calls(steps, abi, is_name).next()?;
+   let ValueCall { before, value, .. } = value_call(steps, abi, is_name)?;
    let seeded = locate::seeded_steps(ix, steps[..=before.len()].to_vec(), &[(abi.root, 0)]);
    let regs = locate::regs_of(ix, &seeded);
-   let value = match regs.last()?[usize::from(abi.value)] {
+   let value = match regs.last()?[usize::from(value)] {
       Val::Spilled { slot, bias } => {
          match spilled(&seeded, &regs, slot)? {
             Val::Stack(at) => Val::Stack(at + bias),
@@ -427,4 +482,72 @@ fn variant_in(steps: &[Step], abi: Abi, is_name: impl Fn(usize, usize) -> bool) 
       }
    }
    None
+}
+
+#[cfg(test)]
+mod tests {
+   use super::{
+      field_serializer,
+      offset,
+   };
+   use crate::index::test_image::{
+      BASE,
+      arm64_data,
+   };
+
+   /// A function too long to be followed through as an outlined stub.
+   const LONG: [u32; 13] = [
+      0xD503_201F,
+      0xD503_201F,
+      0xD503_201F,
+      0xD503_201F,
+      0xD503_201F,
+      0xD503_201F,
+      0xD503_201F,
+      0xD503_201F,
+      0xD503_201F,
+      0xD503_201F,
+      0xD503_201F,
+      0xD503_201F,
+      0xD65F_03C0,
+   ];
+
+   #[test]
+   fn a_field_written_in_place_passes_its_value_to_the_next_call() {
+      const KEYS: usize = 0x4000;
+      let read = |value: [u32; 2]| {
+         let code = [
+            0xAA00_03F3, // mov x19, x0
+            0x1001_7FE1, // adr x1, "nameid"
+            0x5280_0082, // mov w2, #4
+            0x9400_000A, // bl serialize_key
+            0xD503_201F, // nop
+            value[0],
+            value[1],
+            0x9400_0013, // bl serialize_value
+            0xD65F_03C0, // ret
+            0xD503_201F, // nop
+            0xD503_201F, // nop
+            0xD503_201F, // nop
+            0xD503_201F, // nop
+         ];
+         arm64_data(&[&code, &LONG, &LONG], &[(KEYS, b"nameid")], |ix| {
+            let steps = ix.func(BASE).unwrap().steps();
+            (
+               offset(ix, &steps, b"name").ok(),
+               field_serializer(ix, &steps, b"name").ok(),
+            )
+         })
+      };
+      let value = [
+         0x9100_C261, // add x1, x19, #0x30
+         0xD503_201F, // nop
+      ];
+      assert_eq!(read(value), (Some(0x30), Some(BASE + 0x68)));
+      let next_key = [
+         0x1001_7F81, // adr x1, "id"
+         0x5280_0042, // mov w2, #2
+      ];
+      assert_eq!(read(next_key), (None, None), "nothing takes the value");
+   }
 }

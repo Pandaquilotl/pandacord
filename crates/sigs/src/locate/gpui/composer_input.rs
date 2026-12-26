@@ -618,7 +618,9 @@ fn update_insert(ix: &Index<'_>, update_entity: usize, insert_text: usize) -> Fo
    let closure = parameter(ix, 0);
    let text = closure.clone().field(0, 8);
    let mut found = Vec::new();
-   for caller in ix.func(update_entity)?.callers().iter() {
+   // macOS 2.0.102221 is past what `bl` reaches, so callers far from the
+   // update go through islands.
+   for caller in ix.func(update_entity)?.flat_callers().iter() {
       updates(ix, caller, |update| {
          if update.target != update_entity {
             return;

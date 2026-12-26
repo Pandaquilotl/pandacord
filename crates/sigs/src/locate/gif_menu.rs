@@ -66,6 +66,8 @@ pub struct GifMenu {
    /// `icon`.
    pub icon_tag:   u64,
    pub icon:       usize,
+   /// Where the item takes the icon's `u16` a second time from 2.0.102221.
+   pub item_icon:  Option<usize>,
    /// `on_click(out, entry, rc, vtable) -> out`, moving the item's entry at
    /// `entry`, `entry_size` bytes, with the `Rc<dyn Fn>` set.
    pub on_click:   usize,
@@ -219,6 +221,21 @@ fn stores_into(steps: &[Step], regs: &[Regs], range: Range<usize>, base: isize) 
       .collect()
 }
 
+/// Whether `steps[range]` move the local at `from` to the one at `to`: the
+/// words they carry over in a register land as far in as they were.
+fn moves(steps: &[Step], regs: &[Regs], range: Range<usize>, from: isize, to: isize) -> bool {
+   let carried = stores_into(steps, regs, range, to)
+      .into_iter()
+      .filter_map(|word| {
+         match word.held {
+            Val::Spilled { slot, bias: 0 } if word.size == 8 => Some((word.field, slot - from)),
+            _ => None,
+         }
+      })
+      .collect::<Vec<_>>();
+   carried.len() >= 2 && carried.iter().all(|(field, had)| field == had)
+}
+
 /// The builder is the one function naming "Copy Link"'s id. It builds that
 /// row `item_new(id) -> with_icon(icon) -> on_click(closure)` and pushes it
 /// into the menu it returns:
@@ -227,6 +244,7 @@ fn stores_into(steps: &[Step], regs: &[Regs], range: Range<usize>, base: isize) 
 /// lea rsi, [id]; push 0x14; pop rdx; lea rcx, [label]; call item_new
 /// mov word ptr [icon + 8], 0x177; mov qword ptr [icon], 6
 /// lea rdi, [b]; lea rsi, [item]; lea rdx, [icon]; call with_icon
+/// (from 2.0.102221) item = b; mov dword ptr [item + item_icon], 0xFFFF0177
 /// lea rdi, [item]; lea rsi, [b]; mov rdx, rsp; call on_click::<F>
 /// mov rdi, rbx; lea rsi, [menu]; lea rdx, [item]; call push
 /// ```
@@ -254,8 +272,14 @@ pub fn gif_menu(ix: &Index<'_>) -> Found<GifMenu> {
    else {
       return Err("GIF picker menu: fewer than 3 calls after the item".to_owned());
    };
+   let with_an_icon = val(&regs[icon_at], out);
+   let clicked = val(&regs[click_at], first);
+   let moved = match (slot(with_an_icon), slot(clicked)) {
+      _ if clicked == with_an_icon => None,
+      (Some(from), Some(to)) if moves(&steps, &regs, icon_at + 1..click_at, from, to) => Some(to),
+      _ => return Err("GIF picker menu: on_click takes another item".to_owned()),
+   };
    if slot(val(&regs[icon_at], first)) != Some(item)
-      || val(&regs[click_at], first) != val(&regs[icon_at], out)
       || val(&regs[push_at], second) != val(&regs[click_at], out)
    {
       return Err("GIF picker menu: the item does not go icon, click, push".to_owned());
@@ -269,12 +293,23 @@ pub fn gif_menu(ix: &Index<'_>) -> Found<GifMenu> {
       .find(|word| word.field == 0 && word.size == 8)
       .and_then(|word| word.imm)
       .ok_or("GIF picker menu: no icon tag")?;
-   let icon = words
+   let (icon, icon_id) = words
       .iter()
-      .find(|word| word.field > 0 && word.size == 2 && word.imm.is_some())
-      .and_then(|word| usize::try_from(word.field).ok())
-      .filter(|&icon| (8..=ICON_CAP - 2).contains(&icon))
+      .filter(|word| word.field > 0 && word.size == 2)
+      .find_map(|word| Some((usize::try_from(word.field).ok()?, word.imm?)))
+      .filter(|(icon, _)| (8..=ICON_CAP - 2).contains(icon))
       .ok_or("GIF picker menu: no icon id")?;
+   // The upper half is a second icon, `0xFFFF` for none.
+   let item_icon = moved
+      .map(|item| {
+         let fields = stores_into(&steps, &regs, icon_at + 1..click_at, item)
+            .into_iter()
+            .filter(|word| word.size == 4 && word.imm == Some(0xFFFF_0000 | icon_id))
+            .filter_map(|word| usize::try_from(word.field).ok())
+            .collect::<Vec<_>>();
+         one("GIF picker menu item's own icon", &fields)
+      })
+      .transpose()?;
 
    let (on_click, entry, entry_size) = setter(ix, wrapper)?;
    let (item_size, menu_size) = push_sizes(ix, push)?;
@@ -284,6 +319,7 @@ pub fn gif_menu(ix: &Index<'_>) -> Found<GifMenu> {
       || entry
          .checked_add(entry_size)
          .is_none_or(|end| end > item_size)
+      || item_icon.is_some_and(|icon| icon + 2 > item_size)
    {
       return Err(format!(
          "GIF picker menu: item {item_size:#x}, menu {menu_size:#x}, entry \
@@ -299,6 +335,7 @@ pub fn gif_menu(ix: &Index<'_>) -> Found<GifMenu> {
       with_icon,
       icon_tag,
       icon,
+      item_icon,
       on_click,
       entry,
       entry_size,
@@ -668,4 +705,35 @@ fn copies_size(ix: &Index<'_>, clone: usize, width: usize, height: usize) -> Fou
    let copies_u32 =
       |field: usize| isize::try_from(field).is_ok_and(|field| stored.contains(&(field, 4)));
    Ok(copies_u32(width) && copies_u32(height))
+}
+
+#[cfg(test)]
+mod tests {
+   use super::moves;
+   use crate::{
+      index::test_image::{
+         BASE,
+         arm64,
+      },
+      locate::regs_of,
+   };
+
+   #[test]
+   fn an_item_is_moved_when_its_words_land_as_far_in() {
+      let moved = |second: u32| {
+         let code = [
+            0xF940_83E8, // ldr x8, [sp, #0x100]
+            0xF900_0BE8, // str x8, [sp, #0x10]
+            0xF940_87E8, // ldr x8, [sp, #0x108]
+            second,
+            0xD65F_03C0, // ret
+         ];
+         arm64(&code, |ix| {
+            let steps = ix.func(BASE).unwrap().steps();
+            moves(&steps, &regs_of(ix, &steps), 0..4, 0x100, 0x10)
+         })
+      };
+      assert!(moved(0xF900_0FE8), "str x8, [sp, #0x18]");
+      assert!(!moved(0xF900_13E8), "str x8, [sp, #0x20]");
+   }
 }

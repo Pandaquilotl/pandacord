@@ -452,7 +452,8 @@ fn star_gates(
             .iter()
             .any(|s| matches!(s.op, Op::Jump(_) | Op::Branch(_) | Op::Call(_)));
       (same(base, animated_base, image)
-         && (below + 8..=below + 9).contains(&offset)
+         // 361205 has one more byte between them.
+         && (below + 8..=below + 10).contains(&offset)
          && falls
          && frame.is_none_or(|(_, star)| merge < star))
          .then_some((kind, merged, skip, still))
@@ -537,4 +538,40 @@ fn video_flag(ix: &Index<'_>, steps: &[Step], kind: u8) -> Found<(usize, usize)>
    let stock = flag(2, 1);
    let found = if stock.is_empty() { flag(1, 3) } else { stock };
    one("media viewer video flag", &found)
+}
+
+#[cfg(test)]
+mod tests {
+   use super::star_gates;
+   use crate::index::test_image::{
+      BASE,
+      arm64,
+   };
+
+   #[test]
+   fn the_star_gate_reads_its_kind_a_few_bytes_past_the_animated_one() {
+      let gates = |kind: u32| {
+         let code = [
+            kind,
+            0xAA00_03F4, // mov x20, x0
+            0x3400_00B9, // cbz w25, image
+            0x7100_073F, // cmp w25, #1
+            0x5400_00E0, // b.eq none
+            0x5280_0A08, // mov w8, #0x50
+            0x1400_0004, // b merge
+            0x394B_A288, // image: ldrb w8, [x20, #0x2e8]
+            0x3600_0068, // tbz w8, #0, none
+            0x5280_1308, // mov w8, #0x98
+            0xD65F_03C0, // merge: ret
+            0x9280_0008, // none: mov x8, #-1
+            0xD65F_03C0, // ret
+         ];
+         arm64(&code, |ix| {
+            star_gates(&ix.func(BASE).unwrap().steps(), None).count()
+         })
+      };
+      assert_eq!(gates(0x394B_C419), 1, "361204's ldrb w25, [x0, #0x2f1]");
+      assert_eq!(gates(0x394B_C819), 1, "361205's ldrb w25, [x0, #0x2f2]");
+      assert_eq!(gates(0x394B_E019), 0, "another field, ldrb w25, [x0, #0x2f8]");
+   }
 }

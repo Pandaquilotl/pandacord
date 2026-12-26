@@ -1265,14 +1265,22 @@ fn menu_rows(ix: &Index<'_>, build: usize, item_size: usize) -> Found<usize> {
    if !direct.is_empty() {
       return only(direct, "the menu rows step");
    }
+   let mut thunked = Vec::new();
    let mut behind = Vec::new();
    for callee in calls {
       let Ok(func) = ix.func(callee) else {
          continue;
       };
-      behind.extend(func.calls().into_iter().filter(|&step| walks(step)));
+      let steps = func.calls().into_iter().filter(|&step| walks(step));
+      if matches!(func.steps()[..], [Step { op: Op::Jump(_), .. }]) {
+         thunked.extend(steps);
+      } else {
+         behind.extend(steps);
+      }
    }
-   only(behind, "the menu rows step")
+   // Another callee may walk items of its own, as one does on Linux
+   // 2.0.102222, so a step behind a thunk comes first.
+   only(if thunked.is_empty() { behind } else { thunked }, "the menu rows step")
 }
 
 /// The menus on a person, a channel and a server.
@@ -1739,4 +1747,54 @@ pub fn icon_names(image: &Image<'_>) -> Found<Vec<String>> {
       return Err(format!("icon table holds {} names", names.len()));
    }
    Ok(names)
+}
+
+#[cfg(all(test, desktop_locators))]
+mod tests {
+   use phoenix_hook::image::{
+      Format,
+      FunctionStarts,
+   };
+
+   use super::menu_rows;
+   use crate::index::{
+      Index,
+      Isa,
+      test_image::{
+         BASE,
+         image,
+      },
+   };
+
+   #[test]
+   fn a_step_behind_a_thunk_goes_before_a_walk_inside_another_callee() {
+      const ITEM: usize = 0x270;
+      // mov rax, [rsi + 0x10]; lea rbx, [rsi + ITEM]; mov [rdi], rax; ret
+      const WALK: &[u8] = &[
+         0x48, 0x8B, 0x46, 0x10, 0x48, 0x8D, 0x9E, 0x70, 0x02, 0, 0, 0x48, 0x89, 0x07, 0xC3,
+      ];
+      let rows = |thunk: &[u8]| {
+         let functions: [&[u8]; 5] = [
+            // call thunk; call drawer; ret
+            &[0xE8, 0x06, 0, 0, 0, 0xE8, 0x06, 0, 0, 0, 0xC3],
+            thunk,
+            // call the last walk; ret
+            &[0xE8, 0x10, 0, 0, 0, 0xC3],
+            WALK,
+            WALK,
+         ];
+         let mut code = functions.concat();
+         let list = BASE + code.len();
+         // The first start, then each function's length up to the next one.
+         code.extend([1, 11, 5, 6, 15]);
+         let mut image = image(Format::MachO, code);
+         image.function_starts = Some(FunctionStarts::new(list, functions.len(), BASE - 1));
+         menu_rows(&Index::new(&image, Isa::X86_64 { win64: false }), BASE, ITEM)
+      };
+      let step = BASE + 0x16;
+      // jmp step
+      assert_eq!(rows(&[0xE9, 0x06, 0, 0, 0]), Ok(step));
+      // ret; int3 x4
+      assert_eq!(rows(&[0xC3, 0xCC, 0xCC, 0xCC, 0xCC]), Ok(step + 0xF));
+   }
 }
