@@ -18,8 +18,11 @@ use crate::{
 
 /// The modal's type name, which its opener loads, without its crate:
 /// `discord_desktop_workspace` up to 2.0.101989 and `discord_desktop_kit_view`
-/// from 2.0.102128.
-const INACCESSIBLE: &[u8] = b"::nav::inaccessible_link::Inaccessible";
+/// from 2.0.102128, which 2.0.102221 moves to a `modal` module.
+const INACCESSIBLE: [&[u8]; 2] = [
+   b"::nav::inaccessible_link::Inaccessible",
+   b"::nav::inaccessible_link::modal::Inaccessible",
+];
 /// Where a Rust `dyn FnOnce` vtable keeps its call, after drop, size and align
 /// and sometimes `call_mut`.
 const CALL_SLOTS: [usize; 3] = [0x18, 0x20, 0x28];
@@ -34,7 +37,11 @@ const CALL_SLOTS: [usize; 3] = [0x18, 0x20, 0x28];
 /// returns false.
 pub fn open_unloaded_users(ix: &Index<'_>) -> Found<CodePatch> {
    let is_user = ix.isa.arg(1).ok_or("no second argument register")?;
-   let opens = ix.literal(INACCESSIBLE).callers();
+   let named = INACCESSIBLE
+      .iter()
+      .flat_map(|name| ix.literal(name))
+      .map(|func| func.start);
+   let opens = ix.funcs(named).callers();
    let wrappers = opens.callers().filter(|func| {
       let steps = func.steps();
       steps

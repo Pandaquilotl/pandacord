@@ -239,6 +239,9 @@ fn append(menu: &Menu, out: *mut u8, url: &str) {
             let mut next = Scratch::<ITEM_CAP>::zeroed();
             (menu.with_icon)(next.as_mut_ptr(), item.as_mut_ptr(), spec.as_ptr());
             item = next;
+            if let Some(at) = found.item_icon {
+               item.put(at, icon);
+            }
          }
          let mut entry = Scratch::<ENTRY_CAP>::zeroed();
          (menu.on_click)(

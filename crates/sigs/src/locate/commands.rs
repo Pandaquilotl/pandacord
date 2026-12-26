@@ -795,20 +795,14 @@ pub fn builtin_run(ix: &Index<'_>, code: &BuiltinCode) -> Found<BuiltinRun> {
    let resolver = execute.callers().one("built-in command resolver")?;
    let execute = Callee::of(ix, &execute);
    let (result_size, wrapped) = result_layout(ix, execute)?;
-   // macOS arm64 on 2.0.101557 calls the resolver through a lone `b`, which
-   // flat steps inline as a call of the resolver.
-   let thunks = ix
-      .funcs(ix.call_sites(resolver.start))
-      .iter()
-      .filter(|func| matches!(func.steps()[..], [Step { op: Op::Jump(to), .. }] if to == resolver.start))
-      .map(|func| func.start)
-      .collect::<Vec<_>>();
+   let entries = resolver_entries(ix, resolver.start);
    let mut runners = Vec::new();
-   for called in std::iter::once(resolver.start).chain(thunks) {
-      for caller in ix.funcs(ix.call_sites(called)).iter() {
-         if let Some(clear) = clears(ix, &caller.flat_steps(), [called, resolver.start]) {
-            runners.push((Callee::of(ix, caller), clear));
-         }
+   for caller in ix
+      .funcs(entries.iter().flat_map(|&entry| ix.call_sites(entry)))
+      .iter()
+   {
+      if let Some(clear) = clears(ix, &caller.flat_steps(), &entries) {
+         runners.push((Callee::of(ix, caller), clear));
       }
    }
    let [(runner, clear)] = runners.as_slice() else {
@@ -835,9 +829,39 @@ pub fn builtin_run(ix: &Index<'_>, code: &BuiltinCode) -> Found<BuiltinRun> {
    })
 }
 
+/// `resolver` and what only passes a call on to it. macOS arm64 on 2.0.101557
+/// calls it through a lone `b`, which flat steps inline as a call of the
+/// resolver, and from 2.0.102221 the runner's calls go through a function that
+/// adds one argument.
+fn resolver_entries(ix: &Index<'_>, resolver: usize) -> Vec<usize> {
+   const FORWARDER: usize = 0x60;
+   const DEPTH: usize = 2;
+   let mut entries = vec![resolver];
+   let mut from = 0;
+   for _ in 0..DEPTH {
+      let found = entries[from..]
+         .iter()
+         .flat_map(|&entry| {
+            ix.funcs(ix.call_sites(entry))
+               .iter()
+               .copied()
+               .collect::<Vec<_>>()
+         })
+         .filter(|func| {
+            func.size() <= FORWARDER && matches!(func.calls()[..], [to] if entries.contains(&to))
+         })
+         .map(|func| func.start)
+         .filter(|start| !entries.contains(start))
+         .collect::<Vec<_>>();
+      from = entries.len();
+      entries.extend(dedup(found));
+   }
+   entries
+}
+
 /// The call after `resolver` and a [`PICKERS`] compare that [`LEAVE`] and
 /// [`SCHEDULE`] compares follow.
-fn clears(ix: &Index<'_>, steps: &[Step], resolver: [usize; 2]) -> Option<Clear> {
+fn clears(ix: &Index<'_>, steps: &[Step], resolver: &[usize]) -> Option<Clear> {
    const NEAR: usize = 6;
    let after = steps
       .iter()
@@ -1205,8 +1229,8 @@ pub struct BuiltinLookup {
 /// match command.name { "me" => ME.name, "nick" => NICK.name, .. _ => None }
 /// ```
 ///
-/// Its callers that call the resolver are the compose the submit calls and
-/// the analytics.
+/// Its callers that call the resolver ([`resolver_entries`]) are the compose
+/// the submit calls and the analytics.
 pub fn builtin_lookup(
    ix: &Index<'_>,
    table: &BuiltinTable,
@@ -1247,7 +1271,11 @@ pub fn builtin_lookup(
       .one("built-in command name lookup")?;
    at_most(ix, name.start, 1, "name lookup")?;
    let composes = ix.func(submit.func)?.calls();
-   let resolvers = resolver.callers();
+   let resolvers = ix.funcs(
+      resolver_entries(ix, resolver.start)
+         .into_iter()
+         .flat_map(|entry| ix.call_sites(entry)),
+   );
    let analytics = name
       .callers()
       .and(&resolvers)
@@ -2219,39 +2247,34 @@ fn choice_number(ix: &Index<'_>, choices: &BuiltinChoices) -> Found<u64> {
 }
 
 /// The highest niche variant `func` compares with, if it reads a choice
-/// value's first word, an `f64` a word in, and a `String`.
+/// value's first word, an `f64` a word in, and a `String`. From 2.0.102221 the
+/// map entry's insert is inlined around it, which reads the map first.
 fn niche_variants(ix: &Index<'_>, func: &Func<'_>) -> Option<u64> {
-   const MOST: usize = 0x100;
+   const MOST: usize = 0x300;
    if func.size() > MOST {
       return None;
    }
    let steps = func.flat_steps();
-   let base = steps.iter().find_map(|step| {
-      match step.op {
-         Op::Load {
-            base,
-            offset: 0,
-            size: 8,
-            ..
-         } => Some(base),
-         _ => None,
-      }
-   })?;
-   let reads = |at: isize| {
-      steps.iter().any(|step| {
-         matches!(step.op,
-            Op::Load { base: from, offset, size: 8, .. }
-            | Op::LoadPair { base: from, offset, size: 8, .. } if from == base && offset == at)
-      })
-   };
-   let float = steps
-      .iter()
-      .any(|step| float_load(ix, step) == Some((base, 8)));
-   let string = reads(0x10)
-      || steps
+   let reads_value = |base: Reg| {
+      let reads = |at: isize| {
+         steps.iter().any(|step| {
+            matches!(step.op,
+               Op::Load { base: from, offset, size: 8, .. }
+               | Op::LoadPair { base: from, offset, size: 8, .. } if from == base && offset == at)
+         })
+      };
+      let float = steps
          .iter()
-         .any(|step| matches!(step.op, Op::LoadPair { base: from, offset: 8, .. } if from == base));
-   if !(float && reads(8) && string) {
+         .any(|step| float_load(ix, step) == Some((base, 8)));
+      let string = reads(0x10)
+         || steps.iter().any(
+            |step| matches!(step.op, Op::LoadPair { base: from, offset: 8, .. } if from == base),
+         );
+      float && reads(8) && string
+   };
+   if !steps.iter().any(|step| {
+      matches!(step.op, Op::Load { base, offset: 0, size: 8, .. } if reads_value(base))
+   }) {
       return None;
    }
    steps
@@ -2267,10 +2290,14 @@ fn niche_variants(ix: &Index<'_>, func: &Func<'_>) -> Option<u64> {
 
 #[cfg(test)]
 mod tests {
-   use super::writes_picker;
+   use super::{
+      resolver_entries,
+      writes_picker,
+   };
    use crate::index::test_image::{
       BASE,
       arm64,
+      arm64_functions,
    };
 
    #[test]
@@ -2291,5 +2318,40 @@ mod tests {
       assert!(picks(0x5280_0148));
       // mov w8, #12
       assert!(!picks(0x5280_0188));
+   }
+
+   /// A function too long to be followed through as an outlined stub.
+   const LONG: [u32; 13] = [
+      0xD503_201F,
+      0xD503_201F,
+      0xD503_201F,
+      0xD503_201F,
+      0xD503_201F,
+      0xD503_201F,
+      0xD503_201F,
+      0xD503_201F,
+      0xD503_201F,
+      0xD503_201F,
+      0xD503_201F,
+      0xD503_201F,
+      0xD65F_03C0,
+   ];
+
+   #[test]
+   fn a_forwarder_counts_as_the_function_it_calls() {
+      let forwarder = [
+         0xA9BF_7BFD, // stp x29, x30, [sp, #-0x10]!
+         0x5280_0025, // mov w5, #1
+         0x9400_0005, // bl resolver
+         0xA8C1_7BFD, // ldp x29, x30, [sp], #0x10
+         0xD65F_03C0, // ret
+         0xD503_201F, // nop
+         0xD503_201F, // nop
+      ];
+      arm64_functions(&[&forwarder, &LONG, &LONG], |ix| {
+         let resolver = BASE + 0x1C;
+         assert_eq!(resolver_entries(ix, resolver), [resolver, BASE]);
+         assert_eq!(resolver_entries(ix, resolver + 0x34), [resolver + 0x34]);
+      });
    }
 }

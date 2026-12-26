@@ -371,17 +371,45 @@ fn updates(ix: &Index<'_>, f: &Func<'_>, mut visit: impl FnMut(Update)) {
    });
 }
 
-/// The author-mention action formats the mention, then inserts that string
-/// into the pane's editor with `RichTextState::insert_text(state, ptr, len,
-/// cx)`.
-fn mention(ix: &Index<'_>) -> Found<(usize, usize, usize)> {
-   let f = ix.source("chat/author_mention.rs").one("mention author")?;
+/// The pane's editor, GPUI's entity update and the editor's text insert, from
+/// a pane action that types into the message box. The author mention inserts
+/// the string it formats. 2.0.102201 removed it, which leaves the line break.
+fn typing(ix: &Index<'_>) -> Found<(usize, usize, usize)> {
+   let mention = ix.source("chat/author_mention.rs");
+   if mention.iter().next().is_some() {
+      let found = inserts(ix, &mention.one("mention author")?, 3, |_| true);
+      return unique(found, "author mention editor update");
+   }
+   let found = ix
+      .literal(RICH)
+      .iter()
+      .flat_map(|f| {
+         inserts(ix, f, 2, |text| {
+            let [Expr::Imm(at), Expr::Imm(1)] = *text else {
+               return false;
+            };
+            usize::try_from(at).is_ok_and(|at| ix.image.read(at, 1) == Some(b"\n"))
+         })
+      })
+      .collect::<Vec<_>>();
+   unique(found, "line break editor update")
+}
+
+/// Each update `f` runs on an editor in its first argument, with the App
+/// behind its argument `cx`, that inserts a `text` pointer and length: the
+/// editor's offset, the update and the insert.
+fn inserts(
+   ix: &Index<'_>,
+   f: &Func<'_>,
+   cx: usize,
+   text: impl Fn(&[Expr; 2]) -> bool,
+) -> Vec<(usize, usize, usize)> {
    let mut found = Vec::new();
-   updates(ix, &f, |update| {
+   updates(ix, f, |update| {
       let Expr::Offset(pane, offset) = update.editor else {
          return;
       };
-      if *pane != parameter(ix, 0) || update.app != parameter(ix, 3).field(0, 8) {
+      if *pane != parameter(ix, 0) || update.app != parameter(ix, cx).field(0, 8) {
          return;
       }
       let Ok(offset) = usize::try_from(offset) else {
@@ -393,6 +421,7 @@ fn mention(ix: &Index<'_>) -> Found<(usize, usize, usize)> {
       trace(ix, &callback_steps(ix, &callback), |step, regs| {
          if let Op::Call(insert) = step.op
             && argument(ix, regs, 0) == parameter(ix, 1)
+            && text(&[argument(ix, regs, 1), argument(ix, regs, 2)])
             && let cx @ Expr::Stack(_) = argument(ix, regs, 3)
             && regs.load(cx, 0, 8) == parameter(ix, 3)
          {
@@ -400,7 +429,7 @@ fn mention(ix: &Index<'_>) -> Found<(usize, usize, usize)> {
          }
       });
    });
-   unique(found, "author mention editor update")
+   found
 }
 
 /// Whether `value` is the editor's address in a pane a register was reloaded
@@ -409,6 +438,33 @@ fn mention(ix: &Index<'_>) -> Found<(usize, usize, usize)> {
 /// which the trace cannot follow, so the reads after the clone decide.
 fn spilled_pane(value: &Expr, editor: isize) -> bool {
    matches!(value, Expr::Offset(base, offset) if *offset == editor && matches!(**base, Expr::Arg(_)))
+}
+
+/// The frame slots, as base and offset, that one of `homes` is stored to.
+fn spill_slots(ix: &Index<'_>, body: &[Step], homes: &[Reg]) -> Vec<(Reg, isize)> {
+   let frame = |base: Reg| {
+      base == ix.isa.sp()
+         || match ix.isa {
+            Isa::Aarch64 => base == 29,
+            Isa::Thumb2 => false,
+            #[cfg(desktop_locators)]
+            Isa::X86_64 { .. } => base == 5,
+         }
+   };
+   body
+      .iter()
+      .filter_map(|step| {
+         match step.op {
+            Op::Store {
+               base,
+               offset,
+               size: 8,
+               value: Value::Reg(reg),
+            } if homes.contains(&reg) && frame(base) => Some((base, offset)),
+            _ => None,
+         }
+      })
+      .collect()
 }
 
 /// The editable branch clones the editor from the saved pane argument, then
@@ -434,27 +490,18 @@ fn draws_editor(ix: &Index<'_>, render: &Func<'_>, editor: usize) -> bool {
          homes.push(dst);
       }
    });
-   let frame = |base: Reg| {
-      base == ix.isa.sp()
-         || match ix.isa {
-            Isa::Aarch64 => base == 29,
-            Isa::Thumb2 => false,
-            #[cfg(desktop_locators)]
-            Isa::X86_64 { .. } => base == 5,
-         }
-   };
-   let slots = body
+   let slots = spill_slots(ix, &body, &homes);
+   // macOS arm64 2.0.102200 reloads the spilled pane after it loads the
+   // editor's offset, so the reload is part of the traced window.
+   let from_slot = slots
       .iter()
-      .filter_map(|step| {
-         match step.op {
-            Op::Store {
-               base,
-               offset,
-               size: 8,
-               value: Value::Reg(reg),
-            } if homes.contains(&reg) && frame(base) => Some((base, offset)),
-            _ => None,
-         }
+      .map(|&(base, at)| {
+         let home = if base == ix.isa.sp() {
+            Expr::Stack(at)
+         } else {
+            Expr::Arg(base).offset(at)
+         };
+         home.field(0, 8).offset(offset)
       })
       .collect::<Vec<_>>();
    body.iter().enumerate().any(|(at, step)| {
@@ -497,6 +544,7 @@ fn draws_editor(ix: &Index<'_>, render: &Func<'_>, editor: usize) -> bool {
                read = Some(target);
             } else if saved.contains(&regs.get(pane))
                || reloaded.as_ref() == Some(&regs.get(pane))
+               || from_slot.contains(&regs.get(pane))
                || spilled_pane(&regs.get(pane), offset)
             {
                clone = Some(regs.get(slot));
@@ -570,7 +618,9 @@ fn update_insert(ix: &Index<'_>, update_entity: usize, insert_text: usize) -> Fo
    let closure = parameter(ix, 0);
    let text = closure.clone().field(0, 8);
    let mut found = Vec::new();
-   for caller in ix.func(update_entity)?.callers().iter() {
+   // macOS 2.0.102221 is past what `bl` reaches, so callers far from the
+   // update go through islands.
+   for caller in ix.func(update_entity)?.flat_callers().iter() {
       updates(ix, caller, |update| {
          if update.target != update_entity {
             return;
@@ -664,7 +714,7 @@ fn reads_inline(ix: &Index<'_>, body: &[Step], window: &[Step]) -> bool {
 /// The native update wrapper does all entity leasing and Context management,
 /// or where builds inline it, the entity update it wraps.
 pub fn locate(ix: &Index<'_>) -> Found<ComposerInput> {
-   let (editor, update_entity, insert_text) = mention(ix)?;
+   let (editor, update_entity, insert_text) = typing(ix)?;
    let view = current_view(ix)?;
    // The pane's channel comes after it only while the Window is the fourth.
    let draws = |render: &Func<'_>| {
@@ -689,4 +739,98 @@ pub fn locate(ix: &Index<'_>) -> Found<ComposerInput> {
       insert,
       field,
    })
+}
+
+#[cfg(test)]
+mod tests {
+   use super::{
+      RICH,
+      draws_editor,
+      typing,
+   };
+   use crate::index::test_image::{
+      BASE,
+      adr,
+      arm64_data,
+   };
+
+   const NOP: u32 = 0xD503_201F;
+   const RET: u32 = 0xD65F_03C0;
+   /// Longer than an outlined stub, which a call would be followed through.
+   const LEAF: [u32; 13] = [
+      NOP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, RET,
+   ];
+
+   #[test]
+   fn a_pane_reloaded_after_the_editors_offset_draws_it() {
+      const NAME: usize = 0x2000;
+      const EDITOR: usize = 0x1B00;
+      let render = [
+         0xAA00_03F9, // mov x25, x0
+         0xF900_57F9, // str x25, [sp, #0xa8]
+         0x5283_600A, // mov w10, #0x1b00
+         0x9106_E3E8, // add x8, sp, #0x1b8
+         0xF940_57E9, // ldr x9, [sp, #0xa8]
+         0x8B0A_0120, // add x0, x9, x10
+         0x9400_0004, // bl clone
+         0x9106_E3E0, // add x0, sp, #0x1b8
+         0x9400_000F, // bl read
+         RET,
+      ];
+      let mut read = LEAF;
+      read[0] = adr(0, render.len() + LEAF.len(), NAME);
+      arm64_data(&[&render, &LEAF, &read], &[(NAME, RICH)], |ix| {
+         let render = ix.func(BASE).unwrap();
+         assert!(draws_editor(ix, &render, EDITOR));
+         assert!(!draws_editor(ix, &render, EDITOR + 8));
+      });
+   }
+
+   #[test]
+   fn the_line_break_shows_how_to_type_into_the_message_box() {
+      const NAME: usize = 0x2000;
+      const TEXT: usize = 0x3000;
+      const VTABLE: usize = 0x4000;
+      const ACTION: usize = 12;
+      const CALLBACK: usize = 9;
+      let action = [
+         0xD101_83FF, // sub sp, sp, #0x60
+         0xF940_0048, // ldr x8, [x2]
+         0x9106_C001, // add x1, x0, #0x1b0
+         0xF900_17E1, // str x1, [sp, #0x28]
+         0xAA08_03E0, // mov x0, x8
+         adr(2, 5, NAME),
+         0x5280_06C3, // mov w3, #0x36
+         0x9100_83E4, // add x4, sp, #0x20
+         adr(5, 8, VTABLE),
+         0x9400_000C, // bl update
+         0x9101_83FF, // add sp, sp, #0x60
+         RET,
+      ];
+      let callback = [
+         0xD100_83FF, // sub sp, sp, #0x20
+         0xF900_07E3, // str x3, [sp, #8]
+         0xAA01_03E0, // mov x0, x1
+         adr(1, ACTION + 3, TEXT),
+         0x5280_0022, // mov w2, #1
+         0x9100_23E3, // add x3, sp, #8
+         0x9400_0010, // bl insert
+         0x9100_83FF, // add sp, sp, #0x20
+         RET,
+      ];
+      let update = BASE + 4 * (ACTION + CALLBACK);
+      let vtable = [0, 24, 8, 0, BASE + 4 * ACTION]
+         .iter()
+         .flat_map(|word: &usize| word.to_le_bytes())
+         .collect::<Vec<_>>();
+      let typed = |text: &[u8]| {
+         arm64_data(
+            &[&action, &callback, &LEAF, &LEAF],
+            &[(NAME, RICH), (TEXT, text), (VTABLE, &vtable)],
+            typing,
+         )
+      };
+      assert_eq!(typed(b"\n"), Ok((0x1B0, update, update + 4 * LEAF.len())));
+      assert!(typed(b"/").is_err());
+   }
 }

@@ -114,7 +114,8 @@ pub struct ThemeCell {
    /// The getter as the key stores it (bit 0 set for Thumb code).
    pub getter:     usize,
    /// Byte offsets into the cell. Saturation and contrast are the two key
-   /// bytes that hold 100 in the template, named in offset order.
+   /// bytes that hold 100 in the template, or from 361205 the two `f64`s that
+   /// hold 1, named in offset order.
    pub base:       usize,
    pub saturation: usize,
    pub contrast:   usize,
@@ -130,10 +131,10 @@ pub struct ThemeCell {
 ///   which gives the size.
 /// - The cell comes from the accessor, the function that loads the table and
 ///   first calls the cell compare with the `LocalKey`. The compare reads the
-///   cell's three key bytes, its tag and its table pointer.
+///   cell's key, its tag and its table pointer.
 /// - The template is the one record in data with that layout whose pointer is
-///   one of the tables, its tag 0, one key byte that base and the other two
-///   100.
+///   one of the tables, its tag 0, one key byte that base and its saturation
+///   and contrast full.
 /// - Names come from the guest's own `{name, len, getter}` record tables.
 pub fn color_tables(ix: &Index<'_>) -> Found<ColorTables> {
    if !matches!(ix.isa, Isa::Aarch64 | Isa::Thumb2) {
@@ -171,7 +172,7 @@ pub fn color_tables(ix: &Index<'_>) -> Found<ColorTables> {
       .copied()
       .collect::<Vec<_>>();
    let layout = cell_layout(ix, &table)?;
-   let (template, cell) = template(ix, &table, &mirrors, layout)?;
+   let (template, cell) = template(ix, &table, &mirrors, &layout)?;
    let names = names(ix, size)?;
    Ok(ColorTables {
       table,
@@ -353,14 +354,23 @@ fn same_colors(
 }
 
 /// The cell's layout as its compare function reads it, before the template
-/// tells the base byte from the other two.
-#[derive(Clone, Copy, Debug)]
+/// tells the base byte from the others.
+#[derive(Clone, Debug)]
 struct Layout {
    key:    usize,
    getter: usize,
-   bytes:  [usize; 3],
-   tag:    usize,
-   colors: usize,
+   fields: Fields,
+}
+
+/// What a cell compare reads through the cell, as offsets into it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Fields {
+   /// The key's bytes.
+   bytes:   Vec<usize>,
+   /// The key's `f64`s, which its saturation and contrast are from 361205.
+   doubles: Vec<usize>,
+   tag:     usize,
+   colors:  usize,
 }
 
 /// The `LocalKey` and the cell layout, from the accessor: the function that
@@ -382,41 +392,33 @@ fn cell_layout(ix: &Index<'_>, table: &PointerTable) -> Found<Layout> {
    }
    compares.sort_unstable();
    compares.dedup();
-   let found = compares
+   let mut found = compares
       .iter()
       .filter_map(|&(local, compare)| {
          let getter = ix.image.read_usize(local)?;
          if !ix.image.is_code(getter & !1) {
             return None;
          }
-         let (bytes, tag, colors) = compare_reads(ix, compare, width).ok()?;
-         Some((local, getter, bytes, tag, colors))
+         Some(Layout {
+            key: local,
+            getter,
+            fields: compare_reads(ix, compare, width).ok()?,
+         })
       })
       .collect::<Vec<_>>();
-   let [(key, getter, bytes, tag, colors)] = found[..] else {
+   if found.len() != 1 {
       return Err(format!(
          "{} of {} first calls from color table loaders read a theme cell",
          found.len(),
          compares.len()
       ));
-   };
-   Ok(Layout {
-      key,
-      getter,
-      bytes,
-      tag,
-      colors,
-   })
+   }
+   Ok(found.remove(0))
 }
 
-/// The cell's three key bytes, its tag and its table pointer, as the
-/// compare function at `compare` reads them through the cell its first call
-/// (the `LocalKey` getter) returns.
-fn compare_reads(
-   ix: &Index<'_>,
-   compare: usize,
-   width: usize,
-) -> Found<([usize; 3], usize, usize)> {
+/// The cell's [`Fields`], as the compare function at `compare` reads them
+/// through the cell its first call (the `LocalKey` getter) returns.
+fn compare_reads(ix: &Index<'_>, compare: usize, width: usize) -> Found<Fields> {
    let mut steps = ix.func(compare)?.steps();
    // A pre- or post-indexed arm64 load the shared decoder leaves whole moves
    // its base by an amount not worth decoding here.
@@ -426,7 +428,13 @@ fn compare_reads(
       }
    }
    let mut loads = Vec::new();
+   let mut doubles = Vec::new();
    flow::walk_returned(ix.isa, &steps, |_, step, regs| {
+      if let Some((base, offset)) = double_load(step)
+         && let flow::Val::Returned(at) = regs[usize::from(base)]
+      {
+         doubles.extend(at.checked_add(offset).and_then(|at| usize::try_from(at).ok()));
+      }
       let mut load = |base: Reg, offset: isize, size: u8, reg: Reg| {
          if let flow::Val::Returned(at) = regs[usize::from(base)]
             && let Some(at) = at
@@ -462,9 +470,16 @@ fn compare_reads(
       .collect::<Vec<usize>>();
    bytes.sort_unstable();
    bytes.dedup();
-   let bytes = <[usize; 3]>::try_from(bytes)
-      .map_err(|bytes| format!("cell compare {compare:#x} reads {} key bytes", bytes.len()))?;
-   let past = bytes[2];
+   doubles.sort_unstable();
+   doubles.dedup();
+   // The base, saturation and contrast, and one more byte from 361204.
+   let ((3 | 4, 0) | (2, 2), Some(&past)) = ((bytes.len(), doubles.len()), bytes.last()) else {
+      return Err(format!(
+         "cell compare {compare:#x} reads {} key bytes and {} doubles",
+         bytes.len(),
+         doubles.len()
+      ));
+   };
    let words = |keep: &dyn Fn(usize, Reg) -> bool| {
       let mut found = loads
          .iter()
@@ -478,19 +493,49 @@ fn compare_reads(
    // The pointer comes back in the second return register, after the tag.
    let colors = one("cell colors pointer", &words(&|_, reg| reg == 1))?;
    let tag = one("cell tag", &words(&|offset, _| offset < colors))?;
-   Ok((bytes, tag, colors))
+   Ok(Fields {
+      bytes,
+      doubles,
+      tag,
+      colors,
+   })
+}
+
+/// `(base, offset)` of a load of one `f64` into an FP register.
+fn double_load(step: &Step) -> Option<(Reg, isize)> {
+   match (step.op, step.native) {
+      (
+         Op::VecLoad {
+            base,
+            offset,
+            size: 8,
+            ..
+         },
+         _,
+      ) => Some((base, offset)),
+      // `vldr dN, [rn, #+/-imm8 * 4]`
+      (_, Native::Thumb(word)) if word & 0xFF30_0F00 == 0xED10_0B00 => {
+         let base = Reg::try_from((word >> 16) & 0xF).ok()?;
+         let offset = isize::try_from((word & 0xFF) * 4).ok()?;
+         Some((base, if word & 1 << 23 == 0 { -offset } else { offset }))
+      },
+      _ => None,
+   }
 }
 
 /// The template's pointer word and the cell layout it settles: the one
 /// record in data, laid out as `layout`, whose pointer is a table of `table`,
-/// whose tag is 0, and whose key bytes are that table's base and twice 100.
+/// whose tag is 0, and whose key is that table's base with full saturation and
+/// contrast. The byte 361204 added is an unset option there, 0xFF.
 fn template(
    ix: &Index<'_>,
    table: &PointerTable,
    mirrors: &[PointerTable],
-   layout: Layout,
+   layout: &Layout,
 ) -> Found<(Template, ThemeCell)> {
-   const DEFAULT: u8 = 100;
+   const FULL_BYTE: usize = 100;
+   const FULL_DOUBLE: f64 = 1.0;
+   let fields = &layout.fields;
    let image = ix.image;
    let width = image.pointer_width;
    let tables = std::iter::once(table)
@@ -503,45 +548,46 @@ fn template(
          if tables.iter().any(|words| words.contains(&slot)) {
             continue;
          }
-         let Some(record) = slot.checked_sub(layout.colors) else {
+         let Some(record) = slot.checked_sub(fields.colors) else {
             continue;
          };
-         if image.read_usize(record + layout.tag) != Some(0) {
+         if image.read_usize(record + fields.tag) != Some(0) {
             continue;
          }
-         let bytes = layout.bytes.map(|offset| {
-            image
-               .read(record + offset, 1)
-               .and_then(|byte| byte.first().copied())
-         });
-         let at_base = layout
-            .bytes
-            .iter()
-            .zip(bytes)
-            .filter(|&(_, byte)| byte.map(usize::from) == Some(base))
-            .map(|(&offset, _)| offset)
-            .collect::<Vec<usize>>();
-         let defaults = bytes.iter().filter(|&&byte| byte == Some(DEFAULT)).count();
-         if let [at] = at_base[..]
-            && defaults == 2
-         {
-            found.push((slot, base, at));
+         let holding = |wanted: usize| {
+            fields
+               .bytes
+               .iter()
+               .copied()
+               .filter(|&offset| {
+                  image
+                     .read(record + offset, 1)
+                     .is_some_and(|byte| usize::from(byte[0]) == wanted)
+               })
+               .collect::<Vec<usize>>()
+         };
+         let full = if fields.doubles.is_empty() {
+            holding(FULL_BYTE)
+         } else {
+            let wanted = FULL_DOUBLE.to_le_bytes();
+            let mut doubles = fields.doubles.clone();
+            doubles.retain(|&offset| image.read(record + offset, 8) == Some(&wanted[..]));
+            doubles
+         };
+         if let ([at], [saturation, contrast]) = (&holding(base)[..], &full[..]) {
+            found.push((slot, base, *at, *saturation, *contrast));
          }
       }
    }
-   let (slot, base, at) = one("theme cell template", &found)?;
-   let mut rest = layout.bytes.into_iter().filter(|&offset| offset != at);
-   let (Some(saturation), Some(contrast)) = (rest.next(), rest.next()) else {
-      return Err("theme cell template has no saturation and contrast".to_owned());
-   };
+   let (slot, base, at, saturation, contrast) = one("theme cell template", &found)?;
    Ok((Template { slot, base }, ThemeCell {
       key: layout.key,
       getter: layout.getter,
       base: at,
       saturation,
       contrast,
-      tag: layout.tag,
-      colors: layout.colors,
+      tag: fields.tag,
+      colors: fields.colors,
    }))
 }
 
@@ -806,5 +852,84 @@ mod tests {
       );
       // adds r1, #0xa0 changes another register.
       assert_eq!(offset_of(Isa::Thumb2, &thumb(&[0x31A0, 0x4770])), None);
+   }
+
+   #[test]
+   fn a_compare_reads_the_key_byte_361204_added() {
+      let compare = [
+         0xF940_0008, // ldr x8, [x0]
+         0xD63F_0100, // blr x8
+         0x3940_B808, // ldrb w8, [x0, #0x2e]
+         0x3940_B008, // ldrb w8, [x0, #0x2c]
+         0x3940_B408, // ldrb w8, [x0, #0x2d]
+         0x3940_BC08, // ldrb w8, [x0, #0x2f]
+         0xF940_1808, // ldr x8, [x0, #0x30]
+         0xF940_1C01, // ldr x1, [x0, #0x38]
+         RET,
+      ];
+      crate::index::test_image::arm64(&compare, |ix| {
+         assert_eq!(
+            compare_reads(ix, crate::index::test_image::BASE, 8),
+            Ok(Fields {
+               bytes:   vec![0x2C, 0x2D, 0x2E, 0x2F],
+               doubles: vec![],
+               tag:     0x30,
+               colors:  0x38,
+            })
+         );
+      });
+   }
+
+   #[test]
+   fn a_compare_reads_the_doubles_361205_keeps() {
+      let compare = [
+         0xF940_0008, // ldr x8, [x0]
+         0xD63F_0100, // blr x8
+         0x3940_F009, // ldrb w9, [x0, #0x3c]
+         0xFD40_1001, // ldr d1, [x0, #0x20]
+         0xFD40_1401, // ldr d1, [x0, #0x28]
+         0x3940_F409, // ldrb w9, [x0, #0x3d]
+         0xF940_2008, // ldr x8, [x0, #0x40]
+         0xF940_2401, // ldr x1, [x0, #0x48]
+         RET,
+      ];
+      crate::index::test_image::arm64(&compare, |ix| {
+         assert_eq!(
+            compare_reads(ix, crate::index::test_image::BASE, 8),
+            Ok(Fields {
+               bytes:   vec![0x3C, 0x3D],
+               doubles: vec![0x20, 0x28],
+               tag:     0x40,
+               colors:  0x48,
+            })
+         );
+      });
+      let compare = thumb(&[
+         0x6801, // ldr r1, [r0]
+         0x4788, // blx r1
+         0xF890, 0x2034, // ldrb.w r2, [r0, #52]
+         0xED90, 0x0B06, // vldr d0, [r0, #24]
+         0xED90, 0x0B08, // vldr d0, [r0, #32]
+         0xF890, 0x2035, // ldrb.w r2, [r0, #53]
+         0x6B82, // ldr r2, [r0, #56]
+         0x6BC1, // ldr r1, [r0, #60]
+         0x4770, // bx lr
+      ]);
+      // The function's unwind index entry: where it starts, as a distance from
+      // the entry, and that it cannot unwind.
+      let entry = 0x1000 + compare.len();
+      let start = 0x1000_u32.wrapping_sub(u32::try_from(entry).unwrap()) & 0x7FFF_FFFF;
+      let bytes = [&compare[..], &start.to_le_bytes(), &1_u32.to_le_bytes()].concat();
+      let mut image = code(&bytes, 4);
+      image.arm_exidx = Some((entry, 8));
+      assert_eq!(
+         compare_reads(&Index::new(&image, Isa::Thumb2), 0x1000, 4),
+         Ok(Fields {
+            bytes:   vec![52, 53],
+            doubles: vec![24, 32],
+            tag:     56,
+            colors:  60,
+         })
+      );
    }
 }

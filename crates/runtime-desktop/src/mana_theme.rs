@@ -376,6 +376,10 @@ const fn layout_within_bounds(size: usize, colors_size: usize, layout: ManaTheme
       && layout.pre_filter + 16 <= size
       && layout.base_theme < size
       && layout.gradient_tag < size
+      && match layout.shared {
+         Some(at) => at + 8 <= size,
+         None => true,
+      }
 }
 
 /// Locates, self-tests, and hooks `App::set_global::<ManaTheme>` during
@@ -1501,7 +1505,7 @@ unsafe extern "C" fn pool_set_detour(index: usize, theme: *mut u8, app: *mut c_v
 fn patch_window_theme(hooks: &Hooks, theme: *mut u8) {
    // SAFETY: `pool_set` takes an owned `hooks.size`-byte `ManaTheme` by pointer.
    let incoming = unsafe { std::slice::from_raw_parts(theme, hooks.size) };
-   let Some(colors) = valid_theme_ref(hooks, incoming)
+   let Some(colors) = known_refs(hooks, incoming)
       .then(|| read_semantic_colors(hooks, incoming))
       .flatten()
    else {
@@ -1543,13 +1547,41 @@ fn patch_window_theme(hooks: &Hooks, theme: *mut u8) {
    unsafe { std::ptr::copy_nonoverlapping(patched.as_bytes().as_ptr(), theme, hooks.size) };
 }
 
-fn valid_theme_ref(hooks: &Hooks, incoming: &[u8]) -> bool {
-   let tag = read_u64(incoming, hooks.layout.theme_ref);
-   match tag {
+/// The tag of a `SemanticColorsRef` whose `Arc` holds the ref its colors are
+/// read through.
+const NESTED_COLORS: u64 = 3;
+
+/// Whether every count a copy of `incoming` has to take is known: a tag
+/// Discord adds may own something a copy would free under it.
+fn known_refs(hooks: &Hooks, incoming: &[u8]) -> bool {
+   let theme_ref = match read_u64(incoming, hooks.layout.theme_ref) {
       0 => true,
       1 => read_usize(incoming, hooks.layout.theme_ref + 8) != 0,
       _ => false,
+   };
+   let pre_filter = match read_u64(incoming, hooks.layout.pre_filter) {
+      0..=2 | u64::MAX => true,
+      NESTED_COLORS => hooks.layout.arc_nested.is_some(),
+      _ => false,
+   };
+   theme_ref && pre_filter
+}
+
+/// The tag and pointer of `incoming`'s `colors_ref`, or of the ref it is read
+/// through when it is a [`NESTED_COLORS`].
+fn color_source(hooks: &Hooks, incoming: &[u8]) -> (u64, usize) {
+   let mut tag = read_u64(incoming, hooks.layout.colors_ref);
+   let mut ptr = read_usize(incoming, hooks.layout.colors_ref + 8);
+   while tag == NESTED_COLORS
+      && let Some(nested) = hooks.layout.arc_nested
+   {
+      // SAFETY: the tag's `Arc`, which `incoming` keeps alive, holds a
+      // `SemanticColorsRef` there, as Discord's own `ManaTheme::eq` reads it.
+      let source = unsafe { std::slice::from_raw_parts((ptr + nested) as *const u8, 16) };
+      tag = read_u64(source, 0);
+      ptr = read_usize(source, 8);
    }
+   (tag, ptr)
 }
 
 /// Returns whether `incoming`'s `colors_ref` points to one of Pandacord's own
@@ -1557,11 +1589,10 @@ fn valid_theme_ref(hooks: &Hooks, incoming: &[u8]) -> bool {
 /// Discord clones the currently installed `ManaTheme` to update a non-color
 /// field and passes it back through `set_global`.
 fn is_own_color_ptr(hooks: &Hooks, state: &ThemeState, incoming: &[u8]) -> bool {
-   let tag = read_u64(incoming, hooks.layout.colors_ref);
+   let (tag, ptr) = color_source(hooks, incoming);
    if tag != 0 {
       return false;
    }
-   let ptr = read_usize(incoming, hooks.layout.colors_ref + 8);
    ptr == hooks.dummy_colors_ptr()
       || state
          .color_ring
@@ -1576,7 +1607,7 @@ fn is_own_color_ptr(hooks: &Hooks, state: &ThemeState, incoming: &[u8]) -> bool 
 fn handle_set_global(hooks: &Hooks, app: *mut c_void, incoming: *mut u8, consumed: &mut bool) {
    // SAFETY: `incoming` points to a live `hooks.size`-byte `ManaTheme`.
    let incoming_slice = unsafe { std::slice::from_raw_parts(incoming, hooks.size) };
-   let decoded = valid_theme_ref(hooks, incoming_slice)
+   let decoded = known_refs(hooks, incoming_slice)
       .then(|| read_semantic_colors(hooks, incoming_slice))
       .flatten();
 
@@ -1702,8 +1733,7 @@ fn handle_set_global(hooks: &Hooks, app: *mut c_void, incoming: *mut u8, consume
 
 /// Copies the `SemanticColors` table out of `incoming`'s `SemanticColorsRef`.
 fn read_semantic_colors(hooks: &Hooks, incoming: &[u8]) -> Option<AlignedBuf> {
-   let tag = read_u64(incoming, hooks.layout.colors_ref);
-   let ptr = read_usize(incoming, hooks.layout.colors_ref + 8);
+   let (tag, ptr) = color_source(hooks, incoming);
    if ptr == 0 {
       return None;
    }
@@ -1750,6 +1780,7 @@ fn snapshot_base_raw(hooks: &Hooks, incoming: &[u8]) -> AlignedBuf {
    let mut raw = AlignedBuf::from_bytes(incoming);
    bump_theme_ref_arc(hooks, raw.as_bytes());
    bump_pre_filter_arc(hooks, raw.as_bytes());
+   bump_shared_arc(hooks, raw.as_bytes());
 
    let dummy_ptr = hooks.dummy_colors_ptr();
    let bytes = raw.as_bytes_mut();
@@ -1760,9 +1791,11 @@ fn snapshot_base_raw(hooks: &Hooks, incoming: &[u8]) -> AlignedBuf {
 }
 
 /// Clones a `BaseSnapshot`'s raw `ManaTheme` bytes, incrementing its `ThemeRef`
-/// `Arc` strong count if tag 1 so the clone is independently droppable.
+/// `Arc` strong count if tag 1, and its shared `Arc`'s, so the clone is
+/// independently droppable.
 fn clone_base_raw(hooks: &Hooks, base: &AlignedBuf) -> AlignedBuf {
    bump_theme_ref_arc(hooks, base.as_bytes());
+   bump_shared_arc(hooks, base.as_bytes());
    base.clone()
 }
 
@@ -1781,14 +1814,27 @@ fn bump_theme_ref_arc(hooks: &Hooks, raw: &[u8]) {
 
 fn bump_pre_filter_arc(hooks: &Hooks, raw: &[u8]) {
    let tag = read_u64(raw, hooks.layout.pre_filter);
-   if tag == 1 || tag == 2 {
+   if matches!(tag, 1 | 2 | NESTED_COLORS) {
       let ptr = read_usize(raw, hooks.layout.pre_filter + 8);
       if ptr != 0 {
-         // SAFETY: tag 1/2 `SemanticColorsRef` holds a live `ArcInner` whose
-         // first word is the `AtomicUsize` strong count.
+         // SAFETY: a `SemanticColorsRef` of these tags holds a live `ArcInner`
+         // whose first word is the `AtomicUsize` strong count.
          let strong = unsafe { &*(ptr as *const AtomicUsize) };
          strong.fetch_add(1, Ordering::Relaxed);
       }
+   }
+}
+
+fn bump_shared_arc(hooks: &Hooks, raw: &[u8]) {
+   let Some(field) = hooks.layout.shared else {
+      return;
+   };
+   let ptr = read_usize(raw, field);
+   if ptr != 0 {
+      // SAFETY: `ManaTheme` drops a non-null pointer here as an `ArcInner`,
+      // whose first word is the `AtomicUsize` strong count.
+      let strong = unsafe { &*(ptr as *const AtomicUsize) };
+      strong.fetch_add(1, Ordering::Relaxed);
    }
 }
 
@@ -1912,7 +1958,10 @@ pub(crate) mod tests {
       sync::{
          Mutex,
          PoisonError,
-         atomic::Ordering,
+         atomic::{
+            AtomicUsize,
+            Ordering,
+         },
       },
    };
 
@@ -1927,26 +1976,31 @@ pub(crate) mod tests {
       AlignedBuf,
       Hooks,
       ManaThemeLayout,
+      NESTED_COLORS,
       PENDING_APPLY,
       STATE,
       ThemeMode,
       WATCH_STATE,
       apply_file,
+      clone_base_raw,
       commit_generation,
       flush_pending_inner,
       handle_set_global,
+      known_refs,
       load_persisted,
       patch_window_theme,
       poll_watched_once,
       publish_watch,
       quick_css,
       radius_scale,
+      read_semantic_colors,
       reload_active,
       restore_persisted,
       set_css,
       set_quick_css,
       set_theme_settings,
       show_saved,
+      snapshot_base_raw,
       sync_radius_scale,
    };
 
@@ -1974,10 +2028,8 @@ pub(crate) mod tests {
       state.active_spec.as_ref()?.dark.tokens.get(token).copied()
    }
 
-   /// The rules follow a mode Discord sets through `set_global` or for one
-   /// window, and the next flush repaints for it once.
-   #[test]
-   fn a_mode_switch_outside_the_flush_leaves_a_repaint_pending() {
+   /// Hooks for a theme of two color tokens, which nothing drops.
+   fn stand_in() -> Hooks {
       const COLORS: usize = 16;
       unsafe extern "C" fn set_global(_: *mut c_void, _: *mut u8) {}
       unsafe extern "C" fn sync_pool(_: *const c_void, _: *mut c_void) -> bool {
@@ -1993,9 +2045,7 @@ pub(crate) mod tests {
             _ => std::ptr::null_mut(),
          }
       }
-      let _guard = TEST_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-      reset_for_test();
-      let hooks = Hooks {
+      Hooks {
          orig_set_global: set_global,
          sync_pool,
          sync_theme,
@@ -2009,12 +2059,93 @@ pub(crate) mod tests {
             pre_filter:       32,
             arc_theme_colors: 0,
             arc_colors_data:  0,
+            arc_nested:       None,
             base_theme:       48,
             gradient_tag:     49,
             gradient_none:    0,
+            shared:           None,
          },
          dummy_colors: Box::new([0; COLORS / 8]),
+      }
+   }
+
+   #[test]
+   fn every_copy_of_a_theme_takes_its_shared_count() {
+      const SHARED: usize = 56;
+      unsafe extern "C" fn drop_in_place(theme: *mut u8) {
+         // SAFETY: the test's theme holds a pointer to its count at `SHARED`.
+         let count = unsafe { &*theme.add(SHARED).cast::<*const AtomicUsize>().read_unaligned() };
+         count.fetch_sub(1, Ordering::Relaxed);
+      }
+      let stand_in = stand_in();
+      let hooks = Hooks {
+         drop_in_place,
+         size: SHARED + 8,
+         layout: ManaThemeLayout {
+            shared: Some(SHARED),
+            ..stand_in.layout
+         },
+         ..stand_in
       };
+      let count = AtomicUsize::new(1);
+      let mut theme = AlignedBuf::filled(hooks.size, 0);
+      theme.words[4] = u64::MAX;
+      theme.words[SHARED / 8] = std::ptr::from_ref(&count) as u64;
+      let mut snapshot = snapshot_base_raw(&hooks, theme.as_bytes());
+      let mut copy = clone_base_raw(&hooks, &snapshot);
+      assert_eq!(count.load(Ordering::Relaxed), 3);
+      for theme in [&mut theme, &mut snapshot, &mut copy] {
+         // SAFETY: each holds the count it took.
+         unsafe { (hooks.drop_in_place)(theme.as_mut_ptr()) };
+      }
+      assert_eq!(count.load(Ordering::Relaxed), 0);
+   }
+
+   /// A nested color ref counts like the others, and a theme Discord wraps in
+   /// one still shows whose table it reads.
+   #[test]
+   fn a_nested_color_ref_is_counted_and_read_through() {
+      const ARC_COUNT: usize = 0;
+      const NESTED: usize = 2;
+      let stand_in = stand_in();
+      let hooks = Hooks {
+         layout: ManaThemeLayout {
+            arc_nested: Some(NESTED * 8),
+            ..stand_in.layout
+         },
+         ..stand_in
+      };
+      let table = [7_u64, 9];
+      let inner = [1_u64, 1, 0, table.as_ptr() as u64, 0, 0];
+      let outer = [1_u64, 1, NESTED_COLORS, inner.as_ptr() as u64, 0, 0];
+      let filter = [1_u64, 1, 0, table.as_ptr() as u64, 0, 0];
+      let mut theme = AlignedBuf::filled(hooks.size, 0);
+      theme.words[2] = NESTED_COLORS;
+      theme.words[3] = outer.as_ptr() as u64;
+      theme.words[4] = NESTED_COLORS;
+      theme.words[5] = filter.as_ptr() as u64;
+      let colors = read_semantic_colors(&hooks, theme.as_bytes()).unwrap();
+      assert_eq!(colors.words, table);
+      assert!(known_refs(&hooks, theme.as_bytes()));
+      let _snapshot = snapshot_base_raw(&hooks, theme.as_bytes());
+      // SAFETY: the count the snapshot took through the theme's pointer.
+      let count = unsafe { std::ptr::from_ref(&filter[ARC_COUNT]).read_volatile() };
+      assert_eq!(count, 2);
+
+      theme.words[4] = NESTED_COLORS + 1;
+      assert!(
+         !known_refs(&hooks, theme.as_bytes()),
+         "a tag nothing here counts"
+      );
+   }
+
+   /// The rules follow a mode Discord sets through `set_global` or for one
+   /// window, and the next flush repaints for it once.
+   #[test]
+   fn a_mode_switch_outside_the_flush_leaves_a_repaint_pending() {
+      let _guard = TEST_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+      reset_for_test();
+      let hooks = stand_in();
       let tables = [[0xFF00_0000_u32, 0xFFFF_FFFF, 0, 0], [0xFFFF_FFFF, 0xFF00_0000, 0, 0]];
       let [mut dark, mut light] = tables.each_ref().map(|table| {
          let mut words = [0_u64; 7];

@@ -52,12 +52,21 @@ pub struct ManaThemeLayout {
    pub arc_theme_colors: usize,
    /// Byte offset of `SemanticColors` inside `ArcInner<SemanticColors>` (tag 2).
    pub arc_colors_data:  usize,
+   /// Byte offset inside the `ArcInner` of tag 3 of the `SemanticColorsRef`
+   /// its colors are read through, itself possibly another tag 3. 2.0.102221
+   /// added the tag, which keeps a theme's colors beside an adjusted copy.
+   #[serde(default)]
+   pub arc_nested:       Option<usize>,
    /// `base_theme: u8` (`0` = Dark, `1` = Light, `2` = Darker, `3` = Midnight).
    pub base_theme:       usize,
    /// `Option<GradientTheme>` discriminant byte offset inside `ManaTheme`.
    pub gradient_tag:     usize,
    /// `Option<GradientTheme>::None` discriminant value.
    pub gradient_none:    u8,
+   /// A nullable `Arc` the theme drops after its colors, whose count every
+   /// copy of the theme has to take. 2.0.102200 added it.
+   #[serde(default)]
+   pub shared:           Option<usize>,
 }
 
 /// Everything the desktop theming engine needs to hook `ManaTheme` and mutate
@@ -126,9 +135,8 @@ fn from_global(ix: &Index<'_>, global: Func<'_>, readers: &[usize]) -> Found<Man
    let sync_pool = locate_sync_pool(ix, set_global, sync_theme, readers)?;
    let get_mut = locate_get_mut(ix)?;
    let colors_size = decode_colors_size(ix, get_mut)?;
-   let (theme_ref, colors_ref, pre_filter) = decode_drop_layout(ix, drop_in_place, size)?;
-   let ((base_theme, arc_theme_colors, arc_colors_data, gradient_tag, gradient_none), eqs) =
-      decode_eq_layout(ix, global, size)?;
+   let (theme_ref, colors_ref, pre_filter, shared) = decode_drop_layout(ix, drop_in_place, size)?;
+   let (eq, eqs) = decode_eq_layout(ix, global, size)?;
    let pool_set = locate_pool_set(ix, set_global, sync_pool, &eqs).ok();
    Ok(ManaTheme {
       set_global,
@@ -143,11 +151,13 @@ fn from_global(ix: &Index<'_>, global: Func<'_>, readers: &[usize]) -> Found<Man
          theme_ref,
          colors_ref,
          pre_filter,
-         arc_theme_colors,
-         arc_colors_data,
-         base_theme,
-         gradient_tag,
-         gradient_none,
+         arc_theme_colors: eq.arc_theme_colors,
+         arc_colors_data: eq.arc_colors_data,
+         arc_nested: eq.arc_nested,
+         base_theme: eq.base_theme,
+         gradient_tag: eq.gradient_tag,
+         gradient_none: eq.gradient_none,
+         shared,
       },
    })
 }
@@ -558,13 +568,13 @@ fn collect_self_regs(
    (regs, spills)
 }
 
-/// Decodes `(theme_ref, colors_ref, pre_filter)` offsets from
-/// `drop_in_place::<ManaTheme>` and its tail-called inner drop helper.
+/// Decodes `(theme_ref, colors_ref, pre_filter, shared)` offsets from
+/// `drop_in_place::<ManaTheme>` and the inner drop helper it calls.
 fn decode_drop_layout(
    ix: &Index<'_>,
    drop_in_place: usize,
    size: usize,
-) -> Found<(usize, usize, usize)> {
+) -> Found<(usize, usize, usize, Option<usize>)> {
    let arg0 = ix
       .isa
       .arg(0)
@@ -598,32 +608,12 @@ fn decode_drop_layout(
       })
       .ok_or_else(|| format!("ManaTheme::theme_ref offset not found in {drop_in_place:#x}"))?;
 
-   // `colors_ref` + `inner_drop`: offset added to `self` before the tail jump.
-   let mut last_off: Option<usize> = None;
-   let mut colors_and_inner: Option<(usize, usize)> = None;
-   for step in &steps {
-      match step.op {
-         Op::Offset { base, offset, .. } if self_regs.contains(&base) => {
-            if let Ok(off) = usize::try_from(offset)
-               && off > theme_ref
-               && off < size
-               && off.is_multiple_of(8)
-            {
-               last_off = Some(off);
-            }
-         },
-         Op::Jump(target) if !(func.start..func.end).contains(&target) => {
-            if let Some(off) = last_off {
-               colors_and_inner = Some((off, target));
-               break;
-            }
-         },
-         _ => {},
-      }
-   }
-   let (colors_ref, inner_addr) = colors_and_inner.ok_or_else(|| {
-      format!("ManaTheme::colors_ref offset and inner drop not found in {drop_in_place:#x}")
-   })?;
+   let (colors_ref, inner_addr) =
+      colors_drop(&steps, &self_regs, func.start..func.end, theme_ref, size).ok_or_else(|| {
+         format!("ManaTheme::colors_ref offset and inner drop not found in {drop_in_place:#x}")
+      })?;
+
+   let shared = shared_arc(&steps, &self_regs, colors_ref, size)?;
 
    // `pre_filter`: first positive 8-byte load from `inner_self` in `inner_drop`.
    let inner = ix.func(inner_addr)?;
@@ -650,7 +640,74 @@ fn decode_drop_layout(
       })
       .ok_or_else(|| format!("ManaTheme::pre_filter offset not found in {inner_addr:#x}"))?;
 
-   Ok((theme_ref, colors_ref, colors_ref + pre_filter_rel))
+   Ok((theme_ref, colors_ref, colors_ref + pre_filter_rel, shared))
+}
+
+/// The `Arc` `drop_in_place::<ManaTheme>` reads past the colors and counts
+/// down. A theme copied without taking a count it drops is freed under
+/// Discord, so any other field there is an error.
+fn shared_arc(
+   steps: &[crate::index::Step],
+   self_regs: &[u8],
+   colors_ref: usize,
+   size: usize,
+) -> Found<Option<usize>> {
+   const DEC: usize = 6;
+   let mut fields = Vec::new();
+   for (at, step) in steps.iter().enumerate() {
+      let (Op::Load { base, offset, .. } | Op::CmpMem { base, offset, .. }) = step.op else {
+         continue;
+      };
+      let Some(field) = usize::try_from(offset)
+         .ok()
+         .filter(|field| self_regs.contains(&base) && (colors_ref + 8..size).contains(field))
+      else {
+         continue;
+      };
+      let counts = matches!(step.op, Op::Load { reg, size: 8, .. }
+         if steps[at + 1..]
+            .iter()
+            .take(DEC)
+            .any(|next| matches!(next.op, Op::Atomic { base, offset: 0 } if base == reg)));
+      if !counts {
+         return Err(format!("ManaTheme drops an unknown field at {field:#x}"));
+      }
+      fields.push(field);
+   }
+   fields.sort_unstable();
+   fields.dedup();
+   match fields[..] {
+      [] => Ok(None),
+      [field] => Ok(Some(field)),
+      _ => Err(format!("ManaTheme drops {fields:x?} past its colors")),
+   }
+}
+
+/// `colors_ref` and the function that drops it: the first offset past
+/// `theme_ref`, a tag and the pointer beside it, handed out of the function
+/// `code` spans. Up to 2.0.102191 it is the last field to drop and gets the
+/// tail jump, which 2.0.102200 leaves to a field after it.
+fn colors_drop(
+   steps: &[crate::index::Step],
+   self_regs: &[u8],
+   code: std::ops::Range<usize>,
+   theme_ref: usize,
+   size: usize,
+) -> Option<(usize, usize)> {
+   let mut last_off = None;
+   steps.iter().find_map(|step| match step.op {
+      Op::Offset { base, offset, .. } if self_regs.contains(&base) => {
+         last_off = usize::try_from(offset)
+            .ok()
+            .filter(|&off| off > theme_ref + 8 && off < size && off.is_multiple_of(8))
+            .or(last_off);
+         None
+      },
+      Op::Call(target) | Op::Jump(target) if !code.contains(&target) => {
+         last_off.map(|off| (off, target))
+      },
+      _ => None,
+   })
 }
 
 /// Locates the `fn(&mut gpui::App)` sync helper that every caller of
@@ -792,6 +849,67 @@ fn find_arc_offsets(steps: &[crate::index::Step]) -> Option<(usize, usize)> {
    })
 }
 
+/// Decodes where a tag-3 `SemanticColorsRef` keeps the ref its colors are read
+/// through, from the loops `PartialEq::eq::<ManaTheme>` follows both sides'
+/// refs with: `ref = (tag, arc) = arc[offset..]` for as long as the tag is 3.
+/// `None` in builds that never test for the tag.
+fn nested_ref(steps: &[Step]) -> Found<Option<usize>> {
+   const NESTED: u64 = 3;
+   let mut tests = 0_usize;
+   let mut offsets = Vec::new();
+   for (at, pair) in steps.windows(2).enumerate() {
+      let (Op::Cmp { reg, value: NESTED }, Op::Branch(target)) = (pair[0].op, pair[1].op) else {
+         continue;
+      };
+      tests += 1;
+      let Some(top) = steps[..at].iter().position(|step| step.at == target) else {
+         continue;
+      };
+      let offset = match steps[top..at] {
+         [Step {
+            op:
+               Op::Load {
+                  reg: tag,
+                  base,
+                  offset,
+                  size: 8,
+               },
+            ..
+         }, Step {
+            op:
+               Op::Load {
+                  reg: arc,
+                  base: from,
+                  offset: beside,
+                  size: 8,
+               },
+            ..
+         }] if (tag, arc, from, beside) == (reg, base, base, offset + 8) => offset,
+         [Step {
+            op:
+               Op::LoadPair {
+                  regs: pair,
+                  base,
+                  offset,
+                  size: 8,
+               },
+            ..
+         }] if pair == [reg, base] => offset,
+         _ => continue,
+      };
+      offsets.extend(usize::try_from(offset));
+   }
+   match (tests, &offsets[..]) {
+      (0, _) => Ok(None),
+      (2, &[left, right]) if left == right => Ok(Some(left)),
+      _ => {
+         Err(format!(
+            "ManaTheme::eq tests {tests} color refs for a nested one and follows {offsets:x?}"
+         ))
+      },
+   }
+}
+
 /// Decodes `(gradient_tag, gradient_none)` from the `Option<GradientTheme>`
 /// discriminant comparison against `None` inside `PartialEq::eq::<ManaTheme>`.
 fn find_gradient_tag(
@@ -897,8 +1015,16 @@ fn find_gradient_tag(
    })
 }
 
-/// `(base_theme, arc_theme_colors, arc_colors_data, gradient_tag, gradient_none)`.
-type EqLayout = (usize, usize, usize, usize, u8);
+/// The [`ManaThemeLayout`] fields `PartialEq::eq::<ManaTheme>` shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct EqLayout {
+   base_theme:       usize,
+   arc_theme_colors: usize,
+   arc_colors_data:  usize,
+   arc_nested:       Option<usize>,
+   gradient_tag:     usize,
+   gradient_none:    u8,
+}
 
 /// Decodes the [`EqLayout`] from `PartialEq::eq::<ManaTheme>`, called by
 /// GPUI's `ManaTheme` global observers, with every function it decodes from.
@@ -907,6 +1033,10 @@ fn decode_eq_layout(
    global: Func<'_>,
    size: usize,
 ) -> Found<(EqLayout, Vec<usize>)> {
+   // The observers inline the theme's drop, 991 bytes on Linux 2.0.102191 and
+   // 1087 on 2.0.102200, whose theme has one more field to drop.
+   const OBSERVER: usize = 2048;
+
    let arg0 = ix
       .isa
       .arg(0)
@@ -918,7 +1048,7 @@ fn decode_eq_layout(
 
    let mut callees = Vec::new();
    for caller in global.callers() {
-      if caller.size() > 1024 {
+      if caller.size() > OBSERVER {
          continue;
       }
       callees.extend(caller.calls());
@@ -962,13 +1092,14 @@ fn decode_eq_layout(
          continue;
       };
       decoded.push((
-         (
+         EqLayout {
             base_theme,
             arc_theme_colors,
             arc_colors_data,
+            arc_nested: nested_ref(&steps)?,
             gradient_tag,
             gradient_none,
-         ),
+         },
          callee,
       ));
    }
@@ -1827,4 +1958,113 @@ fn find_arm64_quads_offset(ix: &Index<'_>, func: Func<'_>) -> Option<usize> {
       }
    }
    None
+}
+
+#[cfg(test)]
+mod tests {
+   use super::{
+      collect_self_regs,
+      colors_drop,
+      nested_ref,
+      shared_arc,
+   };
+   use crate::{
+      Found,
+      index::test_image::{
+         BASE,
+         arm64_functions,
+      },
+   };
+
+   const NOP: u32 = 0xD503_201F;
+   const RET: u32 = 0xD65F_03C0;
+   const DROP_COLORS: [u32; 13] = [
+      NOP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, NOP, RET,
+   ];
+
+   /// The colors and the shared count a theme's `drop` gives, and where the
+   /// function after it starts.
+   fn fields(drop: &[u32]) -> (Option<(usize, usize)>, Found<Option<usize>>, usize) {
+      arm64_functions(&[drop, &DROP_COLORS], |ix| {
+         let func = ix.func(BASE).unwrap();
+         let steps = func.steps();
+         let (this, _) = collect_self_regs(&steps, 0);
+         (
+            colors_drop(&steps, &this, func.start..func.end, 0, 0xC8),
+            shared_arc(&steps, &this, 0x10, 0xC8),
+            func.end,
+         )
+      })
+   }
+
+   #[test]
+   fn a_theme_ending_in_its_colors_shares_nothing() {
+      let (colors, shared, next) = fields(&[
+         0xAA00_03F3, // mov x19, x0
+         0x9100_4260, // add x0, x19, #0x10
+         0x1400_0001, // b drop_colors
+      ]);
+      assert_eq!(colors, Some((0x10, next)));
+      assert_eq!(shared, Ok(None));
+   }
+
+   #[test]
+   fn an_arc_dropped_after_the_colors_is_shared() {
+      let (colors, shared, next) = fields(&[
+         0xAA00_03F3, // mov x19, x0
+         0x9100_4260, // add x0, x19, #0x10
+         0x9400_0006, // bl drop_colors
+         0xF84A_8E68, // ldr x8, [x19, #0xa8]!
+         0xB400_0068, // cbz x8, ret
+         0x9280_0009, // mov x9, #-1
+         0xF869_0108, // ldaddl x9, x8, [x8]
+         RET,
+      ]);
+      assert_eq!(colors, Some((0x10, next)));
+      assert_eq!(shared, Ok(Some(0xA8)));
+   }
+
+   #[test]
+   fn a_field_dropped_another_way_is_refused() {
+      let (_, shared, _) = fields(&[
+         0xAA00_03F3, // mov x19, x0
+         0x9100_4260, // add x0, x19, #0x10
+         0x9400_0003, // bl drop_colors
+         0xF940_5668, // ldr x8, [x19, #0xa8]
+         RET,
+      ]);
+      assert!(shared.is_err());
+   }
+
+   /// `eq`'s opening: each side's color ref, followed while its tag is 3.
+   fn nested(second: u32) -> Found<Option<usize>> {
+      let code = [
+         0xAA00_03E8, // mov x8, x0
+         0xA941_2109, // ldp x9, x8, [x8, #0x10]
+         0xF100_0D3F, // cmp x9, #3
+         0x54FF_FFC0, // b.eq #-8
+         0xAA01_03E9, // mov x9, x1
+         second,
+         0xF100_0D5F, // cmp x10, #3
+         0x54FF_FFC0, // b.eq #-8
+         0xD65F_03C0, // ret
+      ];
+      arm64_functions(&[&code], |ix| nested_ref(&ix.func(BASE).unwrap().steps()))
+   }
+
+   #[test]
+   fn a_nested_color_ref_is_followed_the_same_on_both_sides() {
+      assert_eq!(nested(0xA941_252A), Ok(Some(0x10)), "ldp x10, x9, [x9, #0x10]");
+      assert!(nested(0xA942_252A).is_err(), "ldp x10, x9, [x9, #0x20]");
+      assert!(nested(0xA941_292A).is_err(), "ldp x10, x10, not the pointer");
+      let plain = [
+         0xA941_2009, // ldp x9, x8, [x0, #0x10]
+         0xF100_093F, // cmp x9, #2
+         0x5400_0040, // b.eq #8
+         0xD65F_03C0, // ret
+         0xD65F_03C0, // ret
+      ];
+      let found = arm64_functions(&[&plain], |ix| nested_ref(&ix.func(BASE).unwrap().steps()));
+      assert_eq!(found, Ok(None));
+   }
 }

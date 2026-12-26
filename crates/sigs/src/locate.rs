@@ -1750,7 +1750,12 @@ pub const LOCATORS: &[Locator] = &[
       families: DESKTOP,
       run:      |ix| {
          let found = counts::pending_counts(ix)?;
-         hookable(ix, counts::home_badge(ix, &found)?.func)
+         let badge = counts::home_badge(ix, &found)?;
+         let home = hookable(ix, badge.home.func)?;
+         let Some(timed) = badge.timed else {
+            return Ok(home);
+         };
+         Ok(format!("{home}, timed {}", hookable(ix, timed)?))
       },
    },
    #[cfg(desktop_locators)]

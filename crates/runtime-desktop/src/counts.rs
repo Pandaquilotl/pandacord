@@ -155,19 +155,38 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
    // A badge calling the friend requests count already gets the hooked count.
    let calls_friends = home_state
       .as_ref()
-      .is_ok_and(|home| home.friend_requests == FriendRequests::Called);
-   // SAFETY: as above, for the Home badge's ABI.
-   if !calls_friends
-      && let Some(original) = unsafe {
+      .is_ok_and(|badge| badge.home.friend_requests == FriendRequests::Called);
+   if !calls_friends {
+      let timed = home_state.as_ref().ok().and_then(|badge| badge.timed);
+      // SAFETY: as above, for the Home badge's ABI.
+      if let Some(original) = unsafe {
          attach::<home_badge::Original>(
             image,
-            home_state.map(|home| home.func),
+            home_state.map(|badge| badge.home.func),
             home_badge::detour_addr(),
             Returns::Registers,
          )
+      } {
+         home_badge::set(original);
       }
-   {
-      home_badge::set(original);
+      #[cfg(not(all(windows, target_arch = "x86_64")))]
+      if let Some(timed) = timed
+         // SAFETY: as above, for the timed badge's ABI.
+         && let Some(original) = unsafe {
+            attach::<home_badge::Timed>(
+               image,
+               Ok(timed),
+               home_badge::timed as *const () as usize,
+               Returns::Registers,
+            )
+         }
+      {
+         home_badge::set_timed(original);
+      }
+      #[cfg(all(windows, target_arch = "x86_64"))]
+      if let Some(timed) = timed {
+         log::warn!("pending counts: the badge at {timed:#x} keeps the friend requests");
+      }
    }
    let tallies = match tallies {
       Ok(tallies) => tallies,
@@ -382,8 +401,11 @@ mod home_badge {
    }
 
    pub type Original = unsafe extern "C" fn(*const u8, usize) -> Pair;
+   /// The badge's copy that notes in its third argument when it next changes.
+   pub type Timed = unsafe extern "C" fn(*const u8, usize, usize) -> Pair;
 
    static ORIGINAL: OnceLock<Original> = OnceLock::new();
+   static TIMED: OnceLock<Timed> = OnceLock::new();
 
    pub fn detour_addr() -> usize {
       detour as *const () as usize
@@ -393,13 +415,25 @@ mod home_badge {
       let _ = ORIGINAL.set(original);
    }
 
+   pub fn set_timed(original: Timed) {
+      let _ = TIMED.set(original);
+   }
+
+   extern "C" fn detour(store: *const u8, arg: usize) -> Pair {
+      // SAFETY: the trampoline runs the original with Phoenix's arguments.
+      without_friend_requests(store, &unsafe { (*ORIGINAL.wait())(store, arg) })
+   }
+
+   pub extern "C" fn timed(store: *const u8, arg: usize, expiry: usize) -> Pair {
+      // SAFETY: the trampoline runs the original with Phoenix's arguments.
+      without_friend_requests(store, &unsafe { (*TIMED.wait())(store, arg, expiry) })
+   }
+
    #[expect(
       clippy::cast_possible_truncation,
       reason = "the badge returns each u32 in a 64-bit register"
    )]
-   extern "C" fn detour(store: *const u8, arg: usize) -> Pair {
-      // SAFETY: the trampoline runs the original with Phoenix's arguments.
-      let pair = unsafe { (*ORIGINAL.wait())(store, arg) };
+   fn without_friend_requests(store: *const u8, pair: &Pair) -> Pair {
       let (state, count) =
          super::badge_without_friend_requests(store, pair.state as u32, pair.count as u32);
       Pair {

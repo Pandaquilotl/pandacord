@@ -1342,6 +1342,15 @@ pub(crate) mod test_image {
 
    /// [`arm64`] over several functions, one after another from [`BASE`].
    pub fn arm64_functions<T>(functions: &[&[u32]], read: impl Fn(&Index<'_>) -> T) -> T {
+      arm64_data(functions, &[], read)
+   }
+
+   /// [`arm64_functions`] with `data` at its addresses.
+   pub fn arm64_data<T>(
+      functions: &[&[u32]],
+      data: &[(usize, &[u8])],
+      read: impl Fn(&Index<'_>) -> T,
+   ) -> T {
       let mut code = functions
          .iter()
          .flat_map(|words| words.iter())
@@ -1359,7 +1368,21 @@ pub(crate) mod test_image {
       }
       let mut image = image(Format::MachO, code);
       image.function_starts = Some(FunctionStarts::new(list, functions.len(), BASE - 1));
+      image.segments.extend(data.iter().map(|&(addr, bytes)| {
+         Segment {
+            addr,
+            bytes: Cow::Borrowed(bytes),
+            executable: false,
+            writable: false,
+         }
+      }));
       read(&Index::new(&image, Isa::Aarch64))
+   }
+
+   /// `adr`, into register `reg`, of `target` as word `at` from [`BASE`].
+   pub fn adr(reg: u32, at: usize, target: usize) -> u32 {
+      let delta = u32::try_from(target - (BASE + 4 * at)).unwrap();
+      0x1000_0000 | (delta & 3) << 29 | (delta >> 2) << 5 | reg
    }
 }
 
@@ -1410,6 +1433,11 @@ mod share_tests {
          let step = func.flat_steps()[1];
          assert_eq!((step.at, step.op), (base + 4, Op::Call(base + 16)));
          assert_eq!(func.calls_at(), [(base + 4, base + 16)]);
+         let callers = ix.func(base + 16).unwrap().flat_callers();
+         assert_eq!(
+            callers.iter().map(|func| func.start).collect::<Vec<_>>(),
+            [base]
+         );
       });
    }
 

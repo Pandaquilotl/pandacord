@@ -4,6 +4,7 @@ use crate::{
    Found,
    index::{
       Func,
+      Funcs,
       Index,
       Isa,
       Op,
@@ -146,6 +147,16 @@ pub struct Home {
    pub friend_requests: FriendRequests,
 }
 
+/// What computes the Home badge.
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+pub struct HomeBadge {
+   pub home:  Home,
+   /// `(state, count) f(&Store, _, &mut Expiry)`, which also notes when the
+   /// badge next changes. Builds up to 2.0.102213 and x86 ones end it in a
+   /// jump to [`Self::home`], and macOS 2.0.102221 compiles the badge into it.
+   pub timed: Option<usize>,
+}
+
 /// `u32 f(&RelationshipStore)`, the number on the Home button.
 ///
 /// It adds other counts to the friend requests `friend_requests` counts,
@@ -190,16 +201,9 @@ fn home(
       }
    };
    let counter = ix.func(friend_requests)?;
-   if let Some(first) = called_tallies(ix, &counter).first() {
-      let sources = counter.calls();
-      return first
-         .callers()
-         .filter(|func| {
-            let calls = calls_or_loads(ix, func);
-            func.start != friend_requests
-               && sources.iter().all(|source| calls.contains(source))
-               && tallied(func)
-         })
+   if let Some(adders) = tally_adders(ix, &counter) {
+      return adders
+         .filter(tallied)
          .one(what)
          .map(|func| home(func, FriendRequests::Tallied));
    }
@@ -222,6 +226,17 @@ fn home(
             .map(|func| home(func, FriendRequests::Called))
             .map_err(|_| err)
       })
+}
+
+/// The other callers of everything `counter` calls, where it adds up
+/// relationship tallies.
+fn tally_adders<'ix>(ix: &'ix Index<'ix>, counter: &Func<'_>) -> Option<Funcs<'ix>> {
+   let sources = counter.calls();
+   let adders = called_tallies(ix, counter).first()?.callers().filter(|func| {
+      let calls = calls_or_loads(ix, func);
+      func.start != counter.start && sources.iter().all(|source| calls.contains(source))
+   });
+   Some(adders)
 }
 
 /// What `func` calls, and the code its loads of a pointer slot reach, since
@@ -283,15 +298,25 @@ fn reads_arg(ix: &Index<'_>, func: &Func<'_>, index: usize) -> bool {
 /// State 2 is a count, state 1 an unread dot. The badge is the caller of the
 /// game friend requests count which returns a count beside its state. It shares
 /// [`home_count`]'s friend requests but not its message requests.
-pub fn home_badge(ix: &Index<'_>, found: &PendingCounts) -> Found<Home> {
-   home(
+pub fn home_badge(ix: &Index<'_>, found: &PendingCounts) -> Found<HomeBadge> {
+   let plain = |func: &Func<'_>| returns_badge(ix, func) && !reads_arg(ix, func, 2);
+   let home = home(
       ix,
       found.friend_requests,
       "Home badge",
       |func| returns_badge(ix, func),
-      |func| returns_badge(ix, func) && !reads_arg(ix, func, 2),
-      |func| returns_badge(ix, func),
-   )
+      plain,
+      plain,
+   )?;
+   let timed = tally_adders(ix, &ix.func(found.friend_requests)?)
+      .map(|adders| adders.filter(|func| returns_badge(ix, func) && reads_arg(ix, func, 2)))
+      .filter(|timed| !timed.is_empty())
+      .map(|timed| timed.one("timed Home badge"))
+      .transpose()?;
+   Ok(HomeBadge {
+      home,
+      timed: timed.map(|func| func.start),
+   })
 }
 
 /// The tally words the Friends page reads, `out[0..=4]`.
@@ -649,6 +674,16 @@ fn count_origin(ix: &Index<'_>, list: &Func<'_>, site: usize, count: usize) -> F
          } if dst == reg && frame(index, base, offset).is_some() => {
             spilled = frame(index, base, offset);
          },
+         // macOS 2.0.102221 reloads it with the value spilled next to it.
+         Op::LoadPair {
+            regs: pair,
+            base,
+            offset,
+            size,
+         } if pair.contains(&reg) && frame(index, base, offset).is_some() => {
+            let second = if pair[0] == reg { 0 } else { isize::from(size) };
+            spilled = frame(index, base, offset + second);
+         },
          Op::Call(target) if reg == ix.isa.ret() => {
             if let Some(callee) = list.through_outlined(target) {
                return Ok(Origin::Call(callee));
@@ -786,4 +821,54 @@ fn same_shape(ix: &Index<'_>, first: usize, second: usize) -> bool {
    }
    let common = row[second.len()];
    first.len().max(second.len()) <= common + common / 32
+}
+
+#[cfg(test)]
+mod tests {
+   use super::{
+      Origin,
+      count_origin,
+   };
+   use crate::index::test_image::{
+      BASE,
+      arm64_functions,
+   };
+
+   /// A function too long to be followed through as an outlined stub.
+   const LONG: [u32; 13] = [
+      0xD503_201F,
+      0xD503_201F,
+      0xD503_201F,
+      0xD503_201F,
+      0xD503_201F,
+      0xD503_201F,
+      0xD503_201F,
+      0xD503_201F,
+      0xD503_201F,
+      0xD503_201F,
+      0xD503_201F,
+      0xD503_201F,
+      0xD65F_03C0,
+   ];
+
+   #[test]
+   fn a_count_reloaded_with_its_neighbor_is_traced_to_its_call() {
+      let list = [
+         0xD100_C3FF, // sub sp, sp, #0x30
+         0x9400_0008, // bl count
+         0xF900_0FE0, // str x0, [sp, #0x18]
+         0xF900_0BF4, // str x20, [sp, #0x10]
+         0xA941_07E0, // ldp x0, x1, [sp, #0x10]
+         0x9400_0011, // bl badge
+         0x9100_C3FF, // add sp, sp, #0x30
+         0xD65F_03C0, // ret
+         0xD503_201F, // nop
+      ];
+      arm64_functions(&[&list, &LONG, &LONG], |ix| {
+         let list = ix.func(BASE).unwrap();
+         let origin = |count| count_origin(ix, &list, BASE + 0x14, count);
+         assert!(matches!(origin(1), Ok(Origin::Call(at)) if at == BASE + 0x24));
+         assert!(origin(0).is_err(), "x20 is no call's result");
+      });
+   }
 }

@@ -493,11 +493,13 @@ pub fn gpui(ix: &Index<'_>) -> Found<Gpui> {
 /// Settings rows that build a Mana `Switch` and then set its label,
 /// description and `on_change` and turn it into a `Div`, in that order.
 /// 2.0.101557 moved the Developer Mode row to a new component that builds no
-/// `Switch`, and 2.0.101989 builds the System rows through another one.
-const SWITCH_ROWS: [&[u8]; 3] = [
+/// `Switch`, 2.0.101989 builds the System rows through another one, and
+/// 2.0.102200 does the same to the saturation row.
+const SWITCH_ROWS: [&[u8]; 4] = [
    b"set-devmode",
    b"system-start-minimized",
    b"a11y-desaturate",
+   b"overlay-limited-interaction",
 ];
 
 /// The first of [`SWITCH_ROWS`] that builds a `Switch`.
@@ -2242,9 +2244,12 @@ fn trace(ix: &Index<'_>, steps: &[Step], mut visit: impl FnMut(&Step, &Trace)) {
       }
       let clobbers_args = flow::calls(step) && !flow::probes_stack(ix.isa, steps, index);
       state.execute(ix, step, clobbers_args);
-      if let Op::Branch(target) | Op::Jump(target) = step.op
-         && target > step.at
-      {
+      let targets = match step.op {
+         Op::Branch(target) | Op::Jump(target) => vec![target],
+         _ if flow::jumps_away(step) => switch_targets(ix, steps, index),
+         _ => vec![],
+      };
+      for target in targets.into_iter().filter(|&target| target > step.at) {
          incoming
             .entry(target)
             .and_modify(|join| join.meet(&state))
@@ -2256,6 +2261,47 @@ fn trace(ix: &Index<'_>, steps: &[Step], mut visit: impl FnMut(&Step, &Trace)) {
             Native::X86(iced_x86::Mnemonic::Jmp) | Native::Arm64(Insn::Br { .. })
          );
    });
+}
+
+/// Where the x86 jump table read just before the indirect jump at `steps[at]`
+/// leads: `lea t, [table]; movsxd r, [t + case * 4]; add r, t; jmp r`. Nothing
+/// says where a table over every variant of an enum ends, so it is read for as
+/// long as its cases are instructions of `steps`.
+fn switch_targets(ix: &Index<'_>, steps: &[Step], at: usize) -> Vec<usize> {
+   const HEAD: usize = 6;
+   const CASES: usize = 256;
+   let head = &steps[at.saturating_sub(HEAD)..at];
+   let table = head.iter().enumerate().rev().find_map(|(load, step)| {
+      let Op::LoadIndexed {
+         base,
+         scale: 4,
+         size: 4,
+         ..
+      } = step.op
+      else {
+         return None;
+      };
+      head[..load].iter().rev().find_map(|step| {
+         match step.op {
+            Op::Addr { reg, target } if reg == base => Some(target),
+            _ => None,
+         }
+      })
+   });
+   let Some(table) = table.filter(|_| matches!(ix.isa, Isa::X86_64 { .. })) else {
+      return vec![];
+   };
+   (0..CASES)
+      .map_while(|case| {
+         let entry = ix.image.read(table + 4 * case, 4)?;
+         let offset = i32::from_le_bytes(entry.try_into().ok()?);
+         let target = table.checked_add_signed(isize::try_from(offset).ok()?)?;
+         steps
+            .binary_search_by_key(&target, |step| step.at)
+            .is_ok()
+            .then_some(target)
+      })
+      .collect()
 }
 
 fn x86_insn(ix: &Index<'_>, step: &Step) -> Option<iced_x86::Instruction> {
@@ -2568,13 +2614,21 @@ fn passes_first(ix: &Index<'_>, func: &Func<'_>, callee: usize, arg: Reg) -> boo
 mod tests {
    use super::{
       Expr,
+      argument_spill,
       mutation,
       trace,
    };
-   use crate::index::test_image::{
-      BASE,
-      arm64,
+   use crate::index::{
+      Index,
+      Isa,
+      op,
+      test_image::{
+         BASE,
+         arm64,
+         image,
+      },
    };
+   use phoenix_hook::image::Format;
 
    #[test]
    fn a_count_reached_through_a_moved_pointer_belongs_to_its_cell() {
@@ -2594,5 +2648,34 @@ mod tests {
          let cell = Expr::Arg(0).field(0, 8);
          assert_eq!(changes, [(cell, 0x78, 8, 1)]);
       });
+   }
+
+   #[test]
+   fn an_argument_is_followed_through_a_jump_table() {
+      const CALL: usize = 9;
+      let isa = Isa::X86_64 { win64: false };
+      let spill = |cases: [i32; 2]| {
+         let mut code = vec![
+            0x48, 0x83, 0xEC, 0x28, // sub rsp, 0x28
+            0x48, 0x89, 0x4C, 0x24, 0x10, // mov [rsp + 0x10], rcx
+            0x48, 0x8B, 0x17, // mov rdx, [rdi]
+            0x48, 0x8D, 0x35, 0x11, 0, 0, 0, // lea rsi, [table]
+            0x48, 0x63, 0x04, 0x96, // movsxd rax, [rsi + rdx * 4]
+            0x48, 0x01, 0xF0, // add rax, rsi
+            0xFF, 0xE0, // jmp rax
+            0x90, // 0x1c: nop
+            0x90, // 0x1d: nop
+            0xE8, 0, 0, 0, 0, // call
+            0xC3, // ret
+         ];
+         let end = BASE + code.len();
+         // The table, and after it a word that is no case.
+         code.extend(cases.into_iter().chain([i32::MAX]).flat_map(i32::to_le_bytes));
+         let image = image(Format::Elf, code);
+         let steps = op::decode(&image, isa, BASE, end);
+         argument_spill(&Index::new(&image, isa), &steps, CALL, isa.sp(), 1)
+      };
+      assert_eq!(spill([-8, -7]), Some(0x10));
+      assert_eq!(spill([i32::MAX; 2]), None, "a table that leads nowhere here");
    }
 }
