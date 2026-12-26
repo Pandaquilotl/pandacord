@@ -923,23 +923,25 @@ fn frame_row(ix: &Index<'_>, func: Func<'_>) -> Found<ChannelRow> {
             Op::Store {
                value: Value::Reg(reg),
                base,
+               offset,
                size: 8,
-               ..
-            } if reg == name && setter_of(ix, &steps, at, reg) == Some(name_at) => Some(base),
+            } if reg == name && setter_of(ix, &steps, at, reg) == Some(name_at) => {
+               Some((base, offset))
+            },
             _ => None,
          }
       })
       .collect::<Vec<_>>();
-   let id = one("channel name id store", &ids)?;
+   let (id, name_field) = one("channel name id store", &ids)?;
    let channels = keyed
       .filter_map(|at| {
          match steps[at].op {
             Op::Store {
                value: Value::Reg(reg),
                base,
-               offset: 8,
+               offset,
                size: 8,
-            } if base == id => Some((at, reg)),
+            } if base == id && offset + CHANNEL_BELOW_NAME == name_field => Some((at, reg)),
             _ => None,
          }
       })
@@ -1130,10 +1132,23 @@ fn frame_accesses(ix: &Index<'_>, steps: &[Step], args: [Reg; 2]) -> FrameAccess
             }
          },
          Op::StorePair {
-            base, offset, size, ..
+            values,
+            base,
+            offset,
+            size,
          } => {
-            let write = at(base, offset).map(|slot| (index, slot, 2 * isize::from(size)));
-            found.writes.extend(write);
+            let Some(slot) = at(base, offset) else { return };
+            found.writes.push((index, slot, 2 * isize::from(size)));
+            // macOS 102221 spills both arguments with one `stp`.
+            for (value, slot) in values.into_iter().zip([slot, slot + 8]) {
+               let spilled = args
+                  .iter()
+                  .zip(&held)
+                  .find(|(_, mask)| size == 8 && mask[index] & 1 << value != 0);
+               found
+                  .spills
+                  .extend(spilled.map(|(&arg, _)| (index, arg, slot)));
+            }
          },
          Op::Offset { base, offset, .. } => {
             found.writes.extend(at(base, offset).map(|slot| (index, slot, 0)));
@@ -1486,4 +1501,27 @@ fn item_field(ix: &Index<'_>, func: &Func<'_>) -> Option<usize> {
    fields.sort_unstable();
    fields.dedup();
    one("list item label field", &fields).ok()
+}
+
+#[cfg(test)]
+mod tests {
+   use super::frame_accesses;
+   use crate::index::test_image::{
+      BASE,
+      arm64,
+   };
+
+   #[test]
+   fn arguments_spilled_as_a_pair_are_both_found() {
+      let code = [
+         0xD101_03FF, // sub sp, sp, #0x40
+         0xA901_0BE1, // stp x1, x2, [sp, #0x10]
+         0xA902_27E8, // stp x8, x9, [sp, #0x20]
+         0xD65F_03C0, // ret
+      ];
+      arm64(&code, |ix| {
+         let found = frame_accesses(ix, &ix.func(BASE).unwrap().steps(), [1, 2]);
+         assert_eq!(found.spills, [(1, 1, -0x30), (1, 2, -0x28)]);
+      });
+   }
 }
